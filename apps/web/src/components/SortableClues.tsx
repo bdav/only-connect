@@ -91,18 +91,26 @@ export function SortableClues({
       >
         <ol className="space-y-2">
           {clues.map((clue, index) => (
-            <SortableClue
-              key={idOf(index)}
-              index={index}
-              clue={clue}
-              onChange={(text) =>
-                onChange(
-                  clues.map((other, at) =>
-                    at === index ? { ...other, text } : other,
-                  ),
-                )
-              }
-            />
+            // The label stays with its place; only the clue moves
+            <li key={idOf(index)} className="flex items-center gap-2">
+              <label
+                htmlFor={`clue-${index}`}
+                className="w-14 shrink-0 text-sm text-neutral-600"
+              >
+                Clue {index + 1}
+              </label>
+              <SortableClue
+                index={index}
+                clue={clue}
+                onChange={(text) =>
+                  onChange(
+                    clues.map((other, at) =>
+                      at === index ? { ...other, text } : other,
+                    ),
+                  )
+                }
+              />
+            </li>
           ))}
         </ol>
       </SortableContext>
@@ -130,10 +138,10 @@ function SortableClue({
   } = useSortable({ id: idOf(index) });
 
   return (
-    <li
+    <div
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`flex items-center gap-2 rounded-md bg-white ${isDragging ? 'relative z-10 shadow-md' : ''}`}
+      className={`flex min-w-0 flex-1 items-center gap-2 rounded-md bg-white ${isDragging ? 'relative z-10 shadow-md' : ''}`}
     >
       <button
         type="button"
@@ -145,12 +153,6 @@ function SortableClue({
       >
         <GripVertical className="size-4" aria-hidden />
       </button>
-      <label
-        htmlFor={`clue-${index}`}
-        className="w-14 shrink-0 text-sm text-neutral-600"
-      >
-        Clue {index + 1}
-      </label>
       <input
         id={`clue-${index}`}
         value={clue.text}
@@ -158,6 +160,6 @@ function SortableClue({
         maxLength={500}
         className="min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2"
       />
-    </li>
+    </div>
   );
 }
