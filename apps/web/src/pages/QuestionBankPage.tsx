@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { trpc } from '@/lib/trpc';
 import { DIFFICULTY_LABELS, ROUND_TYPE_LABELS } from '@/lib/questionLabels';
@@ -10,6 +12,8 @@ export default function QuestionBankPage() {
   const create = trpc.questions.create.useMutation({
     onSuccess: ({ id }) => navigate(`/questions/${id}`),
   });
+  // A title can give a question away, so titles show only when asked
+  const [showTitles, setShowTitles] = useState(false);
 
   return (
     <>
@@ -37,27 +41,66 @@ export default function QuestionBankPage() {
       {questions.data?.length === 0 && (
         <p className="mt-6 text-neutral-600">No questions yet.</p>
       )}
-      <ul className="mt-6 divide-y divide-neutral-200 border-y border-neutral-200">
-        {questions.data?.map((question) => (
-          <li key={question.id}>
-            <Link
-              to={`/questions/${question.id}`}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-3 hover:bg-neutral-50"
-            >
-              <span className="font-medium">{question.codename}</span>
-              <span className="text-neutral-600">
-                {question.title ?? 'Untitled'}
-              </span>
-              <span className="ml-auto text-sm text-neutral-600">
-                {ROUND_TYPE_LABELS[question.roundType]}
-                {question.difficulty &&
-                  ` · ${DIFFICULTY_LABELS[question.difficulty]}`}
-              </span>
-              <PlayableBadge playable={question.playable} />
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {!!questions.data?.length && (
+        <div className="mt-6 overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="border-b border-neutral-300 text-sm text-neutral-600">
+              <tr>
+                <th className="px-2 py-2 font-medium">Codename</th>
+                <th className="px-2 py-2 font-medium">
+                  <span className="inline-flex items-center gap-1">
+                    Title
+                    <button
+                      type="button"
+                      onClick={() => setShowTitles((shown) => !shown)}
+                      aria-label={showTitles ? 'Hide titles' : 'Show titles'}
+                      aria-pressed={showTitles}
+                      className="rounded p-1 hover:bg-neutral-100"
+                    >
+                      {showTitles ? (
+                        <EyeOff className="size-4" aria-hidden />
+                      ) : (
+                        <Eye className="size-4" aria-hidden />
+                      )}
+                    </button>
+                  </span>
+                </th>
+                <th className="px-2 py-2 font-medium">Round</th>
+                <th className="px-2 py-2 font-medium">Difficulty</th>
+                <th className="px-2 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-200">
+              {questions.data.map((question) => (
+                <tr
+                  key={question.id}
+                  onClick={() => navigate(`/questions/${question.id}`)}
+                  className="cursor-pointer hover:bg-neutral-50"
+                >
+                  <td className="px-2 py-3 font-medium">
+                    <Link to={`/questions/${question.id}`}>
+                      {question.codename}
+                    </Link>
+                  </td>
+                  <td className="px-2 py-3 text-neutral-600">
+                    {showTitles ? question.title : question.title && '••••••'}
+                  </td>
+                  <td className="px-2 py-3 text-neutral-600">
+                    {ROUND_TYPE_LABELS[question.roundType]}
+                  </td>
+                  <td className="px-2 py-3 text-neutral-600">
+                    {question.difficulty &&
+                      DIFFICULTY_LABELS[question.difficulty]}
+                  </td>
+                  <td className="px-2 py-3">
+                    <PlayableBadge playable={question.playable} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

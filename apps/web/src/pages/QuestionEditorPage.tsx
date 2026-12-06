@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown } from 'lucide-react';
 import { TRPCClientError } from '@trpc/client';
 import { type ConnectionsContent, type Difficulty } from 'game';
 import { PlayableBadge } from '@/components/PlayableBadge';
@@ -8,6 +9,9 @@ import { trpc } from '@/lib/trpc';
 import { DIFFICULTY_LABELS } from '@/lib/questionLabels';
 
 /** What the editor changes and saves, whether or not it's playable yet. */
+const MOVE_BUTTON =
+  'flex size-8 items-center justify-center rounded-md border border-neutral-300 hover:bg-neutral-100';
+
 type QuestionFields = {
   title: string;
   difficulty: Difficulty | null;
@@ -122,7 +126,11 @@ function Editor({
   return (
     <>
       <p className="text-sm">
-        <Link to="/questions" className="underline">
+        <Link
+          to="/questions"
+          className="inline-flex items-center gap-1 text-neutral-700 hover:text-neutral-950 hover:underline"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
           My Question Bank
         </Link>
       </p>
@@ -155,24 +163,32 @@ function Editor({
                 maxLength={500}
                 className="min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2"
               />
-              <button
-                type="button"
-                aria-label={`Move clue ${index + 1} up`}
-                disabled={index === 0}
-                onClick={() => moveClue(index, index - 1)}
-                className="rounded-md border border-neutral-300 px-2 py-1 hover:bg-neutral-100 disabled:opacity-30"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                aria-label={`Move clue ${index + 1} down`}
-                disabled={index === fields.content.clues.length - 1}
-                onClick={() => moveClue(index, index + 1)}
-                className="rounded-md border border-neutral-300 px-2 py-1 hover:bg-neutral-100 disabled:opacity-30"
-              >
-                ↓
-              </button>
+              {/* No way up from the first or down from the last: a blank
+                  keeps the other buttons in line */}
+              {index > 0 ? (
+                <button
+                  type="button"
+                  aria-label={`Move clue ${index + 1} up`}
+                  onClick={() => moveClue(index, index - 1)}
+                  className={MOVE_BUTTON}
+                >
+                  <ArrowUp className="size-4" aria-hidden />
+                </button>
+              ) : (
+                <span className="w-8" />
+              )}
+              {index < fields.content.clues.length - 1 ? (
+                <button
+                  type="button"
+                  aria-label={`Move clue ${index + 1} down`}
+                  onClick={() => moveClue(index, index + 1)}
+                  className={MOVE_BUTTON}
+                >
+                  <ArrowDown className="size-4" aria-hidden />
+                </button>
+              ) : (
+                <span className="w-8" />
+              )}
             </div>
           ))}
         </fieldset>
@@ -227,24 +243,30 @@ function Editor({
             <label htmlFor="difficulty" className="block font-medium">
               Difficulty
             </label>
-            <select
-              id="difficulty"
-              value={fields.difficulty ?? ''}
-              onChange={(e) =>
-                setFields((current) => ({
-                  ...current,
-                  difficulty: (e.target.value || null) as Difficulty | null,
-                }))
-              }
-              className="mt-1 rounded-md border border-neutral-300 px-3 py-2"
-            >
-              <option value="">Not set</option>
-              {Object.entries(DIFFICULTY_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <div className="relative mt-1">
+              <select
+                id="difficulty"
+                value={fields.difficulty ?? ''}
+                onChange={(e) =>
+                  setFields((current) => ({
+                    ...current,
+                    difficulty: (e.target.value || null) as Difficulty | null,
+                  }))
+                }
+                className="appearance-none rounded-md border border-neutral-300 bg-white py-2 pr-10 pl-3"
+              >
+                <option value="">Not set</option>
+                {Object.entries(DIFFICULTY_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-neutral-500"
+                aria-hidden
+              />
+            </div>
           </div>
         </div>
       </form>

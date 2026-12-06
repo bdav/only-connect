@@ -163,6 +163,9 @@ importers:
       game:
         specifier: workspace:*
         version: link:../../packages/game
+      lucide-react:
+        specifier: ^0.577.0
+        version: 0.577.0(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -254,7 +257,7 @@ importers:
         version: 8.74.0(eslint@9.39.5)(typescript@5.9.3)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@24.19.4)(jsdom@28.1.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(vite@8.4.1)
 
 packages:
 
@@ -4119,6 +4122,14 @@ packages:
   /lru.min@1.1.5:
     resolution: {integrity: sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA==}
     engines: {bun: '>=1.0.0', deno: '>=1.30.0', node: '>=8.0.0'}
+    dev: false
+
+  /lucide-react@0.577.0(react@19.3.1):
+    resolution: {integrity: sha512-4LjoFv2eEPwYDPg/CUdBJQSDfPyzXCRrVW1X7jrx/trgxnxkHFjnVZINbzvzxjN70dxychOfg+FTYwBiS3pQ5A==}
+    peerDependencies:
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    dependencies:
+      react: 19.3.1
     dev: false
 
   /lz-string@1.5.0:
