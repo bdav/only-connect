@@ -292,13 +292,13 @@ stage_preflight() {
 }
 
 stage_sentry() {
-  stage "Sentry: two projects"
-  open_url "https://sentry.io/projects/new/"
-  step "Create a project with the Express platform, named only-connect-api."
-  step "Create another with the React platform, named only-connect-web."
-  step "Each one's DSN is in its Settings → SDK Setup → Client Keys (DSN)."
-  step "Save both in 1Password. Railway gets the API's, Vercel the web app's."
-  note "Skip the SDK setup Sentry offers: the code already has it."
+  stage "Sentry: the two projects' DSNs"
+  say "only-connect-api and only-connect-web already exist, and each has had a test error."
+  open_url "https://beau-davenport.sentry.io/settings/projects/only-connect-api/keys/"
+  open_url "https://beau-davenport.sentry.io/settings/projects/only-connect-web/keys/"
+  step "Copy each one's DSN, from Client Keys (DSN), into 1Password."
+  note "Railway gets the API's, Vercel the web app's."
+  note "With the Sentry CLI: sentry dsn list beau-davenport/only-connect-api, and -web."
   by_hand "Both DSNs are in 1Password?"
   next
 }
