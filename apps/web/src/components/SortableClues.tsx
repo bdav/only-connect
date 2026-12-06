@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { GripVertical } from 'lucide-react';
 import {
   closestCenter,
@@ -27,13 +28,18 @@ const restrictToVerticalAxis: Modifier = ({ transform }) => ({
   x: 0,
 });
 
-// A clue is known by its place in the list, as clues have no ids of their own
-const idOf = (index: number) => `clue-${index}`;
-const indexOf = (id: UniqueIdentifier) => Number(String(id).slice(5));
+// Each row is this tall, so the fixed labels line up with the clues beside them
+const ROW = 'h-10';
+
+let nextKey = 0;
+/** Ids for the clues, which travel with them as they move. Never saved. */
+const freshKeys = (count: number) =>
+  Array.from({ length: count }, () => `clue-key-${nextKey++}`);
 
 /**
  * A question's clues in the order they're revealed, each dragged to a new
  * place by its handle, or moved from the keyboard with Space and the arrows.
+ * The labels, Clue 1 to Clue 4, stay with their places; only clues move.
  */
 export function SortableClues({
   clues,
@@ -48,58 +54,69 @@ export function SortableClues({
       coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
+  // A clue must keep its id as it moves, or on dropping dnd-kit animates
+  // whichever clue now holds the dragged one's old id, and the list jumps
+  const [keys, setKeys] = useState(() => freshKeys(clues.length));
+  if (keys.length !== clues.length) setKeys(freshKeys(clues.length));
+
+  const positionOf = (key: UniqueIdentifier) => keys.indexOf(String(key));
 
   function handleDragEnd({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) return;
-    onChange(arrayMove(clues, indexOf(active.id), indexOf(over.id)));
+    const [from, to] = [positionOf(active.id), positionOf(over.id)];
+    setKeys(arrayMove(keys, from, to));
+    onChange(arrayMove(clues, from, to));
   }
 
-  const named = (id: UniqueIdentifier) => {
-    const text = clues[indexOf(id)]?.text.trim();
-    return `Clue ${indexOf(id) + 1}${text ? `, ${text},` : ''}`;
+  const named = (key: UniqueIdentifier) => {
+    const text = clues[positionOf(key)]?.text.trim();
+    return `Clue ${positionOf(key) + 1}${text ? `, ${text},` : ''}`;
   };
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${named(active.id)}.`,
     onDragOver: ({ active, over }) =>
       over
-        ? `${named(active.id)} is now in position ${indexOf(over.id) + 1} of ${clues.length}.`
+        ? `${named(active.id)} is now in position ${positionOf(over.id) + 1} of ${clues.length}.`
         : undefined,
     onDragEnd: ({ active, over }) =>
       over
-        ? `${named(active.id)} dropped in position ${indexOf(over.id) + 1} of ${clues.length}.`
+        ? `${named(active.id)} dropped in position ${positionOf(over.id) + 1} of ${clues.length}.`
         : `${named(active.id)} put back.`,
     onDragCancel: ({ active }) => `${named(active.id)} put back.`,
   };
 
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={[restrictToVerticalAxis]}
-      onDragEnd={handleDragEnd}
-      accessibility={{
-        announcements,
-        screenReaderInstructions: {
-          draggable:
-            'To move a clue, press Space or Enter, then the up and down arrows. Press Space or Enter again to drop it, or Escape to put it back.',
-        },
-      }}
-    >
-      <SortableContext
-        items={clues.map((_, index) => idOf(index))}
-        strategy={verticalListSortingStrategy}
+    <div className="flex gap-2">
+      <div className="flex flex-col gap-2">
+        {clues.map((_, index) => (
+          <label
+            key={index}
+            htmlFor={`clue-${index}`}
+            className={`${ROW} flex w-14 items-center text-sm text-neutral-600`}
+          >
+            Clue {index + 1}
+          </label>
+        ))}
+      </div>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToVerticalAxis]}
+        onDragEnd={handleDragEnd}
+        accessibility={{
+          announcements,
+          screenReaderInstructions: {
+            draggable:
+              'To move a clue, press Space or Enter, then the up and down arrows. Press Space or Enter again to drop it, or Escape to put it back.',
+          },
+        }}
       >
-        <ol className="space-y-2">
-          {clues.map((clue, index) => (
-            // The label stays with its place; only the clue moves
-            <li key={idOf(index)} className="flex items-center gap-2">
-              <label
-                htmlFor={`clue-${index}`}
-                className="w-14 shrink-0 text-sm text-neutral-600"
-              >
-                Clue {index + 1}
-              </label>
+        <SortableContext items={keys} strategy={verticalListSortingStrategy}>
+          <ol className="flex min-w-0 flex-1 flex-col gap-2">
+            {clues.map((clue, index) => (
               <SortableClue
+                key={keys[index]}
+                sortableId={keys[index]!}
                 index={index}
                 clue={clue}
                 onChange={(text) =>
@@ -110,19 +127,21 @@ export function SortableClues({
                   )
                 }
               />
-            </li>
-          ))}
-        </ol>
-      </SortableContext>
-    </DndContext>
+            ))}
+          </ol>
+        </SortableContext>
+      </DndContext>
+    </div>
   );
 }
 
 function SortableClue({
+  sortableId,
   index,
   clue,
   onChange,
 }: {
+  sortableId: string;
   index: number;
   clue: TextClue;
   onChange: (text: string) => void;
@@ -135,13 +154,13 @@ function SortableClue({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: idOf(index) });
+  } = useSortable({ id: sortableId });
 
   return (
-    <div
+    <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`flex min-w-0 flex-1 items-center gap-2 rounded-md bg-white ${isDragging ? 'relative z-10 shadow-md' : ''}`}
+      className={`${ROW} flex items-center gap-2 rounded-md bg-white ${isDragging ? 'relative z-10 shadow-md' : ''}`}
     >
       <button
         type="button"
@@ -158,8 +177,8 @@ function SortableClue({
         value={clue.text}
         onChange={(e) => onChange(e.target.value)}
         maxLength={500}
-        className="min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2"
+        className="h-full min-w-0 flex-1 rounded-md border border-neutral-300 px-3"
       />
-    </div>
+    </li>
   );
 }
