@@ -10,14 +10,14 @@ What the product must do is in `docs/prd.md`. How Phase 1 is built, and how the 
 
 ## Implementation Order
 
-**Completed: 0/20 planned issues**
+**Completed: 1/20 planned issues**
 
 When picking the next ticket, work the first unchecked ticket in this list whose blockers are all closed. Check a ticket's box in the commit that closes it, and update the completed count above to match the boxes. The issue's state on GitHub is the truth: when a box disagrees with it, fix the box.
 
 A line marked "stop and ask" is a design, triage or setup session with the maintainer, not implementation: stop there and ask them to run it. Its box is checked when the session is done, and the tickets it produces join the order right after it, or where the line says. The sections after the current one are tentative: each design or triage session's commit updates the order to match what it decided.
 
 1. Walking skeleton (`plan.md` §14)
-   - [ ] #1 Scaffold the monorepo, with CI running typecheck, lint and tests
+   - [x] #1 Scaffold the monorepo, with CI running typecheck, lint and tests
    - [ ] #2 Deploy the skeleton: the web app to Vercel, the API and Postgres to Railway (prepare the config and wizard, then the maintainer runs it; stop and ask)
    - [ ] #3 Register with an invite link, and sign in and out
    - [ ] #4 Write a text-only Connections question, saved as you type
