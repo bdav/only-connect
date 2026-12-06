@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from './app.js';
 import { type LogEntry } from './observability.js';
@@ -50,5 +50,67 @@ describe('the API over HTTP', () => {
         status: 200,
       }),
     ]);
+  });
+});
+
+describe('which sites may call the API', () => {
+  const web = 'https://connect.example.com';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** The headers of a browser's preflight from `origin`, asking to call a procedure. */
+  async function preflightFrom(origin: string) {
+    const { app } = recordingApp();
+    const response = await request(app)
+      .options('/trpc/healthCheck')
+      .set('Origin', origin)
+      .set('Access-Control-Request-Method', 'GET');
+    return response.headers;
+  }
+
+  it('lets the web app at CORS_ORIGIN call it, with its cookie', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('CORS_ORIGIN', web);
+
+    const headers = await preflightFrom(web);
+
+    expect(headers['access-control-allow-origin']).toBe(web);
+    expect(headers['access-control-allow-credentials']).toBe('true');
+  });
+
+  // The API names its one origin to every caller, and the browser refuses a
+  // site it doesn't name
+  it('never names another site as one that may call it', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('CORS_ORIGIN', web);
+
+    const headers = await preflightFrom('https://example.com');
+
+    expect(headers['access-control-allow-origin']).not.toBe(
+      'https://example.com',
+    );
+    expect(headers['access-control-allow-origin']).not.toBe('*');
+  });
+
+  it('refuses every site in production when CORS_ORIGIN is unset', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('CORS_ORIGIN', undefined);
+
+    const headers = await preflightFrom(web);
+
+    expect(headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('lets the web app call it from any localhost port in dev', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('CORS_ORIGIN', undefined);
+
+    const headers = await preflightFrom('http://localhost:5174');
+
+    expect(headers['access-control-allow-origin']).toBe(
+      'http://localhost:5174',
+    );
   });
 });

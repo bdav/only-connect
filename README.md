@@ -6,7 +6,7 @@ It's a private, invitation-only app for one group of friends, and isn't affiliat
 
 ## Status
 
-The scaffold is in place: the three packages below, wired together, with tests and CI, but no features yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
+The scaffold is in place: the three packages below, wired together, with tests, CI and the config to deploy them, but no features yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
 
 ## Architecture
 
@@ -16,13 +16,13 @@ Built so far:
 - **`apps/api`**: Express 5, tRPC and Zod, with Prisma and PostgreSQL. A single long-running process, so it can hold live connections open.
 - **`packages/game`**: a pure TypeScript game engine shared by both apps, with no build step. It will hold the question schemas, the rules, the session reducer and the audience's view of a session.
 - **Tests and CI**: Vitest in each package, and GitHub Actions running typecheck, lint and every package's tests on each push and pull request.
+- **Hosting config**: the web app on Vercel at `connect.beaudavenport.com`, and the API and Postgres on Railway at `api.connect.beaudavenport.com`, deploying from `main` once CI passes, with migrations applied on each deploy. The config and the [runbook](docs/runbook.md) are in place; the hosts themselves aren't set up yet, which is done by running [`scripts/setup-production.sh`](scripts/setup-production.sh).
 
 Planned:
 
 - **Live sync**: the server holds each session's state. The presenter and the audience both subscribe over Server-Sent Events, and the audience only ever receives what has been revealed, so hidden clues and answers never reach its browser.
 - **Sessions**: each playthrough is an append-only log of the host's actions, replayed through the engine. That gives saving after every action, resuming after an interruption, undo, and statistics.
 - **Media**: pictures and audio are cropped and trimmed on the server and stored in Cloudflare R2. The audience gets only the cropped or trimmed file, and only after its clue is revealed.
-- **Hosting**: the web app on Vercel, and the API and Postgres on Railway.
 - **Browser tests**: Playwright for journeys that need the presenter and audience open at once.
 
 ## Running it locally
@@ -47,5 +47,6 @@ pnpm dev                 # API on :3002, web app on http://localhost:5174
 | [`docs/prd.md`](docs/prd.md)                             | What the product must do: requirements, phases and acceptance criteria                     |
 | [`docs/architecture/plan.md`](docs/architecture/plan.md) | How Phase 1 is built: stack, architecture, data model, rules, milestones and what's parked |
 | [`docs/adr/`](docs/adr/)                                 | Decisions that are hard to reverse, and why                                                |
+| [`docs/runbook.md`](docs/runbook.md)                     | How production runs: hosts, environment variables, deploys, backups and logs               |
 | [`GLOSSARY.md`](GLOSSARY.md)                             | The terms the code and docs use                                                            |
 | [`CLAUDE.md`](CLAUDE.md)                                 | How work is planned, paced and committed in this repo                                      |

@@ -106,6 +106,11 @@ Commit subjects stay plain sentences, with no issue-number prefix. Link a commit
 - `pnpm db:generate`: regenerate the Prisma client
 - `pnpm db:seed`: seed dev data, idempotently; refuses when `NODE_ENV` is production
 
+### Production
+
+- `./scripts/setup-production.sh [stage]`: the wizard that sets up Vercel, Railway, Sentry and DNS, stage by stage; only the maintainer runs it. `docs/runbook.md` says how production runs, and where each secret lives
+- A push to `main` deploys both apps once CI passes; other branches never deploy (`vercel.json`, and Railway's settings in its dashboard)
+
 ### Installing
 
 `pnpm install` (pnpm 8.14.1, from `packageManager`; Node 22). Its `postinstall` (`scripts/icloud-ignore-node-modules.sh`) excludes every `node_modules` folder from iCloud sync on macOS, so each machine keeps its own install. Add new packages' folders there if they don't match `apps/*` or `packages/*`. Installing doesn't generate the Prisma client: run `pnpm db:generate` after it (it needs `.env`), and after each schema change.
@@ -121,6 +126,8 @@ Copy `.env.example` to `.env` at the repo root. The API and Prisma read it, and 
 - `VITE_API_URL`: the web app's URL for the API's tRPC endpoint; unset means `http://localhost:3002/trpc`
 - `SENTRY_DSN`, `VITE_SENTRY_DSN`: where the API and the web app report errors; unset means they report nothing, so leave them unset in dev
 
+Production's values, and the variables only production sets, are in `docs/runbook.md`. A new variable goes in both: here for dev, there for production, and in the wizard if a host needs it.
+
 ## Architecture
 
 The plan for what's still to come is in `docs/architecture/plan.md`.
@@ -130,12 +137,13 @@ The plan for what's still to come is in `docs/architecture/plan.md`.
 - **Game engine** (`packages/game/src/`): pure TypeScript with no I/O, DOM or Node APIs, imported by both apps as `game`. Its `package.json` exports `src/index.ts` directly, so there's no build step; relative imports inside it use `.js` extensions, as the API's NodeNext resolution needs. So far it holds `ROUND_TYPES`. It will hold the question content schemas, the session reducer, rules and settings, the Public View, the Missing Vowels text rules and the codename generator. The reducer must stay deterministic: no clocks, randomness or I/O inside it (ADR-0002).
 - **Database**: PostgreSQL through Prisma; schema in `prisma/schema.prisma` (no models yet), config in `prisma.config.ts`. Game sessions will be `GameSession` and login sessions `AuthSession`; never an unqualified `Session`.
 - **Live sync** (planned, #7): the server holds each session's state. The presenter subscribes to the full state; the signed-out audience only ever receives the Public View, worked out on the server, so hidden clues and answers never reach its browser (ADR-0001).
+- **Hosting**: the web app on Vercel at `connect.beaudavenport.com`, the API and Postgres on Railway at `api.connect.beaudavenport.com`. Being subdomains of one domain lets #3's host-only `SameSite=Lax` cookie work across them. Anything needed at run time must be a dependency, not a dev dependency: Railway installs with `NODE_ENV=production`. See `docs/runbook.md`.
 - **Both apps and the engine use ES modules** (`"type": "module"`). The API runs TypeScript directly with `tsx`.
 
 ## Testing Patterns
 
 - **API tests** that touch the database use `createTestPrisma()` from `apps/api/src/test-helpers.ts`: each suite gets its own Postgres schema, migrated, and drops it in `cleanup()`. Docker Compose's Postgres must be running.
-- **The app over HTTP**: build it with `createApp`, passing a recording logger and error reporter (`recordingApp` in `app.test.ts`), and call it with supertest. Study Hall's `createApp` also takes a `router`, so a test can make a procedure fail; add it back when a test needs it.
+- **The app over HTTP**: build it with `createApp`, passing a recording logger and error reporter (`recordingApp` in `app.test.ts`), and call it with supertest. `createApp` reads `CORS_ORIGIN` and `NODE_ENV` as it's built, so stub them with `vi.stubEnv` before calling it, and `vi.unstubAllEnvs()` after. Study Hall's `createApp` also takes a `router`, so a test can make a procedure fail; add it back when a test needs it.
 - **Web tests** use Vitest and React Testing Library, with tRPC hooks mocked (`vi.mock('@/lib/trpc')`, as in `HomePage.test.tsx`).
 - **Engine tests** sit beside the code in `packages/game/src`, with no mocks: it's pure.
 - **CI** (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request: typecheck, lint with a Prettier check, and the game, web and API tests, each a job of its own sharing `.github/actions/setup`, the API tests with a Postgres service. Keep it free of secrets; the repository is public.
