@@ -6,7 +6,7 @@ It's a private, invitation-only app for one group of friends, and isn't affiliat
 
 ## Status
 
-The scaffold is in place: the three packages below, wired together, with tests, CI and the config to deploy them, but no features yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
+The scaffold is in place and deployed: the three packages below, wired together, with tests and CI, live in production, but no features yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ Built so far:
 - **`apps/api`**: Express 5, tRPC and Zod, with Prisma and PostgreSQL. A single long-running process, so it can hold live connections open.
 - **`packages/game`**: a pure TypeScript game engine shared by both apps, with no build step. It will hold the question schemas, the rules, the session reducer and the audience's view of a session.
 - **Tests and CI**: Vitest in each package, and GitHub Actions running typecheck, lint and every package's tests on each push and pull request.
-- **Hosting config**: the web app on Vercel at `connect.beaudavenport.com`, and the API and Postgres on Railway at `api.connect.beaudavenport.com`, deploying from `main` once CI passes, with migrations applied on each deploy. The config and the [runbook](docs/runbook.md) are in place; the hosts themselves aren't set up yet, which is done by running [`scripts/setup-production.sh`](scripts/setup-production.sh).
+- **Hosting**: the web app on Vercel at [connect.beaudavenport.com](https://connect.beaudavenport.com), and the API and Postgres on Railway at `api.connect.beaudavenport.com`, deployed from `main` once CI passes, with migrations applied on each deploy. The [runbook](docs/runbook.md) says how production runs, and [`scripts/setup-production.sh`](scripts/setup-production.sh) sets the hosts up again if ever needed.
 
 Planned:
 
