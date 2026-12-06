@@ -94,7 +94,8 @@ Commit subjects stay plain sentences, with no issue-number prefix. Link a commit
 
 ### Checks
 
-- `pnpm typecheck`, `pnpm lint`: every package
+- `pnpm typecheck`: every package, then the root's `tsconfig.json`, which covers `prisma/` (the seed) and `prisma.config.ts`
+- `pnpm lint`: every package
 - `pnpm format`, `pnpm format:check`: Prettier, which also runs on commit through Husky and lint-staged. `docs/prd.md` is left out, so it stays exactly as written in planning
 
 ### Database

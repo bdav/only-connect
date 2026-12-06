@@ -1,0 +1,15 @@
+{
+  // The files at the root that no package's tsconfig covers: Prisma's config
+  // and the seed. Each package has its own tsconfig.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["prisma", "prisma.config.ts"]
+}
