@@ -1,1 +1,8 @@
 @import 'tailwindcss';
+
+/* Tailwind 4's reset gives buttons the default cursor: show they're clickable */
+@layer base {
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
