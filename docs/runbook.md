@@ -10,7 +10,7 @@ How only-connect runs in production, for whoever operates it months from now. Se
 | API      | Railway | `api.connect.beaudavenport.com` | The same as Postgres's |
 | Postgres | Railway | Only the API uses it            | The same as the API's  |
 
-The Railway project lives in Study Hall's Pro workspace, so it shares that workspace's plan, backups and its $20 hard limit on spending. If the two apps together reach $20 in a month, Railway stops both until the next. Check the workspace's Usage page before adding anything heavy, like media processing (milestone 6).
+The Railway project, `only-connect-prod`, holds two services, `api` and `Postgres`, and lives in Study Hall's Pro workspace, so it shares that workspace's plan, backups and its $20 hard limit on spending. If the two apps together reach $20 in a month, Railway stops both until the next. Check the workspace's Usage page before adding anything heavy, like media processing (milestone 6).
 
 Keep the API and Postgres in the same Railway region. Every query is a round trip between them, and Study Hall measured about 65 ms a round trip across regions against about a millisecond within one. Moving a service with a volume, as Postgres has, migrates the volume, and the database is down until that's done. Check after a move that backups and point-in-time recovery are still on.
 

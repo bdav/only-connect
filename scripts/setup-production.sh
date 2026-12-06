@@ -324,21 +324,24 @@ stage_railway_project() {
   stage "Railway: the project, with variables before any deploy"
   open_url "https://railway.com/new"
   step "In Study Hall's Pro workspace: GitHub repo → $REPO → choose Add variables, not Deploy Now."
-  note "The build needs DATABASE_URL. If it offers one service per package, keep the API's alone."
-  step "Add Postgres: + New → Database → PostgreSQL. Leave it named Postgres."
-  note "Don't add Public Access: only the API reaches it."
+  note "The build needs DATABASE_URL. Railway gives it a random name: rename it, like only-connect-prod."
+  step "It makes a service per app, api and web: delete web (Settings → Danger). Vercel hosts it."
+  note "Left in, it fails to build on every push, and counts towards the \$20 limit."
+  step "Add Postgres, which the import doesn't: + Create → Database → PostgreSQL."
+  note "Leave it named Postgres. Don't add Public Access: only the API reaches it."
   step "Region: in both services' Settings, the same one, before anything deploys."
   note "Every query is a round trip between them: Study Hall's took 65 ms across regions."
   note "Moving Postgres later migrates its volume, with the database down meanwhile."
   say ""
   say "On the API service's Variables, set exactly these:"
-  step 'DATABASE_URL = ${{Postgres.DATABASE_URL}}'
+  step 'DATABASE_URL = ${{Postgres.DATABASE_URL}}: type ${{ and pick Postgres, then DATABASE_URL.'
+  note "A reference to a service that doesn't exist saves as an empty string, and the build fails."
   step "NODE_ENV = production"
   step "RAILPACK_NODE_VERSION = 22"
   step "CORS_ORIGIN = $WEB"
   step "SENTRY_DSN = only-connect-api's, from 1Password"
   note "Leave PORT and HOST unset: Railway sets PORT, and HOST unset listens everywhere."
-  by_hand "All five are set, and nothing has deployed yet?"
+  by_hand "All five are set, and DATABASE_URL's eye shows a postgresql://…railway.internal address?"
   next
 }
 
@@ -346,7 +349,8 @@ stage_railway_settings() {
   stage "Railway: service settings"
   say "In the API service's Settings:"
   step "Source: this repository, branch main, root directory the repository's root."
-  note "If the import set a --filter command or watch paths, clear them."
+  note "The import sets a start command of pnpm --filter api start, and watch paths of /apps/api/**."
+  note "Replace the one and clear the other: the API needs packages/game and prisma too."
   step "Build command: pnpm prisma generate"
   step "Pre-deploy command: pnpm db:deploy"
   step "Start command: pnpm start"
@@ -392,12 +396,15 @@ stage_vercel_project() {
 
 stage_vercel_checks() {
   stage "Vercel: wait for CI"
-  step "Settings → Environments → Production → Branch Tracking: keep Auto-assign Custom Production Domains on."
+  note "The project's sidebar doesn't list these pages, so these links go to them: pick the project."
+  open_url "https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironments%2Fproduction"
+  step "Branch Tracking: keep Auto-assign Custom Production Domains on."
   note "It's on by default. Checks need it: it moves the domain once they pass."
-  step "Settings → Build and Deployment → Deployment Checks → Add Checks → GitHub."
+  open_url "https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fbuild-and-deployment%23deployment-checks"
+  step "Deployment Checks → Add Checks → GitHub."
   step "Select all five: $CI_JOBS."
-  note "It builds first, then holds the deployment off your domain until they pass."
-  warn "The docs imply Hobby has this, but don't say so. If it's missing, answer no."
+  note "The list shows only some checks: search for any that's missing. Not Railway's, named '… - api'."
+  note "It builds first, then holds the deployment off your domain until they pass. Hobby has it."
   by_hand "All five checks are required?"
   next
 }
@@ -416,10 +423,15 @@ stage_domains() {
 
 stage_dns() {
   stage "Namecheap: DNS records"
-  ask API_CNAME "Railway's CNAME target:"
-  ask RAILWAY_TXT_HOST "Railway's TXT host or name:"
-  ask RAILWAY_TXT_VALUE "Railway's TXT value:"
-  ask WEB_CNAME "Vercel's CNAME target:"
+  say "Copy each from its dashboard's table of records, by its column."
+  ask API_CNAME "Railway's CNAME, the Value column:"
+  while true; do
+    ask RAILWAY_TXT_HOST "Railway's TXT, the Name column:"
+    [[ "$RAILWAY_TXT_HOST" == railway-verify=* ]] || break
+    warn "That's the TXT's value. Its name starts _railway-verify."
+  done
+  ask RAILWAY_TXT_VALUE "Railway's TXT, the Value column:"
+  ask WEB_CNAME "Vercel's CNAME, the Value column:"
   local txt_host="${RAILWAY_TXT_HOST%.}"
   txt_host="${txt_host%.$DOMAIN}"
   open_url "https://ap.www.namecheap.com/domains/list/"
