@@ -19,6 +19,7 @@ model User {
   authSessions   AuthSession[]
   invitesCreated Invite[]      @relation("InviteCreatedBy")
   inviteUsed     Invite?       @relation("InviteUsedBy")
+  questions      Question[]
 }
 
 /// A login session, found by the random token in its cookie
@@ -44,4 +45,38 @@ model Invite {
   usedAt      DateTime?
   revokedAt   DateTime?
   createdAt   DateTime  @default(now())
+}
+
+enum RoundType {
+  CONNECTIONS
+  SEQUENCES
+  WALL
+  MISSING_VOWELS
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+/// One question in its author's bank. `content` is JSON, checked by the
+/// round type's draft schema in packages/game on every save
+model Question {
+  id         String      @id @default(cuid())
+  ownerId    String
+  owner      User        @relation(fields: [ownerId], references: [id])
+  roundType  RoundType
+  /// Such as "Competitive Squirrel": unique across all authors, never changed
+  codename   String      @unique
+  /// Private to the author, never shown to players
+  title      String?
+  difficulty Difficulty?
+  content    Json
+  /// Whether `content` passes the round type's playable schema, worked out on every save
+  playable   Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([ownerId])
 }

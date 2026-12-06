@@ -24,6 +24,7 @@ export function Layout() {
         </Link>
         <nav className="flex gap-4 text-sm">
           <Link to="/">My Games</Link>
+          <Link to="/questions">My Question Bank</Link>
           {user?.isAdmin && <Link to="/admin/invites">Invites</Link>}
         </nav>
         <span className="ml-auto text-sm text-neutral-600">{user?.email}</span>

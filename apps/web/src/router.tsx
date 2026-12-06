@@ -4,6 +4,8 @@ import { AdminRoute, ProtectedRoute } from './components/routeGuards';
 import AdminInvitesPage from './pages/AdminInvitesPage';
 import LoginPage from './pages/LoginPage';
 import MyGamesPage from './pages/MyGamesPage';
+import QuestionBankPage from './pages/QuestionBankPage';
+import QuestionEditorPage from './pages/QuestionEditorPage';
 import RegisterPage from './pages/RegisterPage';
 
 export const routes: RouteObject[] = [
@@ -17,6 +19,8 @@ export const routes: RouteObject[] = [
         element: <Layout />,
         children: [
           { path: '/', element: <MyGamesPage /> },
+          { path: '/questions', element: <QuestionBankPage /> },
+          { path: '/questions/:questionId', element: <QuestionEditorPage /> },
           {
             element: <AdminRoute />,
             children: [

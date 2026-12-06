@@ -1,0 +1,266 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { type PrismaClient } from '@prisma/client';
+import { makeCodename } from 'game';
+import { createTestPrisma } from '../test-helpers.js';
+import { type SignedInUser } from '../context.js';
+import { appRouter } from './index.js';
+
+// The real generator, which a test can make draw given codenames
+vi.mock('game', async (importOriginal) => {
+  const game = await importOriginal<typeof import('game')>();
+  return { ...game, makeCodename: vi.fn(game.makeCodename) };
+});
+
+let prisma: PrismaClient;
+let cleanup: () => Promise<void>;
+
+beforeAll(() => {
+  ({ prisma, cleanup } = createTestPrisma());
+});
+
+afterAll(async () => {
+  await cleanup();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+function callerFor(user: SignedInUser | null) {
+  return appRouter.createCaller({ prisma, user, authSessionToken: null });
+}
+
+let emails = 0;
+async function makeAuthor(email = `author${++emails}@example.com`) {
+  const user = await prisma.user.create({
+    data: { email, passwordHash: 'unused' },
+  });
+  return { id: user.id, email: user.email };
+}
+
+const text = (value: string) => ({ kind: 'text' as const, text: value });
+
+describe('creating a question', () => {
+  it('gives a new Connections question a codename and empty content', async () => {
+    const author = await makeAuthor();
+
+    const created = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    expect(created.codename).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+    const question = await callerFor(author).questions.get({ id: created.id });
+    expect(question).toMatchObject({
+      codename: created.codename,
+      roundType: 'CONNECTIONS',
+      playable: false,
+      title: null,
+      difficulty: null,
+      content: {
+        clues: [text(''), text(''), text(''), text('')],
+        connection: '',
+        explanation: '',
+      },
+    });
+  });
+
+  it('draws another codename when the first is taken, by any author', async () => {
+    const [first, second] = [await makeAuthor(), await makeAuthor()];
+    const taken = await callerFor(first).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+    vi.mocked(makeCodename)
+      .mockReturnValueOnce(taken.codename)
+      .mockReturnValueOnce('Untaken Codename');
+
+    const next = await callerFor(second).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    expect(next.codename).toBe('Untaken Codename');
+  });
+
+  it('asks a signed-out visitor to sign in', async () => {
+    await expect(
+      callerFor(null).questions.create({ roundType: 'CONNECTIONS' }),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+});
+
+describe('saving a question', () => {
+  const complete = {
+    clues: [text('Mercury'), text('Venus'), text('Earth'), text('Mars')],
+    connection: 'Rocky planets',
+    explanation: '',
+  };
+
+  it('saves an incomplete question as it is, still a draft', async () => {
+    const author = await makeAuthor();
+    const { id } = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+    const halfWritten = {
+      ...complete,
+      clues: [text('Mercury'), text('Venus'), text(''), text('')],
+    };
+
+    const saved = await callerFor(author).questions.save({
+      id,
+      title: 'Planets',
+      difficulty: 'EASY',
+      content: halfWritten,
+    });
+
+    expect(saved.playable).toBe(false);
+    expect(await callerFor(author).questions.get({ id })).toMatchObject({
+      title: 'Planets',
+      difficulty: 'EASY',
+      content: halfWritten,
+      playable: false,
+    });
+  });
+
+  it('turns Ready once the last required field is filled in, and back if it is cleared', async () => {
+    const author = await makeAuthor();
+    const { id } = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+    const caller = callerFor(author).questions;
+
+    const ready = await caller.save({
+      id,
+      title: '',
+      difficulty: null,
+      content: complete,
+    });
+    const cleared = await caller.save({
+      id,
+      title: '',
+      difficulty: null,
+      content: { ...complete, connection: '' },
+    });
+
+    expect(ready.playable).toBe(true);
+    expect(cleared.playable).toBe(false);
+  });
+
+  it('keeps the codename through every edit', async () => {
+    const author = await makeAuthor();
+    const { id, codename } = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    await callerFor(author).questions.save({
+      id,
+      title: 'Renamed',
+      difficulty: 'HARD',
+      content: complete,
+    });
+
+    expect((await callerFor(author).questions.get({ id })).codename).toBe(
+      codename,
+    );
+  });
+
+  it('stores a blank title as no title', async () => {
+    const author = await makeAuthor();
+    const { id } = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    await callerFor(author).questions.save({
+      id,
+      title: '   ',
+      difficulty: null,
+      content: complete,
+    });
+
+    expect((await callerFor(author).questions.get({ id })).title).toBeNull();
+  });
+
+  it('refuses content that is not even a draft', async () => {
+    const author = await makeAuthor();
+    const { id } = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    await expect(
+      callerFor(author).questions.save({
+        id,
+        title: '',
+        difficulty: null,
+        content: { ...complete, clues: [...complete.clues, text('Jupiter')] },
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
+describe('My Question Bank', () => {
+  it("lists the author's own questions, last edited first", async () => {
+    const author = await makeAuthor();
+    const older = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+    const newer = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    const listed = await callerFor(author).questions.list();
+
+    expect(listed.map((question) => question.id)).toEqual([newer.id, older.id]);
+    expect(listed[0]).toEqual({
+      id: newer.id,
+      codename: newer.codename,
+      title: null,
+      roundType: 'CONNECTIONS',
+      difficulty: null,
+      playable: false,
+    });
+  });
+});
+
+describe("another author's questions", () => {
+  it('stay out of sight and untouched, even for the administrator', async () => {
+    vi.stubEnv('ADMIN_EMAILS', 'boss@example.com');
+    const owner = await makeAuthor();
+    const admin = await makeAuthor('boss@example.com');
+    const other = await makeAuthor();
+    const { id } = await callerFor(owner).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    for (const outsider of [admin, other]) {
+      await expect(
+        callerFor(outsider).questions.get({ id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(
+        callerFor(outsider).questions.save({
+          id,
+          title: 'Mine now',
+          difficulty: null,
+          content: {
+            clues: [text('a'), text('b'), text('c'), text('d')],
+            connection: 'Letters',
+            explanation: '',
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(
+        (await callerFor(outsider).questions.list()).map((q) => q.id),
+      ).not.toContain(id);
+    }
+    expect(await callerFor(owner).questions.get({ id })).toMatchObject({
+      title: null,
+      playable: false,
+    });
+  });
+});
