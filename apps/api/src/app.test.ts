@@ -1,7 +1,28 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import request from 'supertest';
+import { type PrismaClient } from '@prisma/client';
 import { createApp } from './app.js';
 import { type LogEntry } from './observability.js';
+import { createTestPrisma } from './test-helpers.js';
+
+let prisma: PrismaClient;
+let cleanup: () => Promise<void>;
+
+beforeAll(() => {
+  ({ prisma, cleanup } = createTestPrisma());
+});
+
+afterAll(async () => {
+  await cleanup();
+});
 
 /** The app with a logger and error reporter that record what they're given. */
 function recordingApp() {
@@ -10,6 +31,7 @@ function recordingApp() {
   const app = createApp({
     log: (entry) => logs.push(entry),
     reportError: (error) => reports.push(error),
+    prisma,
   });
   return { app, logs, reports };
 }
@@ -112,5 +134,96 @@ describe('which sites may call the API', () => {
     expect(headers['access-control-allow-origin']).toBe(
       'http://localhost:5174',
     );
+  });
+});
+
+describe('signing in over HTTP', () => {
+  /** The `session_token` cookie a response sets, or undefined. */
+  function sessionCookieOf(response: request.Response) {
+    const cookies = [response.headers['set-cookie'] ?? []].flat();
+    return cookies.find((cookie) => cookie.startsWith('session_token='));
+  }
+
+  async function makeInvite() {
+    const admin = await prisma.user.create({
+      data: { email: `inviter${Date.now()}@example.com`, passwordHash: 'x' },
+    });
+    return prisma.invite.create({
+      data: { token: `http-${Date.now()}`, createdById: admin.id },
+    });
+  }
+
+  it('sets an HttpOnly, SameSite=Lax cookie that signs you in on the next request, until you sign out', async () => {
+    const { app, logs } = recordingApp();
+    const invite = await makeInvite();
+
+    const registered = await request(app).post('/trpc/auth.register').send({
+      inviteToken: invite.token,
+      email: 'http.person@example.com',
+      password: 'password123',
+    });
+    const setCookie = sessionCookieOf(registered);
+    expect(setCookie).toMatch(/HttpOnly/);
+    expect(setCookie).toMatch(/SameSite=Lax/);
+    const cookie = setCookie!.split(';')[0]!;
+
+    const afterRefresh = await request(app)
+      .get('/trpc/auth.me')
+      .set('Cookie', cookie);
+    expect(afterRefresh.body.result.data.user).toMatchObject({
+      email: 'http.person@example.com',
+    });
+    expect(logs.at(-1)).toMatchObject({
+      route: '/trpc/auth.me',
+      userId: afterRefresh.body.result.data.user.id,
+    });
+
+    const signedOut = await request(app)
+      .post('/trpc/auth.logout')
+      .set('Cookie', cookie)
+      .type('json');
+    expect(sessionCookieOf(signedOut)).toMatch(/^session_token=;/);
+
+    const afterSignOut = await request(app)
+      .get('/trpc/auth.me')
+      .set('Cookie', cookie);
+    expect(afterSignOut.body.result.data.user).toBeNull();
+  });
+
+  it('sets the cookie on logging in too', async () => {
+    const { app } = recordingApp();
+    const invite = await makeInvite();
+    await request(app).post('/trpc/auth.register').send({
+      inviteToken: invite.token,
+      email: 'http.login@example.com',
+      password: 'password123',
+    });
+
+    const loggedIn = await request(app)
+      .post('/trpc/auth.login')
+      .send({ email: 'http.login@example.com', password: 'password123' });
+
+    expect(loggedIn.status).toBe(200);
+    expect(sessionCookieOf(loggedIn)).toMatch(/^session_token=[0-9a-f]{64};/);
+  });
+
+  it('signs nobody in with an expired login session', async () => {
+    const { app } = recordingApp();
+    const user = await prisma.user.create({
+      data: { email: 'expired@example.com', passwordHash: 'x' },
+    });
+    await prisma.authSession.create({
+      data: {
+        token: 'expired-token',
+        userId: user.id,
+        expiresAt: new Date(Date.now() - 1000),
+      },
+    });
+
+    const response = await request(app)
+      .get('/trpc/auth.me')
+      .set('Cookie', 'session_token=expired-token');
+
+    expect(response.body.result.data.user).toBeNull();
   });
 });

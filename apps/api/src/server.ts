@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { prisma } from './db.js';
 import { listenHost } from './listenHost.js';
 import { createErrorReporter, jsonLinesLogger } from './observability.js';
 
@@ -9,6 +10,7 @@ const host = listenHost(process.env);
 const app = createApp({
   log: jsonLinesLogger,
   reportError: createErrorReporter(),
+  prisma,
 });
 
 const onListening = () => {

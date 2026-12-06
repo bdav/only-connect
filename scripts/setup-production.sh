@@ -340,8 +340,9 @@ stage_railway_project() {
   step "RAILPACK_NODE_VERSION = 22"
   step "CORS_ORIGIN = $WEB"
   step "SENTRY_DSN = only-connect-api's, from 1Password"
+  step "ADMIN_EMAILS = your email"
   note "Leave PORT and HOST unset: Railway sets PORT, and HOST unset listens everywhere."
-  by_hand "All five are set, and DATABASE_URL's eye shows a postgresql://…railway.internal address?"
+  by_hand "All six are set, and DATABASE_URL's eye shows a postgresql://…railway.internal address?"
   next
 }
 
@@ -462,19 +463,22 @@ stage_https() {
 
 stage_site() {
   stage "The site"
-  open_url "$WEB"
-  by_hand "The page says API: healthy, and that the API knows 4 round types?"
+  say "Register as the administrator first, before anyone who knows your email could:"
+  open_url "$WEB/register"
+  step "Register with the email in ADMIN_EMAILS, and save the password in 1Password."
+  by_hand "You're on My Games, with an Invites link at the top?"
   say ""
   say "On your iPhone, in Safari:"
-  step "Open $WEB."
-  by_hand "iOS Safari shows API: healthy too?"
+  step "Open $WEB, sign in, then reload the page."
+  by_hand "iOS Safari stayed signed in after the reload?"
   say ""
   say "The web app's errors reach Sentry:"
   step "In the laptop's tab, open the developer console and paste:"
   step "setTimeout(() => { throw new Error('Sentry check') })"
   open_url "https://sentry.io/issues/"
   by_hand "'Sentry check' is in only-connect-web?"
-  note "Resolve it in Sentry afterwards. The API has no way to fail yet: #3 checks its reports."
+  note "Resolve it in Sentry afterwards. The API has no way to fail on purpose yet:"
+  note "its reports were checked from dev when the Sentry projects were made."
   next
 }
 

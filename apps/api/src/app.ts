@@ -1,5 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
+import { type PrismaClient } from '@prisma/client';
 import { createExpressMiddleware } from '@trpc/server/adapters/express';
 import { getHTTPStatusCodeFromError } from '@trpc/server/http';
 import { appRouter } from './routers/index.js';
@@ -9,9 +11,12 @@ import { type ErrorReporter, type Logger } from './observability.js';
 export function createApp({
   log,
   reportError,
+  prisma,
 }: {
   log: Logger;
   reportError: ErrorReporter;
+  /** The database each request's context uses. Tests pass their own schema's. */
+  prisma: PrismaClient;
 }) {
   const app = express();
 
@@ -37,7 +42,7 @@ export function createApp({
         message: 'request',
         method,
         route,
-        userId: null,
+        userId: res.locals.userId ?? null,
         status: res.statusCode,
         durationMs: Math.round(performance.now() - startedAt),
       });
@@ -52,6 +57,7 @@ export function createApp({
   app.use(cors({ origin: corsOrigin, credentials: true }));
 
   app.use(express.json());
+  app.use(cookieParser());
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true });
@@ -61,7 +67,11 @@ export function createApp({
     '/trpc',
     createExpressMiddleware({
       router: appRouter,
-      createContext,
+      createContext: async (options) => {
+        const context = await createContext(options, prisma);
+        options.res.locals.userId = context.user?.id;
+        return context;
+      },
       onError: ({ error, path, req }) => {
         if (getHTTPStatusCodeFromError(error) < 500) return;
 

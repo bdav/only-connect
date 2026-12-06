@@ -14,7 +14,7 @@ The Railway project, `only-connect-prod`, holds two services, `api` and `Postgre
 
 Keep the API and Postgres in the same Railway region. Every query is a round trip between them, and Study Hall measured about 65 ms a round trip across regions against about a millisecond within one. Moving a service with a volume, as Postgres has, migrates the volume, and the database is down until that's done. Check after a move that backups and point-in-time recovery are still on.
 
-The two addresses are subdomains of one domain, so they count as the same site. That's what lets the login cookie that #3 adds (HttpOnly, `SameSite=Lax`, host-only, `Secure` in production, as Study Hall's) reach the API from the web app with no cookie domain and no `SameSite=None`, Safari on iOS included. Vercel's and Railway's own addresses are separate sites, so sign-in wouldn't work across them: use the custom domains.
+The two addresses are subdomains of one domain, so they count as the same site. That's what lets the login cookie (HttpOnly, `SameSite=Lax`, host-only, `Secure` in production, as Study Hall's) reach the API from the web app with no cookie domain and no `SameSite=None`, Safari on iOS included. Vercel's and Railway's own addresses are separate sites, so sign-in wouldn't work across them: use the custom domains.
 
 The API is one long-running Node process, started with `tsx` as in dev, with no compile step. The presenter and audience screens hold Server-Sent Events connections open to it, and it relays a session's updates in memory, which rules out serverless (ADR-0001).
 
@@ -31,6 +31,7 @@ Secrets live only in the hosts' settings, with 1Password as the maintainer's own
 | `PORT`                  | The port to listen on, set by Railway. 3002 when unset                                                                            |
 | `HOST`                  | Leave unset: the API then listens on every interface, as Railway's proxy needs. Outside production, unset means `127.0.0.1`       |
 | `CORS_ORIGIN`           | The web app's address, `https://connect.beaudavenport.com`, with no trailing slash. Unset in production, no site can call the API |
+| `ADMIN_EMAILS`          | The administrator's email, comma-separated for more than one. Unset, nobody is, and nobody can make invites. Read per request     |
 | `SENTRY_DSN`            | Where the API reports server errors, `only-connect-api`'s. Unset, it reports nothing                                              |
 | `RAILPACK_NODE_VERSION` | `22`, as CI runs. Railway's builder reads it first, ahead of `engines.node` in `package.json`, which Vercel reads                 |
 
@@ -74,11 +75,28 @@ Railway backs up the database itself, as the Pro plan allows. Both are in the Po
 
 They live in Railway, so they don't survive the project: deleting a volume deletes its backups. Restoring a volume backup goes back over the database in place, staged as a new volume until you Deploy Changes; Study Hall's runbook has the steps, tried there once.
 
+## Registering and inviting
+
+Registering needs an invite link, which only the administrator can make, at `/admin/invites`. Each link registers one person and is then used up; an unused one can be revoked there. Links don't expire.
+
+The one way in without an invite is an email in `ADMIN_EMAILS`, at `/register`, while no account has that email. That's how production's first administrator registers: set `ADMIN_EMAILS` on Railway, then register straight away, before anyone who knows the email could. Once the account exists, nobody else can register with it.
+
+A login session lasts 7 days, in an HttpOnly cookie. Signing out ends that one alone, not those on other devices. Changing `ADMIN_EMAILS` takes effect on the next request; in dev, `.env` is read only when the API starts, so restart it.
+
+## Limits
+
+| What        | Limit                                             | Past it                                    |
+| ----------- | ------------------------------------------------- | ------------------------------------------ |
+| Signing in  | 10 per email and 30 per address, every 15 minutes | Told to wait, even with the right password |
+| Registering | 10 per address, every 15 minutes                  | Told to wait                               |
+
+Study Hall's limits, counted in memory in the one API process, so restarting it clears them all: that's also the fix if someone is locked out and can't wait. The address is `X-Real-IP` in production, which Railway documents as the client's remote IP, never `X-Forwarded-For`, which a client can write to. Study Hall's runbook has a check that Railway replaces a forged `X-Real-IP`.
+
 ## Logs and error reports
 
 The API writes JSON lines to stdout, which Railway keeps. In dev they appear in the terminal running it.
 
-- **Every request** logs one line once it's over: `method`, `route`, `userId` (always null until #3 adds sign-in), `status` and `durationMs`.
+- **Every request** logs one line once it's over: `method`, `route`, `userId` when someone is signed in, `status` and `durationMs`.
 - **A server error** logs a second line, `"level":"error"`, with the tRPC `procedure`, its `code` and the `errorName`.
 
 Logs never hold a body, a cookie, a token or a query string. `route` is the path alone, as a query string can hold a procedure's input. An error's message stays out too, as it can quote what caused it.

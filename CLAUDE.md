@@ -105,7 +105,7 @@ Commit subjects stay plain sentences, with no issue-number prefix. Link a commit
 - `pnpm db:migrate`: create and apply a migration (`prisma migrate dev`)
 - `pnpm db:deploy`: apply pending migrations, as production does
 - `pnpm db:generate`: regenerate the Prisma client
-- `pnpm db:seed`: seed dev data, idempotently; refuses when `NODE_ENV` is production
+- `pnpm db:seed`: seed dev data, idempotently: the dev user, `dev@example.com` with the password `password`, the administrator in dev. Refuses when `NODE_ENV` is production
 
 ### Production
 
@@ -126,6 +126,7 @@ Copy `.env.example` to `.env` at the repo root. The API and Prisma read it, and 
 - `CORS_ORIGIN`: the web app's origin the API accepts; unset means any localhost port in dev and none in production
 - `VITE_API_URL`: the web app's URL for the API's tRPC endpoint; unset means `http://localhost:3002/trpc`
 - `SENTRY_DSN`, `VITE_SENTRY_DSN`: where the API and the web app report errors; unset means they report nothing, so leave them unset in dev
+- `ADMIN_EMAILS`: the administrator's email, comma-separated; `dev@example.com`, the seed's user, in dev. The API reads `.env` only as it starts, so restart it after changing this
 
 Production's values, and the variables only production sets, are in `docs/runbook.md`. A new variable goes in both: here for dev, there for production, and in the wizard if a host needs it.
 
@@ -133,19 +134,20 @@ Production's values, and the variables only production sets, are in `docs/runboo
 
 The plan for what's still to come is in `docs/architecture/plan.md`.
 
-- **Frontend** (`apps/web/src/`): Vite, React 19, TypeScript, React Router (`router.tsx`), TanStack Query and the tRPC client (`providers.tsx`), and Tailwind. shadcn/ui is configured (`components.json`, `cn` in `lib/utils.ts`) but has no components yet; add them with the shadcn CLI. Path alias `@/*` maps to `src/*`. The web app imports the API's router type from `api/app` for end-to-end types.
-- **Backend** (`apps/api/src/`): Express 5, tRPC and Zod. `server.ts` starts it; `createApp` in `app.ts` takes its logger and error reporter (`observability.ts`: JSON lines to stdout, Sentry when configured), so tests pass stand-ins. Only `/health` and `healthCheck` exist so far. Prisma is initialised in `db.ts` with the `@prisma/adapter-pg` driver adapter. Every procedure input must be validated with Zod. One long-running process, so it can hold Server-Sent Events connections (ADR-0001).
+- **Frontend** (`apps/web/src/`): Vite, React 19, TypeScript, React Router (`router.tsx`), TanStack Query and the tRPC client (`providers.tsx`), and Tailwind. Signed-in pages sit inside `ProtectedRoute` and `Layout`, and the administrator's inside `AdminRoute` too (`components/routeGuards.tsx`); `/login`, `/register` and `/register/:inviteToken` are outside them. shadcn/ui is configured (`components.json`, `cn` in `lib/utils.ts`) but has no components yet; add them with the shadcn CLI. Path alias `@/*` maps to `src/*`. The web app imports the API's router type from `api/app` for end-to-end types.
+- **Backend** (`apps/api/src/`): Express 5, tRPC and Zod. `server.ts` starts it; `createApp` in `app.ts` takes its logger and error reporter (`observability.ts`: JSON lines to stdout, Sentry when configured), and the Prisma client, so tests pass stand-ins and their own schema. Accounts follow Study Hall's: bcrypt passwords (`auth/password.ts`), a random token in an HttpOnly `session_token` cookie naming an `AuthSession` (`context.ts` turns it into `ctx.user`), and Study Hall's limits on signing in and registering (`rateLimit.ts`). `protectedProcedure` needs someone signed in, and `adminProcedure` the administrator (`auth/admin.ts`, from `ADMIN_EMAILS`). `routers/auth.ts` registers through an Invite, used up in the transaction that makes the account; `routers/invites.ts` is the administrator's. Prisma is initialised in `db.ts` with the `@prisma/adapter-pg` driver adapter. Every procedure input must be validated with Zod. One long-running process, so it can hold Server-Sent Events connections (ADR-0001).
 - **Game engine** (`packages/game/src/`): pure TypeScript with no I/O, DOM or Node APIs, imported by both apps as `game`. Its `package.json` exports `src/index.ts` directly, so there's no build step; relative imports inside it use `.js` extensions, as the API's NodeNext resolution needs. So far it holds `ROUND_TYPES`. It will hold the question content schemas, the session reducer, rules and settings, the Public View, the Missing Vowels text rules and the codename generator. The reducer must stay deterministic: no clocks, randomness or I/O inside it (ADR-0002).
-- **Database**: PostgreSQL through Prisma; schema in `prisma/schema.prisma` (no models yet), config in `prisma.config.ts`. Game sessions will be `GameSession` and login sessions `AuthSession`; never an unqualified `Session`.
+- **Database**: PostgreSQL through Prisma; schema in `prisma/schema.prisma`, so far `User`, `AuthSession` and `Invite`, config in `prisma.config.ts`. Game sessions will be `GameSession` and login sessions `AuthSession`; never an unqualified `Session`.
 - **Live sync** (planned, #7): the server holds each session's state. The presenter subscribes to the full state; the signed-out audience only ever receives the Public View, worked out on the server, so hidden clues and answers never reach its browser (ADR-0001).
-- **Hosting**: the web app on Vercel at `connect.beaudavenport.com`, the API and Postgres on Railway at `api.connect.beaudavenport.com`. Being subdomains of one domain lets #3's host-only `SameSite=Lax` cookie work across them. Anything needed at run time must be a dependency, not a dev dependency: Railway installs with `NODE_ENV=production`. See `docs/runbook.md`.
+- **Hosting**: the web app on Vercel at `connect.beaudavenport.com`, the API and Postgres on Railway at `api.connect.beaudavenport.com`. Being subdomains of one domain lets the host-only `SameSite=Lax` login cookie work across them. Anything needed at run time must be a dependency, not a dev dependency: Railway installs with `NODE_ENV=production`. See `docs/runbook.md`.
 - **Both apps and the engine use ES modules** (`"type": "module"`). The API runs TypeScript directly with `tsx`.
 
 ## Testing Patterns
 
 - **API tests** that touch the database use `createTestPrisma()` from `apps/api/src/test-helpers.ts`: each suite gets its own Postgres schema, migrated, and drops it in `cleanup()`. Docker Compose's Postgres must be running.
-- **The app over HTTP**: build it with `createApp`, passing a recording logger and error reporter (`recordingApp` in `app.test.ts`), and call it with supertest. `createApp` reads `CORS_ORIGIN` and `NODE_ENV` as it's built, so stub them with `vi.stubEnv` before calling it, and `vi.unstubAllEnvs()` after. Study Hall's `createApp` also takes a `router`, so a test can make a procedure fail; add it back when a test needs it.
-- **Web tests** use Vitest and React Testing Library, with tRPC hooks mocked (`vi.mock('@/lib/trpc')`, as in `HomePage.test.tsx`).
+- **Procedures**: call them through `appRouter.createCaller` with a context naming `ctx.user` (or null) and a `createTestPrisma()` client, as `routers/auth.test.ts` does; its caller records the cookies set and cleared. The rate limiters are module state, so each test uses its own emails and addresses.
+- **The app over HTTP**: build it with `createApp`, passing a recording logger and error reporter and a `createTestPrisma()` client (`recordingApp` in `app.test.ts`), and call it with supertest. A mutation needs a JSON content type, even with no input (`.type('json')`). `createApp` reads `CORS_ORIGIN` and `NODE_ENV` as it's built, so stub them with `vi.stubEnv` before calling it, and `vi.unstubAllEnvs()` after. Study Hall's `createApp` also takes a `router`, so a test can make a procedure fail; add it back when a test needs it.
+- **Web tests** use Vitest and React Testing Library, with tRPC hooks mocked (`vi.mock('@/lib/trpc')`, as in `RegisterPage.test.tsx` and `components/routeGuards.test.tsx`).
 - **Engine tests** sit beside the code in `packages/game/src`, with no mocks: it's pure.
 - **CI** (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request: typecheck, lint with a Prettier check, and the game, web and API tests, each a job of its own sharing `.github/actions/setup`, the API tests with a Postgres service. Keep it free of secrets; the repository is public.
 

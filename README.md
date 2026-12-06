@@ -6,14 +6,15 @@ It's a private, invitation-only app for one group of friends, and isn't affiliat
 
 ## Status
 
-The scaffold is in place and deployed: the three packages below, wired together, with tests and CI, live in production, but no features yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
+The scaffold is in place and deployed, and people can register with an invite link and sign in. No questions or games yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
 
 ## Architecture
 
 Built so far:
 
-- **`apps/web`**: Vite, React 19, TypeScript, React Router, TanStack Query, Tailwind and shadcn/ui. It will hold the authoring screens, the presenter view and the audience screen; today it has one page showing that it reaches the API.
+- **`apps/web`**: Vite, React 19, TypeScript, React Router, TanStack Query, Tailwind and shadcn/ui. It will hold the authoring screens, the presenter view and the audience screen; today it has signing in, registering, an empty My Games and the administrator's invites page.
 - **`apps/api`**: Express 5, tRPC and Zod, with Prisma and PostgreSQL. A single long-running process, so it can hold live connections open.
+- **Accounts**: invitation-only. The administrator, whoever's email is in `ADMIN_EMAILS`, makes single-use invite links; registering through one uses it up. Passwords are bcrypt-hashed and signing in sets an HttpOnly cookie, with sign-in and registration rate limited, all as in Study Hall.
 - **`packages/game`**: a pure TypeScript game engine shared by both apps, with no build step. It will hold the question schemas, the rules, the session reducer and the audience's view of a session.
 - **Tests and CI**: Vitest in each package, and GitHub Actions running typecheck, lint and every package's tests on each push and pull request.
 - **Hosting**: the web app on Vercel at [connect.beaudavenport.com](https://connect.beaudavenport.com), and the API and Postgres on Railway at `api.connect.beaudavenport.com`, deployed from `main` once CI passes, with migrations applied on each deploy. The [runbook](docs/runbook.md) says how production runs, and [`scripts/setup-production.sh`](scripts/setup-production.sh) sets the hosts up again if ever needed.
@@ -35,6 +36,7 @@ cp .env.example .env
 pnpm db:generate         # the Prisma client; again after each schema change
 docker compose up -d     # Postgres on port 5433
 pnpm db:deploy           # apply migrations
+pnpm db:seed             # dev@example.com, password "password": the administrator in dev
 pnpm dev                 # API on :3002, web app on http://localhost:5174
 ```
 

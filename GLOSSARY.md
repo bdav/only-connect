@@ -28,6 +28,12 @@ _Avoid_: Player account, participant (a Player Profile on a team in one session 
 One or more players sharing a score in a session. A team can be just a name, with no tracked players.
 _Avoid_: Side, group (a Group is part of a wall)
 
+## Access
+
+**Invite**:
+A single-use link, `/register/<token>`, that the administrator makes so one person can register. Registering uses it up; an unused one can be revoked.
+_Avoid_: Invitation code, signup link
+
 ## Content
 
 **Question**:
