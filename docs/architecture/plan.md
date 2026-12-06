@@ -107,12 +107,12 @@ Sessions, their logs and their exposure records are kept forever. Nothing is del
 
 Explanations are optional everywhere. The minimum to be playable:
 
-| Round type | Playable when it has |
-| --- | --- |
-| Connections | 4 clues and a connection |
-| Sequences | 3 clues and a 4th item |
+| Round type      | Playable when it has                              |
+| --------------- | ------------------------------------------------- |
+| Connections     | 4 clues and a connection                          |
+| Sequences       | 3 clues and a 4th item                            |
 | Connecting Wall | 4 groups of 4 clues, each group with a connection |
-| Missing Vowels | A category and at least 1 phrase |
+| Missing Vowels  | A category and at least 1 phrase                  |
 
 A clue in Connections or Sequences, and a Sequence's 4th item, is text, a picture or audio. Wall clues and Missing Vowels are text only in Phase 1. Where there's no explanation, the presenter shows "No explanation".
 
@@ -172,17 +172,17 @@ To confirm when milestone 4 is broken into tickets: where the tie-break phrase c
 
 Custom starts at casual defaults and can be started without opening **Advanced**. A game stores default settings, the host can change them at session start, and the session keeps what was chosen.
 
-| Setting | Options | Default |
-| --- | --- | --- |
-| Competition | Cooperative (1 team) or competitive (2–4 teams) | Cooperative |
-| Scoring | On or off | On |
-| Timers | Off, traditional, or seconds per round type | Off |
-| Choosing questions | In order, or Selection Symbols | In order |
-| Turn-taking | Flexible (host awards any team) or alternating | Flexible |
-| Steals | On or off | Off |
-| Wall mistakes | Unlimited or 3 lives | Unlimited |
-| Missing Vowels penalties | On or off | Off |
-| Skipping | Allowed, or by host override only | Allowed |
+| Setting                  | Options                                         | Default     |
+| ------------------------ | ----------------------------------------------- | ----------- |
+| Competition              | Cooperative (1 team) or competitive (2–4 teams) | Cooperative |
+| Scoring                  | On or off                                       | On          |
+| Timers                   | Off, traditional, or seconds per round type     | Off         |
+| Choosing questions       | In order, or Selection Symbols                  | In order    |
+| Turn-taking              | Flexible (host awards any team) or alternating  | Flexible    |
+| Steals                   | On or off                                       | Off         |
+| Wall mistakes            | Unlimited or 3 lives                            | Unlimited   |
+| Missing Vowels penalties | On or off                                       | Off         |
+| Skipping                 | Allowed, or by host override only               | Allowed     |
 
 Each question type keeps its traditional points whatever the game's structure: Connections 5/3/2/1, Sequences 5/3/2, walls by groups, connections and bonus, Missing Vowels +1. A cooperative team builds up one total. Switching between cooperative and competitive only changes the number of teams. Classic requires 2 teams and its required structure; cooperative play is Custom only.
 
@@ -245,13 +245,14 @@ The Implementation Order in `CLAUDE.md` lists the tickets. Milestones 1–3 have
 3. **The other rounds**: Sequences, then Missing Vowels (with its spacing tools), then the Connecting Wall. Each is a full slice from authoring through play.
 4. **Game builder and rulesets**: the Classic template and its validation; renaming, duplicating and reordering rounds; mixed rounds and casual lists; the settings and their UI, with automatic timers; Selection Symbols, steals and ties; pre-flight; preview; and duplicating games.
 
-Until milestone 4, the reducer reads its rule parameters from a settings object holding the Custom defaults (§7.3), with tests for each value, and the host starts timers by hand.
 5. **Bank**: search, filters, tags, codenames throughout, archiving, deleting and duplicating questions.
 6. **Media**: the design session on limits first, then images (crop) and audio (trim) through to audience playback, and the Sound Source.
 7. **Hosting modes**: single-screen with Peek, and opening an audience window from the presenter.
 8. **History and exposure**: the design session on statistics first, then Player Profiles, exposure, filters, history and statistics.
 9. **Theme and admin**: the original theme, audience polish (animations, sounds, round intros) and the admin area.
 10. **Acceptance**: the PRD's full walkthrough, by hand and in the Playwright suite.
+
+Until milestone 4, the reducer reads its rule parameters from a settings object holding the Custom defaults (§7.3), with tests for each value, and the host starts timers by hand.
 
 ## 15. Parked
 
@@ -267,22 +268,22 @@ Not built in Phase 1. What Phase 1 must leave room for is noted.
 
 Where each Phase 1 decision the PRD left open was settled.
 
-| PRD area | Decision | Where |
-| --- | --- | --- |
-| Classic rules | The TV show's mechanics | §7.2 (two details confirmed at milestone 4) |
-| Custom rules | Nine settings with casual defaults; traditional points per question type | §7.3 |
-| Explanations | Optional everywhere | §6.1 |
-| Media formats and limits | Design session at milestone 6 | §6.5 |
-| Drafts in a game | Warn and leave them out | §7.4 |
-| Deleting a referenced question | A visible removed slot; sessions keep their snapshot | §7.4 |
-| Duplicating games and questions | Games keep references; questions are independent copies; both in Phase 1 | §7.4 |
-| Missing Vowels text | Y and digits kept, accents folded, Latin only, groups of 1–5 | §6.4 |
-| Exposure | First appearance on the audience screen; manual corrections | §11 |
-| Statistics | Worked out from the log; definitions in a design session at milestone 8 | §11 |
-| Retention | Forever | §5.2 |
-| Simultaneous sessions | Any number per author | §4 |
-| Reconnection | Actions count when confirmed; no offline queue | §4 |
-| Timer recovery | Always reopen paused at the last saved remaining time | §4 |
-| Session links | Memorable identifier, live while unfinished, regenerable | §4 |
-| Theme assets and permissions | One code module, changed in code | §12 |
-| Audio across devices | Sound Source switch | §4 |
+| PRD area                        | Decision                                                                 | Where                                       |
+| ------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------- |
+| Classic rules                   | The TV show's mechanics                                                  | §7.2 (two details confirmed at milestone 4) |
+| Custom rules                    | Nine settings with casual defaults; traditional points per question type | §7.3                                        |
+| Explanations                    | Optional everywhere                                                      | §6.1                                        |
+| Media formats and limits        | Design session at milestone 6                                            | §6.5                                        |
+| Drafts in a game                | Warn and leave them out                                                  | §7.4                                        |
+| Deleting a referenced question  | A visible removed slot; sessions keep their snapshot                     | §7.4                                        |
+| Duplicating games and questions | Games keep references; questions are independent copies; both in Phase 1 | §7.4                                        |
+| Missing Vowels text             | Y and digits kept, accents folded, Latin only, groups of 1–5             | §6.4                                        |
+| Exposure                        | First appearance on the audience screen; manual corrections              | §11                                         |
+| Statistics                      | Worked out from the log; definitions in a design session at milestone 8  | §11                                         |
+| Retention                       | Forever                                                                  | §5.2                                        |
+| Simultaneous sessions           | Any number per author                                                    | §4                                          |
+| Reconnection                    | Actions count when confirmed; no offline queue                           | §4                                          |
+| Timer recovery                  | Always reopen paused at the last saved remaining time                    | §4                                          |
+| Session links                   | Memorable identifier, live while unfinished, regenerable                 | §4                                          |
+| Theme assets and permissions    | One code module, changed in code                                         | §12                                         |
+| Audio across devices            | Sound Source switch                                                      | §4                                          |

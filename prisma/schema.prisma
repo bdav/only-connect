@@ -1,0 +1,10 @@
+// The data model is planned in docs/architecture/plan.md §5. Game sessions
+// are GameSession and login sessions AuthSession: never an unqualified
+// Session.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

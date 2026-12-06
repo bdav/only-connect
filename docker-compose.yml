@@ -1,0 +1,17 @@
+# Local Postgres for dev and the API tests. On 5433, so it can run beside
+# Study Hall's database on 5432.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: onlyconnect
+      POSTGRES_PASSWORD: onlyconnect
+      POSTGRES_DB: onlyconnect
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

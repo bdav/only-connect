@@ -56,8 +56,8 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [ ] Break milestone 9 into tickets (with the maintainer; stop and ask)
    - Tentative: the original theme module; audience polish (animations, sounds, round intros); the admin area (users, invites, content, merging Player Profiles)
 10. Acceptance
-   - [ ] Break milestone 10 into tickets (with the maintainer; stop and ask)
-   - Tentative: the PRD's end-to-end walkthrough, by hand and in Playwright
+    - [ ] Break milestone 10 into tickets (with the maintainer; stop and ask)
+    - Tentative: the PRD's end-to-end walkthrough, by hand and in Playwright
 
 **Waiting on design or triage**, outside the order until a session gives them a slot: none.
 
@@ -80,17 +80,64 @@ Commit subjects stay plain sentences, with no issue-number prefix. Link a commit
 
 ## Commands
 
-Not written yet: #1 adds them, mirroring Study Hall's.
+### Development
+
+- `pnpm dev`: start the API (port 3002) and web app (port 5174) together; the API restarts on changes (`tsx watch`) and the web app hot-reloads. The ports differ from Study Hall's 3001 and 5173, so both projects can run at once
+- `pnpm dev:api`, `pnpm dev:web`: start one of them
+- `pnpm start`: start the API as production does, with `tsx` and no file watching
+
+### Testing
+
+- `pnpm test`: every package's tests. The API's need Docker Compose's Postgres running
+- `pnpm --filter game test`, `pnpm --filter api test`, `pnpm --filter web test`: one package's; add `test:watch` instead of `test` to watch
+- One file: `pnpm --filter api exec vitest run src/app.test.ts`
+
+### Checks
+
+- `pnpm typecheck`, `pnpm lint`: every package
+- `pnpm format`, `pnpm format:check`: Prettier, which also runs on commit through Husky and lint-staged. `docs/prd.md` is left out, so it stays exactly as written in planning
+
+### Database
+
+- `docker compose up -d`: Postgres 16 on port 5433, beside Study Hall's on 5432
+- `pnpm db:migrate`: create and apply a migration (`prisma migrate dev`)
+- `pnpm db:deploy`: apply pending migrations, as production does
+- `pnpm db:generate`: regenerate the Prisma client
+- `pnpm db:seed`: seed dev data, idempotently; refuses when `NODE_ENV` is production
+
+### Installing
+
+`pnpm install` (pnpm 8.14.1, from `packageManager`; Node 22). Its `postinstall` (`scripts/icloud-ignore-node-modules.sh`) excludes every `node_modules` folder from iCloud sync on macOS, so each machine keeps its own install. Add new packages' folders there if they don't match `apps/*` or `packages/*`. Installing doesn't generate the Prisma client: run `pnpm db:generate` after it (it needs `.env`), and after each schema change.
+
+### Environment Variables
+
+Copy `.env.example` to `.env` at the repo root. The API and Prisma read it, and so does the web app (`envDir` in `vite.config.ts`), which sees only its `VITE_*` variables.
+
+- `DATABASE_URL`: Postgres connection string for Docker Compose's database
+- `PORT`: the port the API listens on; unset means 3002
+- `HOST`: the address the API listens on (`listenHost.ts`); unset means every interface in production and only this machine (`127.0.0.1`) elsewhere
+- `CORS_ORIGIN`: the web app's origin the API accepts; unset means any localhost port in dev and none in production
+- `VITE_API_URL`: the web app's URL for the API's tRPC endpoint; unset means `http://localhost:3002/trpc`
+- `SENTRY_DSN`, `VITE_SENTRY_DSN`: where the API and the web app report errors; unset means they report nothing, so leave them unset in dev
 
 ## Architecture
 
-Planned in `docs/architecture/plan.md`; #1 replaces this summary with what's built.
+The plan for what's still to come is in `docs/architecture/plan.md`.
 
-- **Frontend** (`apps/web`): Vite, React 19, TypeScript, React Router, TanStack Query, Tailwind and shadcn/ui.
-- **Backend** (`apps/api`): Express 5, tRPC and Zod. Every procedure input is validated with Zod. One long-running process, so it can hold Server-Sent Events connections (ADR-0001).
-- **Game engine** (`packages/game`): pure TypeScript with no I/O: question content schemas, the session reducer, rules and settings, the Public View, the Missing Vowels text rules and the codename generator. The reducer stays deterministic: no clocks, randomness or I/O inside it (ADR-0002).
-- **Database**: PostgreSQL through Prisma, Docker Compose locally. Game sessions are `GameSession` and login sessions `AuthSession`; never an unqualified `Session`.
-- **Live sync**: the server holds each session's state. The presenter subscribes to the full state; the signed-out audience only ever receives the Public View, worked out on the server, so hidden clues and answers never reach its browser (ADR-0001).
+- **Frontend** (`apps/web/src/`): Vite, React 19, TypeScript, React Router (`router.tsx`), TanStack Query and the tRPC client (`providers.tsx`), and Tailwind. shadcn/ui is configured (`components.json`, `cn` in `lib/utils.ts`) but has no components yet; add them with the shadcn CLI. Path alias `@/*` maps to `src/*`. The web app imports the API's router type from `api/app` for end-to-end types.
+- **Backend** (`apps/api/src/`): Express 5, tRPC and Zod. `server.ts` starts it; `createApp` in `app.ts` takes its logger and error reporter (`observability.ts`: JSON lines to stdout, Sentry when configured), so tests pass stand-ins. Only `/health` and `healthCheck` exist so far. Prisma is initialised in `db.ts` with the `@prisma/adapter-pg` driver adapter. Every procedure input must be validated with Zod. One long-running process, so it can hold Server-Sent Events connections (ADR-0001).
+- **Game engine** (`packages/game/src/`): pure TypeScript with no I/O, DOM or Node APIs, imported by both apps as `game`. Its `package.json` exports `src/index.ts` directly, so there's no build step; relative imports inside it use `.js` extensions, as the API's NodeNext resolution needs. So far it holds `ROUND_TYPES`. It will hold the question content schemas, the session reducer, rules and settings, the Public View, the Missing Vowels text rules and the codename generator. The reducer must stay deterministic: no clocks, randomness or I/O inside it (ADR-0002).
+- **Database**: PostgreSQL through Prisma; schema in `prisma/schema.prisma` (no models yet), config in `prisma.config.ts`. Game sessions will be `GameSession` and login sessions `AuthSession`; never an unqualified `Session`.
+- **Live sync** (planned, #7): the server holds each session's state. The presenter subscribes to the full state; the signed-out audience only ever receives the Public View, worked out on the server, so hidden clues and answers never reach its browser (ADR-0001).
+- **Both apps and the engine use ES modules** (`"type": "module"`). The API runs TypeScript directly with `tsx`.
+
+## Testing Patterns
+
+- **API tests** that touch the database use `createTestPrisma()` from `apps/api/src/test-helpers.ts`: each suite gets its own Postgres schema, migrated, and drops it in `cleanup()`. Docker Compose's Postgres must be running.
+- **The app over HTTP**: build it with `createApp`, passing a recording logger and error reporter (`recordingApp` in `app.test.ts`), and call it with supertest. Study Hall's `createApp` also takes a `router`, so a test can make a procedure fail; add it back when a test needs it.
+- **Web tests** use Vitest and React Testing Library, with tRPC hooks mocked (`vi.mock('@/lib/trpc')`, as in `HomePage.test.tsx`).
+- **Engine tests** sit beside the code in `packages/game/src`, with no mocks: it's pure.
+- **CI** (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request: typecheck, lint with a Prettier check, and the game, web and API tests, each a job of its own sharing `.github/actions/setup`, the API tests with a Postgres service. Keep it free of secrets; the repository is public.
 
 ## TDD Workflow
 

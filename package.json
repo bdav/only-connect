@@ -1,0 +1,65 @@
+{
+  "name": "only-connect",
+  "private": true,
+  "packageManager": "pnpm@8.14.1",
+  "engines": {
+    "node": "22.x"
+  },
+  "type": "module",
+  "scripts": {
+    "dev:web": "pnpm --filter web dev",
+    "dev:api": "pnpm --filter api dev",
+    "dev": "concurrently \"pnpm dev:api\" \"pnpm dev:web\"",
+    "start": "pnpm --filter api start",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts",
+    "postinstall": "sh scripts/icloud-ignore-node-modules.sh",
+    "prepare": "husky || true"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "dotenv": "^17.4.2",
+    "pg": "^8.23.1",
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/pg": "^8.23.1",
+    "concurrently": "^9.2.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.7",
+    "globals": "^17.14.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
+    "prettier": "^3.9.10",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.72.2"
+  },
+  "lint-staged": {
+    "apps/web/**/*.{ts,tsx}": [
+      "eslint --fix --config apps/web/eslint.config.js",
+      "prettier --write"
+    ],
+    "apps/api/**/*.ts": [
+      "eslint --fix --config apps/api/eslint.config.js",
+      "prettier --write"
+    ],
+    "packages/game/**/*.ts": [
+      "eslint --fix --config packages/game/eslint.config.js",
+      "prettier --write"
+    ],
+    "*.{ts,json,md,css,html,yaml,yml}": [
+      "prettier --write"
+    ]
+  }
+}
