@@ -75,7 +75,7 @@ Planned Prisma models; the schema in `prisma/schema.prisma` becomes the truth on
 - **`User`**: email, password hash, `disabledAt`. The administrator is whoever's email is in `ADMIN_EMAILS`.
 - **`AuthSession`**: a login session (cookie).
 - **`Invite`**: a single-use registration link with a random token, who created it, who used it and when, and `revokedAt`.
-- **`Question`**: owner, `roundType` (`CONNECTIONS`, `SEQUENCES`, `WALL`, `MISSING_VOWELS`), `codename` (unique across all authors, never changes), optional private `title`, optional `difficulty`, `content` (JSON, §6.1), `playable` (worked out from `content` on every save, stored for filtering), `mediaKinds` (also worked out on save, for the media filter), `archivedAt`.
+- **`Question`**: owner, `roundType` (`CONNECTIONS`, `SEQUENCES`, `WALL`, `MISSING_VOWELS`), `codename` (unique across all authors, never changes), `title` (worked out from `content` on every save, never typed, §6.1), optional `difficulty`, `content` (JSON, §6.1), `playable` (worked out from `content` on every save, stored for filtering), `mediaKinds` (also worked out on save, for the media filter), `archivedAt`.
 - **`Tag`** and **`QuestionTag`**: an author's own tags.
 - **`MediaAsset`**: an uploaded original, private to its owner, under a random key.
 - **`MediaRendition`**: a cropped image or trimmed clip made from an asset, under its own random key. Question content refers to renditions. A rendition never changes and is never deleted while a snapshot refers to it.
@@ -110,11 +110,24 @@ Explanations are optional everywhere. An explanation is a note for the host, suc
 | Round type      | Playable when it has                              |
 | --------------- | ------------------------------------------------- |
 | Connections     | 4 clues and a connection                          |
-| Sequences       | 3 clues and a 4th item                            |
+| Sequences       | 3 clues, a 4th item and a rule                    |
 | Connecting Wall | 4 groups of 4 clues, each group with a connection |
 | Missing Vowels  | A category and at least 1 phrase                  |
 
 A clue in Connections or Sequences, and a Sequence's 4th item, is text, a picture or audio. Wall clues and Missing Vowels are text only in Phase 1. Where there's no explanation, the presenter shows "No explanation".
+
+A Sequence's **rule** says what orders its clues, such as "Planets in order from the Sun". It's required, and revealed to the audience as a connection is; the explanation stays the host's note.
+
+A question's **title** is what its author recognises it by, worked out from its content by the engine's `questionTitle` and stored on every save, never typed. The PRD had an optional private title instead.
+
+| Round type      | Title                                                             |
+| --------------- | ----------------------------------------------------------------- |
+| Connections     | The connection                                                    |
+| Sequences       | The rule                                                          |
+| Connecting Wall | The four group connections joined, shortened where space is tight |
+| Missing Vowels  | The category                                                      |
+
+A title gives the answer away, so wherever it's listed it shows as dots until asked. A question with none yet says what's missing, such as "No connection yet". The codename stays the identifier that's safe to show anyone.
 
 ### 6.2 Autosave
 
@@ -273,6 +286,7 @@ Where each Phase 1 decision the PRD left open was settled.
 | Classic rules                   | The TV show's mechanics                                                  | §7.2 (two details confirmed at milestone 4) |
 | Custom rules                    | Nine settings with casual defaults; traditional points per question type | §7.3                                        |
 | Explanations                    | Optional everywhere; the host's note, never shown to the audience        | §6.1                                        |
+| Question titles                 | Worked out from content, never typed                                     | §6.1                                        |
 | Media formats and limits        | Design session at milestone 6                                            | §6.5                                        |
 | Drafts in a game                | Warn and leave them out                                                  | §7.4                                        |
 | Deleting a referenced question  | A visible removed slot; sessions keep their snapshot                     | §7.4                                        |

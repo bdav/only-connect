@@ -23,7 +23,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #4 Write a text-only Connections question, saved as you type
    - [x] #5 Build a game from rounds of questions
    - [x] #6 Start a session and reveal a question's clues from the presenter
-   - [ ] #22 Identify a question by its connection, and drop the private title
+   - [ ] #22 Work out each question's title from its connection, instead of typing one
    - [ ] #7 Watch a session on the audience screen at its memorable link
    - [ ] #21 Make the web app's production crashes readable in Sentry, and tag each with its release
 2. Engine core

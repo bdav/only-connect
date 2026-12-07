@@ -44,6 +44,10 @@ _Avoid_: Puzzle, item, card
 A question's permanent, random, human-readable name, such as "Competitive Squirrel", unique across all authors and unrelated to its content. Used wherever content would spoil.
 _Avoid_: ID, slug, nickname
 
+**Title**:
+What a question's author recognises it by, worked out from its content and never typed: a connection, a Sequence's rule, a wall's connections or a Missing Vowels category. It gives the answer away, so lists hide it until asked.
+_Avoid_: Name, label
+
 **Question Bank**:
 All of an author's questions, whether or not they're in a game.
 _Avoid_: Library (that's the home screen), collection
@@ -67,6 +71,10 @@ _Avoid_: Answer (too broad), link
 **Explanation**:
 An optional note on a question for the host, such as why the answer is right. The presenter shows it; the audience never sees it.
 _Avoid_: Rationale, notes
+
+**Rule**:
+What orders a Sequence's clues, such as "Planets in order from the Sun". Required, and revealed to the audience as a connection is.
+_Avoid_: Rationale (that's the explanation)
 
 **Group**:
 Four wall clues that share a connection. A wall has four.
