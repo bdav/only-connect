@@ -7,6 +7,7 @@ import {
   type GameReadiness,
   type SupportedRoundType,
 } from 'game';
+import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SortableQuestions } from '@/components/SortableQuestions';
@@ -467,9 +468,15 @@ function BankPicker({
     >
       {choices.map((question) => (
         <li key={question.id} className="flex items-center gap-2 px-3 py-2">
-          <span className="font-medium">{question.codename}</span>
-          <span className="min-w-0 flex-1 truncate text-sm text-neutral-600">
-            {showTitles ? question.title : question.title && '••••••'}
+          <span className="w-48 shrink-0 truncate font-medium">
+            {question.codename}
+          </span>
+          <span className="flex min-w-0 flex-1 text-sm text-neutral-600">
+            <MaskedTitle
+              title={question.title}
+              codename={question.codename}
+              showAll={showTitles}
+            />
           </span>
           <PlayableBadge playable={question.playable} />
           <button

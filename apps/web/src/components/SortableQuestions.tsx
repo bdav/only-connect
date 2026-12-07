@@ -20,6 +20,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { type BackTo } from '@/lib/backTo';
 
@@ -158,15 +159,22 @@ function SortableQuestion({
       <span className="w-5 text-right text-sm text-neutral-500">
         {index + 1}
       </span>
-      <Link
-        to={`/questions/${question.id}`}
-        state={{ backTo }}
-        className="font-medium hover:underline"
-      >
-        {question.codename}
-      </Link>
-      <span className="min-w-0 flex-1 truncate text-sm text-neutral-600">
-        {showTitles ? question.title : question.title && '••••••'}
+      {/* A fixed width, so the titles beside them line up */}
+      <span className="w-48 shrink-0 truncate">
+        <Link
+          to={`/questions/${question.id}`}
+          state={{ backTo }}
+          className="font-medium hover:underline"
+        >
+          {question.codename}
+        </Link>
+      </span>
+      <span className="flex min-w-0 flex-1 text-sm text-neutral-600">
+        <MaskedTitle
+          title={question.title}
+          codename={question.codename}
+          showAll={showTitles}
+        />
       </span>
       <PlayableBadge playable={question.playable} />
       <button

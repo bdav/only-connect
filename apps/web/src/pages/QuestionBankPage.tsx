@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
+import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { trpc } from '@/lib/trpc';
 import { DIFFICULTY_LABELS, ROUND_TYPE_LABELS } from '@/lib/questionLabels';
@@ -83,7 +84,11 @@ export default function QuestionBankPage() {
                     </Link>
                   </td>
                   <td className="px-2 py-3 text-neutral-600">
-                    {showTitles ? question.title : question.title && '••••••'}
+                    <MaskedTitle
+                      title={question.title}
+                      codename={question.codename}
+                      showAll={showTitles}
+                    />
                   </td>
                   <td className="px-2 py-3 text-neutral-600">
                     {ROUND_TYPE_LABELS[question.roundType]}
