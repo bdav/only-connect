@@ -18,6 +18,8 @@ export type SessionState = {
 export const hostActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('REVEAL_CLUE') }),
   z.object({ type: z.literal('REVEAL_CONNECTION') }),
+  z.object({ type: z.literal('HIDE_CLUE') }),
+  z.object({ type: z.literal('HIDE_CONNECTION') }),
   z.object({ type: z.literal('NEXT_QUESTION') }),
 ]);
 
@@ -73,6 +75,13 @@ export function applyAction(
     case 'REVEAL_CONNECTION':
       if (state.connectionRevealed) refuse('The connection is already out.');
       return { ...state, connectionRevealed: true };
+    // Clues are revealed in order, so only the latest can be hidden again
+    case 'HIDE_CLUE':
+      if (state.cluesRevealed === 0) refuse('No clue is out to hide.');
+      return { ...state, cluesRevealed: state.cluesRevealed - 1 };
+    case 'HIDE_CONNECTION':
+      if (!state.connectionRevealed) refuse("The connection isn't out.");
+      return { ...state, connectionRevealed: false };
     case 'NEXT_QUESTION': {
       // Moving on to the next round comes with the rest of navigation
       const round = snapshot.rounds[state.round]!;
@@ -102,6 +111,26 @@ export function canTake(
     if (error instanceof InvalidActionError) return false;
     throw error;
   }
+}
+
+/**
+ * What the host most likely does next, as the presenter's main button
+ * offers: the clues in turn, then the connection, then the next question.
+ * Null when there's nothing left in the round.
+ */
+export function nextAction(
+  snapshot: Snapshot,
+  settings: GameSettings,
+  state: SessionState,
+): HostAction | null {
+  const inOrder: HostAction[] = [
+    { type: 'REVEAL_CLUE' },
+    { type: 'REVEAL_CONNECTION' },
+    { type: 'NEXT_QUESTION' },
+  ];
+  return (
+    inOrder.find((action) => canTake(snapshot, settings, state, action)) ?? null
+  );
 }
 
 /** A session's state: its Action Log replayed over its Snapshot. */

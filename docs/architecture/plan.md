@@ -35,7 +35,7 @@ ADR-0002. A Session is an append-only log of host actions, each with a sequence 
 - **Statistics**: worked out from the log afterwards (clues revealed, time to answer, points). Their definitions can change without migrating data.
 - **Testing**: the reducer is where TDD pays off most, with a test for each rule.
 
-Actions include, for example: choose a question (by symbol or in order), reveal the next clue, judge an answer for a team, open a steal, reveal the answer, award or correct points, undo, start, pause, reset or set the timer, toggle a wall tile, advance to the next Missing Vowels phrase, skip, go to a question, play, pause or seek audio, enlarge an image, set the sound source, pause after interruption, and finish.
+Actions include, for example: choose a question (by symbol or in order), reveal the next clue, hide the latest clue or the connection again, judge an answer for a team, open a steal, reveal the answer, award or correct points, undo, start, pause, reset or set the timer, toggle a wall tile, advance to the next Missing Vowels phrase, skip, go to a question, play, pause or seek audio, enlarge an image, set the sound source, pause after interruption, and finish. Hiding takes back a reveal, as after a misclick; what it does once an answer has been judged is settled with scoring (#8).
 
 ## 4. Live sync and the audience screen
 

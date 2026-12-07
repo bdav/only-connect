@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -68,7 +68,7 @@ beforeEach(() => {
   showing({});
 });
 
-function renderPresenter() {
+async function renderPresenter({ uncover = true } = {}) {
   const user = userEvent.setup();
   render(
     <MemoryRouter initialEntries={['/sessions/session-1']}>
@@ -77,16 +77,45 @@ function renderPresenter() {
       </Routes>
     </MemoryRouter>,
   );
+  if (uncover) {
+    await user.click(
+      screen.getByRole('button', { name: 'Show clues and answers' }),
+    );
+  }
   return user;
 }
 
 const clues = () =>
   within(screen.getByRole('list', { name: 'Clues' })).getAllByRole('listitem');
 
+const main = (name: string | RegExp) => screen.getByRole('button', { name });
+
 describe('PresenterPage', () => {
-  it('shows every clue and the connection, marking what the room has seen', () => {
+  it('covers the clues and answers until the host says only they can see them', async () => {
+    const user = await renderPresenter({ uncover: false });
+
+    expect(
+      screen.getByRole('heading', { name: 'Quizmaster view' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/only you should see this screen/i)).toBeVisible();
+    expect(screen.queryByText('Mercury')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rocky planets')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('The four inner planets'),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Show clues and answers' }),
+    );
+    expect(screen.getByText('Mercury')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Hide screen' }));
+    expect(screen.queryByText('Mercury')).not.toBeInTheDocument();
+  });
+
+  it('shows every clue and the connection, marking what the room has seen', async () => {
     showing({ cluesRevealed: 2 });
-    renderPresenter();
+    await renderPresenter();
 
     expect(clues().map((clue) => clue.textContent)).toEqual([
       expect.stringMatching(/Mercury.*Revealed/),
@@ -99,8 +128,8 @@ describe('PresenterPage', () => {
     ).toHaveTextContent(/Rocky planets.*Hidden/);
   });
 
-  it("shows the explanation as the host's own note, never to be revealed", () => {
-    renderPresenter();
+  it("shows the explanation as the host's own note, never to be revealed", async () => {
+    await renderPresenter();
 
     const explanation = screen.getByRole('region', { name: 'Explanation' });
     expect(explanation).toHaveTextContent('The four inner planets');
@@ -111,21 +140,44 @@ describe('PresenterPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('says when a question has no explanation', () => {
+  it('says when a question has no explanation', async () => {
     showing({ question: 1 });
-    renderPresenter();
+    await renderPresenter();
 
     expect(
       screen.getByRole('region', { name: 'Explanation' }),
     ).toHaveTextContent('No explanation');
   });
 
-  it('sends a reveal, and shows the state the server returns', async () => {
+  it('offers one main step: each clue in turn, then the connection, then the next question', async () => {
+    const steps: [Partial<SessionState>, string][] = [
+      [{}, 'Reveal clue 1'],
+      [{ cluesRevealed: 1 }, 'Reveal clue 2'],
+      [{ cluesRevealed: 3 }, 'Reveal clue 4'],
+      [{ cluesRevealed: 4 }, 'Reveal connection'],
+      [{ cluesRevealed: 4, connectionRevealed: true }, 'Next question'],
+    ];
+    for (const [state, label] of steps) {
+      showing(state);
+      await renderPresenter();
+      expect(main(label)).toBeEnabled();
+      cleanup();
+    }
+  });
+
+  it('ends the round with nothing more to do', async () => {
+    showing({ question: 1, cluesRevealed: 4, connectionRevealed: true });
+    await renderPresenter();
+
+    expect(main('End of the round')).toBeDisabled();
+  });
+
+  it('sends the main step, and shows the state the server returns', async () => {
     const revealed = { ...initialState(), cluesRevealed: 1 };
     act.mockResolvedValue(revealed);
-    const user = renderPresenter();
+    const user = await renderPresenter();
 
-    await user.click(screen.getByRole('button', { name: 'Reveal next clue' }));
+    await user.click(main('Reveal clue 1'));
 
     expect(act).toHaveBeenCalledWith({
       id: 'session-1',
@@ -135,20 +187,67 @@ describe('PresenterPage', () => {
     expect(update({ state: initialState() })).toEqual({ state: revealed });
   });
 
-  it('offers only what can be done now', () => {
-    showing({ cluesRevealed: 4, question: 1 });
-    renderPresenter();
+  it('shows the next clue, or hides the latest, from the clues themselves', async () => {
+    act.mockResolvedValue(initialState());
+    showing({ cluesRevealed: 2 });
+    const user = await renderPresenter();
 
+    // Clues go out in order, so only these two can be pressed
     expect(
-      screen.getByRole('button', { name: 'Reveal next clue' }),
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: 'Clue 1: Mercury' }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Reveal connection' }),
-    ).toBeEnabled();
-    // The last question in the round
-    expect(
-      screen.getByRole('button', { name: 'Next question' }),
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: 'Clue 4: Mars' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Clue 3: Earth', pressed: false }),
+    );
+    expect(act).toHaveBeenLastCalledWith({
+      id: 'session-1',
+      action: { type: 'REVEAL_CLUE' },
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Clue 2: Venus', pressed: true }),
+    );
+    expect(act).toHaveBeenLastCalledWith({
+      id: 'session-1',
+      action: { type: 'HIDE_CLUE' },
+    });
+  });
+
+  it('shows or hides the connection from the connection itself', async () => {
+    act.mockResolvedValue(initialState());
+    const user = await renderPresenter();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Connection: Rocky planets',
+        pressed: false,
+      }),
+    );
+    expect(act).toHaveBeenLastCalledWith({
+      id: 'session-1',
+      action: { type: 'REVEAL_CONNECTION' },
+    });
+  });
+
+  it('hides the connection again', async () => {
+    act.mockResolvedValue(initialState());
+    showing({ connectionRevealed: true });
+    const user = await renderPresenter();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Connection: Rocky planets',
+        pressed: true,
+      }),
+    );
+    expect(act).toHaveBeenLastCalledWith({
+      id: 'session-1',
+      action: { type: 'HIDE_CONNECTION' },
+    });
   });
 
   it('says so when the server refuses, and reloads the session', async () => {
@@ -161,9 +260,9 @@ describe('PresenterPage', () => {
         },
       }),
     );
-    const user = renderPresenter();
+    const user = await renderPresenter();
 
-    await user.click(screen.getByRole('button', { name: 'Reveal next clue' }));
+    await user.click(main('Reveal clue 1'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Every clue is already revealed.',

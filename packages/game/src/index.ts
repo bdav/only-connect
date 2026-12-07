@@ -35,6 +35,7 @@ export {
   currentQuestion,
   hostActionSchema,
   initialState,
+  nextAction,
   reduce,
   type HostAction,
   type SessionState,

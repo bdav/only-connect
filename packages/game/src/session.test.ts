@@ -4,6 +4,7 @@ import {
   canTake,
   hostActionSchema,
   initialState,
+  nextAction,
   reduce,
   type HostAction,
 } from './session.js';
@@ -41,6 +42,8 @@ const play = (...actions: HostAction[]) =>
 const revealClue: HostAction = { type: 'REVEAL_CLUE' };
 const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
 const nextQuestion: HostAction = { type: 'NEXT_QUESTION' };
+const hideClue: HostAction = { type: 'HIDE_CLUE' };
+const hideConnection: HostAction = { type: 'HIDE_CONNECTION' };
 
 describe('a session', () => {
   it('starts on the first question with nothing revealed', () => {
@@ -82,6 +85,26 @@ describe('revealing the connection', () => {
   });
 });
 
+describe('hiding a reveal again', () => {
+  it('hides the latest clue revealed, so clues stay in order', () => {
+    expect(play(revealClue, revealClue, hideClue).cluesRevealed).toBe(1);
+  });
+
+  it('refuses to hide a clue when none is out', () => {
+    expect(() => play(hideClue)).toThrow(InvalidActionError);
+  });
+
+  it('hides the connection', () => {
+    expect(play(revealConnection, hideConnection).connectionRevealed).toBe(
+      false,
+    );
+  });
+
+  it("refuses to hide the connection when it isn't out", () => {
+    expect(() => play(hideConnection)).toThrow(InvalidActionError);
+  });
+});
+
 describe('the explanation', () => {
   it("is the host's note, so there's no action to reveal it", () => {
     expect(
@@ -110,5 +133,38 @@ describe('whether an action can be taken now', () => {
 
     expect(can(revealClue)).toBe(false);
     expect(can(revealConnection)).toBe(true);
+  });
+});
+
+describe('what to do next', () => {
+  const next = (...actions: HostAction[]) =>
+    nextAction(snapshot, CUSTOM_DEFAULT_SETTINGS, play(...actions));
+
+  it('reveals the clues in turn, then the connection, then moves on', () => {
+    expect(next()).toEqual(revealClue);
+    expect(next(revealClue, revealClue, revealClue)).toEqual(revealClue);
+    expect(next(revealClue, revealClue, revealClue, revealClue)).toEqual(
+      revealConnection,
+    );
+    expect(
+      next(revealClue, revealClue, revealClue, revealClue, revealConnection),
+    ).toEqual(nextQuestion);
+  });
+
+  it('reveals the clues still hidden once the connection is out early', () => {
+    expect(next(revealClue, revealConnection)).toEqual(revealClue);
+  });
+
+  it('has nothing next at the end of the round', () => {
+    expect(
+      next(
+        nextQuestion,
+        revealClue,
+        revealClue,
+        revealClue,
+        revealClue,
+        revealConnection,
+      ),
+    ).toBeNull();
   });
 });
