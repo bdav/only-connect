@@ -8,6 +8,7 @@ import {
   connectionsPlayableSchema,
   emptyConnectionsContent,
   makeCodename,
+  questionTitle,
 } from 'game';
 import { protectedProcedure, router } from './trpc.js';
 
@@ -63,7 +64,6 @@ export const questionsRouter = router({
           id: true,
           codename: true,
           roundType: true,
-          title: true,
           difficulty: true,
           content: true,
           playable: true,
@@ -96,14 +96,13 @@ export const questionsRouter = router({
 
   /**
    * Saves the whole draft, as autosave sends it. Any draft saves; whether
-   * it's Ready is worked out here, so there's no publishing step. The
-   * latest save wins.
+   * it's Ready, and its title, are worked out here, so there's no
+   * publishing step and nothing else to type. The latest save wins.
    */
   save: protectedProcedure
     .input(
       z.object({
         id: z.string(),
-        title: z.string().max(200),
         difficulty: z.enum(DIFFICULTIES).nullable(),
         content: connectionsDraftSchema,
       }),
@@ -115,7 +114,7 @@ export const questionsRouter = router({
       const saved = await ctx.prisma.question.updateMany({
         where: { id: input.id, ownerId: ctx.user.id },
         data: {
-          title: input.title.trim() || null,
+          title: questionTitle('CONNECTIONS', input.content),
           difficulty: input.difficulty,
           content: input.content,
           playable,

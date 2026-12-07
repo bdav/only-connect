@@ -9,6 +9,14 @@ export const ROUND_TYPE_LABELS: Record<RoundType, string> = {
   MISSING_VOWELS: 'Missing Vowels',
 };
 
+/** What a question with no title yet is missing, by round type. */
+export const MISSING_TITLE_LABELS: Record<RoundType, string> = {
+  CONNECTIONS: 'No connection yet',
+  SEQUENCES: 'No rule yet',
+  WALL: 'No connections yet',
+  MISSING_VOWELS: 'No category yet',
+};
+
 export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   EASY: 'Easy',
   MEDIUM: 'Medium',

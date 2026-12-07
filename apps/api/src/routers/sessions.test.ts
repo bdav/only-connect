@@ -55,7 +55,7 @@ async function makeQuestion(
 ) {
   const caller = callerFor(author).questions;
   const question = await caller.create({ roundType: 'CONNECTIONS' });
-  await caller.save({ id: question.id, title: '', difficulty: null, content });
+  await caller.save({ id: question.id, difficulty: null, content });
   return question;
 }
 
@@ -219,7 +219,6 @@ describe("a session's snapshot", () => {
     const edited = { ...planets, connection: 'Inner planets' };
     await callerFor(author).questions.save({
       id: question.id,
-      title: '',
       difficulty: null,
       content: edited,
     });

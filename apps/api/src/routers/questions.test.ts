@@ -63,7 +63,6 @@ describe('creating a question', () => {
       codename: created.codename,
       roundType: 'CONNECTIONS',
       playable: false,
-      title: null,
       difficulty: null,
       content: {
         clues: [text(''), text(''), text(''), text('')],
@@ -115,14 +114,12 @@ describe('saving a question', () => {
 
     const saved = await callerFor(author).questions.save({
       id,
-      title: 'Planets',
       difficulty: 'EASY',
       content: halfWritten,
     });
 
     expect(saved.playable).toBe(false);
     expect(await callerFor(author).questions.get({ id })).toMatchObject({
-      title: 'Planets',
       difficulty: 'EASY',
       content: halfWritten,
       playable: false,
@@ -138,13 +135,11 @@ describe('saving a question', () => {
 
     const ready = await caller.save({
       id,
-      title: '',
       difficulty: null,
       content: complete,
     });
     const cleared = await caller.save({
       id,
-      title: '',
       difficulty: null,
       content: { ...complete, connection: '' },
     });
@@ -161,7 +156,6 @@ describe('saving a question', () => {
 
     await callerFor(author).questions.save({
       id,
-      title: 'Renamed',
       difficulty: 'HARD',
       content: complete,
     });
@@ -171,20 +165,24 @@ describe('saving a question', () => {
     );
   });
 
-  it('stores a blank title as no title', async () => {
+  it('titles a question by its connection, worked out on every save', async () => {
     const author = await makeAuthor();
     const { id } = await callerFor(author).questions.create({
       roundType: 'CONNECTIONS',
     });
+    const caller = callerFor(author).questions;
+    const titleOf = async () =>
+      (await caller.list()).find((question) => question.id === id)?.title;
 
-    await callerFor(author).questions.save({
+    await caller.save({ id, difficulty: null, content: complete });
+    expect(await titleOf()).toBe('Rocky planets');
+
+    await caller.save({
       id,
-      title: '   ',
       difficulty: null,
-      content: complete,
+      content: { ...complete, connection: '  ' },
     });
-
-    expect((await callerFor(author).questions.get({ id })).title).toBeNull();
+    expect(await titleOf()).toBeNull();
   });
 
   it('refuses content that is not even a draft', async () => {
@@ -196,7 +194,6 @@ describe('saving a question', () => {
     await expect(
       callerFor(author).questions.save({
         id,
-        title: '',
         difficulty: null,
         content: { ...complete, clues: [...complete.clues, text('Jupiter')] },
       }),
@@ -245,7 +242,6 @@ describe("another author's questions", () => {
       await expect(
         callerFor(outsider).questions.save({
           id,
-          title: 'Mine now',
           difficulty: null,
           content: {
             clues: [text('a'), text('b'), text('c'), text('d')],
@@ -259,7 +255,7 @@ describe("another author's questions", () => {
       ).not.toContain(id);
     }
     expect(await callerFor(owner).questions.get({ id })).toMatchObject({
-      title: null,
+      content: { connection: '' },
       playable: false,
     });
   });

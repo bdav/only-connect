@@ -9,6 +9,7 @@ describe('MaskedTitle', () => {
     render(
       <MaskedTitle
         title="Rocky planets"
+        roundType="CONNECTIONS"
         codename="Frosty Toucan"
         showAll={false}
       />,
@@ -31,7 +32,12 @@ describe('MaskedTitle', () => {
 
   it('shows every title, with nothing to press, while all are shown', () => {
     render(
-      <MaskedTitle title="Rocky planets" codename="Frosty Toucan" showAll />,
+      <MaskedTitle
+        title="Rocky planets"
+        roundType="CONNECTIONS"
+        codename="Frosty Toucan"
+        showAll
+      />,
     );
 
     expect(screen.getByText('Rocky planets')).toBeInTheDocument();
@@ -43,6 +49,7 @@ describe('MaskedTitle', () => {
     const title = (showAll: boolean) => (
       <MaskedTitle
         title="Rocky planets"
+        roundType="CONNECTIONS"
         codename="Frosty Toucan"
         showAll={showAll}
       />
@@ -58,12 +65,18 @@ describe('MaskedTitle', () => {
     expect(screen.queryByText('Rocky planets')).not.toBeInTheDocument();
   });
 
-  it('shows nothing for a question with no title', () => {
-    const { container } = render(
-      <MaskedTitle title={null} codename="Frosty Toucan" showAll={false} />,
+  it('says what a question with no title yet is missing, with nothing to press', () => {
+    render(
+      <MaskedTitle
+        title={null}
+        roundType="CONNECTIONS"
+        codename="Frosty Toucan"
+        showAll={false}
+      />,
     );
 
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByText('No connection yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('keeps a click to show it from also opening the row it sits in', async () => {
@@ -73,6 +86,7 @@ describe('MaskedTitle', () => {
       <div onClick={openRow}>
         <MaskedTitle
           title="Rocky planets"
+          roundType="CONNECTIONS"
           codename="Frosty Toucan"
           showAll={false}
         />

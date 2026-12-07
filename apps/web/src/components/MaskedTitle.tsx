@@ -1,18 +1,23 @@
 import { useState, type MouseEvent } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { type RoundType } from 'game';
+import { MISSING_TITLE_LABELS } from '@/lib/questionLabels';
 
 /**
- * A question's private title, which can give it away, so it shows as dots
- * until asked. Hovering the dots shows an eye; pressing either shows the
- * title, with an eye beside it, and pressing either hides it again. While
- * `showAll` is on, every title shows, and hiding them all hides this one too.
+ * A question's title, worked out from its content, which gives it away, so
+ * it shows as dots until asked. Hovering the dots shows an eye; pressing
+ * either shows the title, with an eye beside it, and pressing either hides
+ * it again. While `showAll` is on, every title shows, and hiding them all
+ * hides this one too. With no title yet, it says what's missing.
  */
 export function MaskedTitle({
   title,
+  roundType,
   codename,
   showAll,
 }: {
   title: string | null;
+  roundType: RoundType;
   codename: string;
   showAll: boolean;
 }) {
@@ -24,7 +29,13 @@ export function MaskedTitle({
     setRevealed(false);
   }
 
-  if (!title) return null;
+  if (!title) {
+    return (
+      <span className="truncate text-neutral-500">
+        {MISSING_TITLE_LABELS[roundType]}
+      </span>
+    );
+  }
   if (showAll) return <span className="truncate">{title}</span>;
 
   // In the bank, a click on a row opens the question; this one only toggles

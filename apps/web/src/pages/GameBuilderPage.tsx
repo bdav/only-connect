@@ -97,7 +97,7 @@ function Builder({
   const utils = trpc.useUtils();
   const [draft, setDraft] = useState(initialDraft);
   const [refusal, setRefusal] = useState<string | null>(null);
-  // A title can give a question away, so titles show only when asked
+  // A title gives a question away, so titles show only when asked
   const [showTitles, setShowTitles] = useState(false);
   // The round whose bank picker is open, by key
   const [picking, setPicking] = useState<string | null>(null);
@@ -518,6 +518,7 @@ function BankPicker({
           <span className="flex min-w-0 flex-1 text-sm text-neutral-600">
             <MaskedTitle
               title={question.title}
+              roundType={question.roundType}
               codename={question.codename}
               showAll={showTitles}
             />

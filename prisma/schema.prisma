@@ -71,7 +71,7 @@ model Question {
   roundType  RoundType
   /// Such as "Competitive Squirrel": unique across all authors, never changed
   codename   String       @unique
-  /// Private to the author, never shown to players
+  /// Worked out from `content` on every save (questionTitle), never typed; gives the answer away, so never shown to players
   title      String?
   difficulty Difficulty?
   content    Json

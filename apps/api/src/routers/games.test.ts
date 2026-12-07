@@ -55,7 +55,6 @@ async function makeQuestion(author: SignedInUser, { playable = true } = {}) {
   if (playable) {
     await caller.save({
       id: question.id,
-      title: '',
       difficulty: null,
       content: complete,
     });
@@ -132,7 +131,6 @@ describe("a game's readiness", () => {
 
     await callerFor(author).questions.save({
       id: unfinished.id,
-      title: '',
       difficulty: null,
       content: complete,
     });
@@ -262,7 +260,6 @@ describe('games and the bank', () => {
 
     await callerFor(author).questions.save({
       id: shared.id,
-      title: 'Planets',
       difficulty: 'EASY',
       content: complete,
     });
@@ -270,7 +267,7 @@ describe('games and the bank', () => {
     for (const { id } of games) {
       const game = await callerFor(author).games.get({ id });
       expect(game.rounds[0]!.questions[0]).toMatchObject({
-        title: 'Planets',
+        title: 'Rocky planets',
         difficulty: 'EASY',
         playable: true,
       });

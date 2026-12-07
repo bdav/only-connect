@@ -13,7 +13,6 @@ import { DIFFICULTY_LABELS } from '@/lib/questionLabels';
 
 /** What the editor changes and saves, whether or not it's playable yet. */
 type QuestionFields = {
-  title: string;
   difficulty: Difficulty | null;
   content: ConnectionsContent;
 };
@@ -49,7 +48,6 @@ export default function QuestionEditorPage() {
       codename={question.data.codename}
       initialPlayable={question.data.playable}
       initialFields={{
-        title: question.data.title ?? '',
         difficulty: question.data.difficulty,
         content: question.data.content,
       }}
@@ -171,52 +169,33 @@ function Editor({
           />
         </div>
 
-        <div className="flex flex-wrap gap-6">
-          <div className="min-w-60 flex-1">
-            <label htmlFor="title" className="block font-medium">
-              Title{' '}
-              <span className="font-normal text-neutral-600">
-                (private, optional)
-              </span>
-            </label>
-            <input
-              id="title"
-              value={fields.title}
+        <div>
+          <label htmlFor="difficulty" className="block font-medium">
+            Difficulty
+          </label>
+          <div className="relative mt-1 w-fit">
+            <select
+              id="difficulty"
+              value={fields.difficulty ?? ''}
               onChange={(e) =>
-                setFields((current) => ({ ...current, title: e.target.value }))
+                setFields((current) => ({
+                  ...current,
+                  difficulty: (e.target.value || null) as Difficulty | null,
+                }))
               }
-              maxLength={200}
-              className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2"
+              className="appearance-none rounded-md border border-neutral-300 bg-white py-2 pr-10 pl-3"
+            >
+              <option value="">Not set</option>
+              {Object.entries(DIFFICULTY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-neutral-500"
+              aria-hidden
             />
-          </div>
-          <div>
-            <label htmlFor="difficulty" className="block font-medium">
-              Difficulty
-            </label>
-            <div className="relative mt-1">
-              <select
-                id="difficulty"
-                value={fields.difficulty ?? ''}
-                onChange={(e) =>
-                  setFields((current) => ({
-                    ...current,
-                    difficulty: (e.target.value || null) as Difficulty | null,
-                  }))
-                }
-                className="appearance-none rounded-md border border-neutral-300 bg-white py-2 pr-10 pl-3"
-              >
-                <option value="">Not set</option>
-                {Object.entries(DIFFICULTY_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-neutral-500"
-                aria-hidden
-              />
-            </div>
           </div>
         </div>
       </form>

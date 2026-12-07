@@ -20,6 +20,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { type RoundType } from 'game';
 import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { type BackTo } from '@/lib/backTo';
@@ -29,6 +30,7 @@ export type QuestionSummary = {
   id: string;
   codename: string;
   title: string | null;
+  roundType: RoundType;
   playable: boolean;
 };
 
@@ -172,6 +174,7 @@ function SortableQuestion({
       <span className="flex min-w-0 flex-1 text-sm text-neutral-600">
         <MaskedTitle
           title={question.title}
+          roundType={question.roundType}
           codename={question.codename}
           showAll={showTitles}
         />

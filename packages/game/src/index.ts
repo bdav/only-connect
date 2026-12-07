@@ -11,6 +11,7 @@ export {
   type ConnectionsContent,
 } from './connections.js';
 export { makeCodename } from './codenames.js';
+export { questionTitle } from './titles.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
   gameReadiness,

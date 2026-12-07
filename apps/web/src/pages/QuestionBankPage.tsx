@@ -13,7 +13,7 @@ export default function QuestionBankPage() {
   const create = trpc.questions.create.useMutation({
     onSuccess: ({ id }) => navigate(`/questions/${id}`),
   });
-  // A title can give a question away, so titles show only when asked
+  // A title gives a question away, so titles show only when asked
   const [showTitles, setShowTitles] = useState(false);
 
   return (
@@ -86,6 +86,7 @@ export default function QuestionBankPage() {
                   <td className="px-2 py-3 text-neutral-600">
                     <MaskedTitle
                       title={question.title}
+                      roundType={question.roundType}
                       codename={question.codename}
                       showAll={showTitles}
                     />
