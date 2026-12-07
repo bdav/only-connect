@@ -1,0 +1,208 @@
+import { StrictMode } from 'react';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import GameBuilderPage from './GameBuilderPage';
+
+const trpc = vi.hoisted(() => ({
+  useUtils: vi.fn(),
+  games: {
+    get: { useQuery: vi.fn() },
+    save: { useMutation: vi.fn() },
+  },
+  questions: {
+    list: { useQuery: vi.fn() },
+    create: { useMutation: vi.fn() },
+  },
+}));
+
+vi.mock('@/lib/trpc', () => ({ trpc }));
+
+const question = (id: string, codename: string, playable = true) => ({
+  id,
+  codename,
+  title: null,
+  roundType: 'CONNECTIONS' as const,
+  difficulty: null,
+  playable,
+});
+const otter = question('q-otter', 'Brave Otter');
+const yak = question('q-yak', 'Calm Yak', false);
+const toucan = question('q-toucan', 'Frosty Toucan');
+
+const saveGame = vi.fn();
+const createQuestion = vi.fn();
+
+beforeEach(() => {
+  // Advancing by itself too, as userEvent waits on real time between steps
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.clearAllMocks();
+  saveGame.mockResolvedValue(undefined);
+  trpc.useUtils.mockReturnValue({
+    games: { get: { setData: vi.fn() }, list: { invalidate: vi.fn() } },
+    questions: { list: { setData: vi.fn(), invalidate: vi.fn() } },
+  });
+  trpc.games.get.useQuery.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      id: 'game-1',
+      name: 'Friday night',
+      rounds: [{ type: 'CONNECTIONS', questions: [otter, yak] }],
+    },
+  });
+  trpc.questions.list.useQuery.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: [toucan, otter, yak],
+  });
+  trpc.games.save.useMutation.mockReturnValue({ mutateAsync: saveGame });
+  trpc.questions.create.useMutation.mockReturnValue({
+    mutateAsync: createQuestion,
+    isPending: false,
+    isError: false,
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function renderBuilder() {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  render(
+    <StrictMode>
+      <MemoryRouter initialEntries={['/games/game-1']}>
+        <Routes>
+          <Route path="/games/:gameId" element={<GameBuilderPage />} />
+          <Route
+            path="/questions/:questionId"
+            element={<p>Editing a question</p>}
+          />
+        </Routes>
+      </MemoryRouter>
+    </StrictMode>,
+  );
+  return user;
+}
+
+/** Waits out autosave's delay, letting the save it starts settle. */
+async function autosave() {
+  await act(() => vi.advanceTimersByTimeAsync(800));
+}
+
+describe('GameBuilderPage', () => {
+  it('names the incomplete questions and shows the game as a Draft', () => {
+    renderBuilder();
+
+    expect(screen.getAllByText('Draft')[0]).toBeInTheDocument();
+    expect(
+      screen.getByText(/Draft until this question is finished/),
+    ).toHaveTextContent('Calm Yak');
+  });
+
+  it('saves a new round with a question added from the bank', async () => {
+    const user = renderBuilder();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add a Connections round' }),
+    );
+    const round2 = screen.getByRole('region', {
+      name: 'Round 2: Connections',
+    });
+    await user.click(
+      within(round2).getByRole('button', { name: 'Add from bank' }),
+    );
+    await user.click(
+      within(round2).getByRole('button', { name: 'Add Frosty Toucan' }),
+    );
+    await autosave();
+
+    expect(saveGame).toHaveBeenLastCalledWith({
+      id: 'game-1',
+      name: 'Friday night',
+      rounds: [
+        { type: 'CONNECTIONS', questionIds: ['q-otter', 'q-yak'] },
+        { type: 'CONNECTIONS', questionIds: ['q-toucan'] },
+      ],
+    });
+  });
+
+  it('offers from the bank only questions not already in the round', async () => {
+    const user = renderBuilder();
+    const round1 = screen.getByRole('region', {
+      name: 'Round 1: Connections',
+    });
+
+    await user.click(
+      within(round1).getByRole('button', { name: 'Add from bank' }),
+    );
+
+    const picker = within(round1).getByRole('list', {
+      name: 'Questions in your bank',
+    });
+    expect(
+      within(picker)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Add Frosty Toucan']);
+  });
+
+  it('removes a question from its round, and Ready follows', async () => {
+    const user = renderBuilder();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Remove Calm Yak from this round' }),
+    );
+    await autosave();
+
+    expect(saveGame).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        rounds: [{ type: 'CONNECTIONS', questionIds: ['q-otter'] }],
+      }),
+    );
+    expect(screen.queryByText(/Draft until/)).not.toBeInTheDocument();
+  });
+
+  it('creates a question in the round, saves the game with it, then opens it', async () => {
+    createQuestion.mockResolvedValue({ id: 'q-new', codename: 'Shiny Newt' });
+    const user = renderBuilder();
+
+    await user.click(screen.getByRole('button', { name: 'New question' }));
+
+    expect(createQuestion).toHaveBeenCalledWith({ roundType: 'CONNECTIONS' });
+    expect(await screen.findByText('Editing a question')).toBeInTheDocument();
+    expect(saveGame).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        rounds: [
+          { type: 'CONNECTIONS', questionIds: ['q-otter', 'q-yak', 'q-new'] },
+        ],
+      }),
+    );
+  });
+
+  it('stays in the game, saying so, when it cannot save the game with the new question', async () => {
+    createQuestion.mockResolvedValue({ id: 'q-new', codename: 'Shiny Newt' });
+    saveGame.mockRejectedValue(new Error('Network down'));
+    const user = renderBuilder();
+
+    await user.click(screen.getByRole('button', { name: 'New question' }));
+
+    expect(
+      await screen.findByText(
+        /Shiny Newt is in your bank, but not yet saved in this game/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Editing a question')).not.toBeInTheDocument();
+    // Autosave goes on trying with the question in the round
+    await autosave();
+    expect(saveGame).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        rounds: [
+          { type: 'CONNECTIONS', questionIds: ['q-otter', 'q-yak', 'q-new'] },
+        ],
+      }),
+    );
+  });
+});

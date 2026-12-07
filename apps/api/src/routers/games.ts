@@ -1,0 +1,181 @@
+import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
+import {
+  CUSTOM_DEFAULT_SETTINGS,
+  SUPPORTED_ROUND_TYPES,
+  gameReadiness,
+} from 'game';
+import { protectedProcedure, router } from './trpc.js';
+
+/** Another author's game is as good as missing: say nothing about it. */
+function notFound(): never {
+  throw new TRPCError({ code: 'NOT_FOUND', message: 'No such game.' });
+}
+
+/** Each round's questions in order, as much of them as the builder shows. */
+const roundsInOrder = {
+  orderBy: { position: 'asc' },
+  select: {
+    type: true,
+    entries: {
+      orderBy: { position: 'asc' },
+      select: {
+        question: {
+          select: {
+            id: true,
+            codename: true,
+            title: true,
+            roundType: true,
+            difficulty: true,
+            playable: true,
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+/**
+ * The signed-in author's own games. As with questions, nobody, the
+ * administrator included, reaches another author's here.
+ */
+export const gamesRouter = router({
+  /** A new, empty Custom game with the Custom default settings. */
+  create: protectedProcedure.mutation(async ({ ctx }) => {
+    const game = await ctx.prisma.game.create({
+      data: { ownerId: ctx.user.id, settings: CUSTOM_DEFAULT_SETTINGS },
+    });
+    return { id: game.id };
+  }),
+
+  /** The author's games for My Games, last edited first. */
+  list: protectedProcedure.query(async ({ ctx }) => {
+    const games = await ctx.prisma.game.findMany({
+      where: { ownerId: ctx.user.id },
+      // Then newest first, as edits in one millisecond tie
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        name: true,
+        rounds: {
+          orderBy: { position: 'asc' },
+          select: {
+            entries: {
+              orderBy: { position: 'asc' },
+              select: {
+                question: { select: { codename: true, playable: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    return games.map((game) => ({
+      id: game.id,
+      name: game.name,
+      readiness: gameReadiness(
+        game.rounds.map((round) =>
+          round.entries.map((entry) => entry.question),
+        ),
+      ),
+    }));
+  }),
+
+  get: protectedProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const game = await ctx.prisma.game.findFirst({
+        where: { id: input.id, ownerId: ctx.user.id },
+        select: { id: true, name: true, rounds: roundsInOrder },
+      });
+      if (!game) notFound();
+      const rounds = game.rounds.map((round) => ({
+        type: round.type,
+        questions: round.entries.map((entry) => entry.question),
+      }));
+      return {
+        id: game.id,
+        name: game.name,
+        rounds,
+        readiness: gameReadiness(rounds.map((round) => round.questions)),
+      };
+    }),
+
+  /**
+   * Saves the whole game, as autosave sends it: its name, and each round's
+   * type and questions, in order. The latest save wins.
+   */
+  save: protectedProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        name: z.string().max(200),
+        rounds: z
+          .array(
+            z.object({
+              type: z.enum(SUPPORTED_ROUND_TYPES),
+              // The same question can be in several rounds, but once in each
+              questionIds: z
+                .array(z.string())
+                .max(100)
+                .refine((ids) => new Set(ids).size === ids.length, {
+                  message: 'A question can only be in a round once.',
+                }),
+            }),
+          )
+          .max(50),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await ctx.prisma.$transaction(async (tx) => {
+        const saved = await tx.game.updateMany({
+          where: { id: input.id, ownerId: ctx.user.id },
+          data: { name: input.name.trim() },
+        });
+        if (saved.count === 0) notFound();
+
+        // Only the author's own questions, each in a round of its type
+        const ids = [...new Set(input.rounds.flatMap((r) => r.questionIds))];
+        const questions = await tx.question.findMany({
+          where: { id: { in: ids }, ownerId: ctx.user.id },
+          select: { id: true, roundType: true },
+        });
+        const typeOf = new Map(questions.map((q) => [q.id, q.roundType]));
+        for (const round of input.rounds) {
+          for (const questionId of round.questionIds) {
+            const type = typeOf.get(questionId);
+            if (!type) {
+              throw new TRPCError({
+                code: 'NOT_FOUND',
+                message: 'No such question.',
+              });
+            }
+            if (type !== round.type) {
+              throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message: 'A round only takes questions of its own type.',
+              });
+            }
+          }
+        }
+
+        // Rounds and entries are only ever saved whole, so they're replaced
+        await tx.round.deleteMany({ where: { gameId: input.id } });
+        for (const [position, round] of input.rounds.entries()) {
+          await tx.round.create({
+            data: {
+              gameId: input.id,
+              position,
+              type: round.type,
+              entries: {
+                create: round.questionIds.map((questionId, at) => ({
+                  position: at,
+                  questionId,
+                })),
+              },
+            },
+          });
+        }
+      });
+    }),
+});

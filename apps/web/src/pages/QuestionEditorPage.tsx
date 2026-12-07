@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
-import { TRPCClientError } from '@trpc/client';
 import { type ConnectionsContent, type Difficulty } from 'game';
 import { PlayableBadge } from '@/components/PlayableBadge';
+import { SaveIndicator } from '@/components/SaveIndicator';
 import { SortableClues } from '@/components/SortableClues';
-import { type AutosaveStatus, useAutosave } from '@/hooks/useAutosave';
+import { useAutosave } from '@/hooks/useAutosave';
+import { autosaveRefusal } from '@/lib/autosaveRefusal';
+import { type BackTo, backToFrom } from '@/lib/backTo';
 import { trpc } from '@/lib/trpc';
 import { DIFFICULTY_LABELS } from '@/lib/questionLabels';
 
@@ -19,6 +21,11 @@ type QuestionFields = {
 /** Edits one of the author's Connections questions, saving as they type. */
 export default function QuestionEditorPage() {
   const { questionId = '' } = useParams();
+  // Opened from a game, it leads back there; otherwise to the bank
+  const backTo = backToFrom(useLocation().state) ?? {
+    path: '/questions',
+    label: 'My Question Bank',
+  };
   const question = trpc.questions.get.useQuery({ id: questionId });
 
   if (question.isPending) return <p className="text-neutral-600">Loading…</p>;
@@ -26,8 +33,8 @@ export default function QuestionEditorPage() {
     return (
       <p>
         No such question.{' '}
-        <Link to="/questions" className="underline">
-          Back to My Question Bank
+        <Link to={backTo.path} className="underline">
+          Back to {backTo.label}
         </Link>
       </p>
     );
@@ -38,6 +45,7 @@ export default function QuestionEditorPage() {
     <Editor
       key={question.data.id}
       id={question.data.id}
+      backTo={backTo}
       codename={question.data.codename}
       initialPlayable={question.data.playable}
       initialFields={{
@@ -51,11 +59,13 @@ export default function QuestionEditorPage() {
 
 function Editor({
   id,
+  backTo,
   codename,
   initialPlayable,
   initialFields,
 }: {
   id: string;
+  backTo: BackTo;
   codename: string;
   initialPlayable: boolean;
   initialFields: QuestionFields;
@@ -78,24 +88,14 @@ function Editor({
       cached ? { ...cached, playable: saved.playable } : cached,
     );
     void utils.questions.list.invalidate();
+    // Games show whether their questions are Ready
+    void utils.games.list.invalidate();
   }
 
-  // Being signed out, or the question gone, won't mend by retrying
   function shouldRetry(error: unknown) {
-    const code = error instanceof TRPCClientError ? error.data?.code : null;
-    if (code === 'UNAUTHORIZED') {
-      setRefusal(
-        "You've been signed out. Sign in again in another tab, then keep editing here.",
-      );
-      return false;
-    }
-    if (code === 'NOT_FOUND' || code === 'BAD_REQUEST') {
-      setRefusal(
-        "This question can't be saved. Copy anything you need, then reload.",
-      );
-      return false;
-    }
-    return true;
+    const refusal = autosaveRefusal(error, 'question');
+    setRefusal(refusal);
+    return refusal === null;
   }
 
   const status = useAutosave(fields, saveFields, { shouldRetry });
@@ -111,11 +111,11 @@ function Editor({
     <>
       <p className="text-sm">
         <Link
-          to="/questions"
+          to={backTo.path}
           className="inline-flex items-center gap-1 text-neutral-700 hover:text-neutral-950 hover:underline"
         >
           <ArrowLeft className="size-4" aria-hidden />
-          My Question Bank
+          {backTo.label}
         </Link>
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -217,31 +217,4 @@ function Editor({
       </form>
     </>
   );
-}
-
-/** Quiet while things are fine; plain to see when saving has failed. */
-function SaveIndicator({
-  status,
-  refusal,
-}: {
-  status: AutosaveStatus;
-  refusal: string | null;
-}) {
-  if (status === 'saving') {
-    return <span className="text-sm text-neutral-500">Saving…</span>;
-  }
-  if (status === 'saved') {
-    return <span className="text-sm text-neutral-500">Saved</span>;
-  }
-  if (status === 'failed' || status === 'refused') {
-    return (
-      <span
-        role="alert"
-        className="rounded-md bg-red-100 px-2 py-0.5 text-sm font-medium text-red-800"
-      >
-        {status === 'failed' ? 'Not saved: retrying…' : `Not saved. ${refusal}`}
-      </span>
-    );
-  }
-  return null;
 }

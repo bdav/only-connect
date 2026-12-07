@@ -1,4 +1,4 @@
-/** Whether a question is playable, shown as Ready, or still a Draft. */
+/** Whether a question or game is playable, shown as Ready, or still a Draft. */
 export function PlayableBadge({ playable }: { playable: boolean }) {
   return playable ? (
     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">

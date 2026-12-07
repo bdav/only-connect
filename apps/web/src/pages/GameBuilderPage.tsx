@@ -1,0 +1,487 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Eye, EyeOff, Plus } from 'lucide-react';
+import {
+  SUPPORTED_ROUND_TYPES,
+  gameReadiness,
+  type GameReadiness,
+  type SupportedRoundType,
+} from 'game';
+import { PlayableBadge } from '@/components/PlayableBadge';
+import { SaveIndicator } from '@/components/SaveIndicator';
+import { SortableQuestions } from '@/components/SortableQuestions';
+import { useAutosave } from '@/hooks/useAutosave';
+import { autosaveRefusal } from '@/lib/autosaveRefusal';
+import { type BackTo } from '@/lib/backTo';
+import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
+import { type RouterOutputs, trpc } from '@/lib/trpc';
+
+/** A question as the bank lists it, which is all the builder needs. */
+type BankQuestion = RouterOutputs['questions']['list'][number];
+
+/** A round as it's edited. `key` is for React only and never saved. */
+type DraftRound = {
+  key: string;
+  type: SupportedRoundType;
+  questionIds: string[];
+};
+
+/** What the builder changes and saves, whether or not it's Ready yet. */
+type GameDraft = { name: string; rounds: DraftRound[] };
+
+let nextKey = 0;
+const roundKey = () => `round-${nextKey++}`;
+
+/** Builds one of the author's games from rounds of questions, saving as they go. */
+export default function GameBuilderPage() {
+  const { gameId = '' } = useParams();
+  const game = trpc.games.get.useQuery({ id: gameId });
+  const bank = trpc.questions.list.useQuery();
+
+  if (game.isPending || bank.isPending) {
+    return <p className="text-neutral-600">Loading…</p>;
+  }
+  if (game.isError) {
+    return (
+      <p>
+        No such game.{' '}
+        <Link to="/" className="underline">
+          Back to My Games
+        </Link>
+      </p>
+    );
+  }
+  if (bank.isError) {
+    return <p className="text-red-700">Couldn&apos;t load your questions.</p>;
+  }
+
+  // Every question in a game is in its author's bank; the bank's copy is
+  // the fresher, as it's refetched once a question is edited
+  const questions = new Map<string, BankQuestion>(
+    game.data.rounds.flatMap((round) =>
+      round.questions.map((question) => [question.id, question] as const),
+    ),
+  );
+  for (const question of bank.data) questions.set(question.id, question);
+
+  // Keyed by game, so opening another starts from its own draft
+  return (
+    <Builder
+      key={game.data.id}
+      id={game.data.id}
+      questions={questions}
+      initialDraft={{
+        name: game.data.name,
+        rounds: game.data.rounds.map((round) => ({
+          key: roundKey(),
+          // Saving only takes supported types, so a saved round is one
+          type: round.type as SupportedRoundType,
+          questionIds: round.questions.map((question) => question.id),
+        })),
+      }}
+    />
+  );
+}
+
+function Builder({
+  id,
+  questions,
+  initialDraft,
+}: {
+  id: string;
+  questions: Map<string, BankQuestion>;
+  initialDraft: GameDraft;
+}) {
+  const navigate = useNavigate();
+  const utils = trpc.useUtils();
+  const [draft, setDraft] = useState(initialDraft);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // A title can give a question away, so titles show only when asked
+  const [showTitles, setShowTitles] = useState(false);
+  // The round whose bank picker is open, by key
+  const [picking, setPicking] = useState<string | null>(null);
+  // A question created here that the game hasn't saved with yet, by codename
+  const [notInGame, setNotInGame] = useState<string | null>(null);
+  // The draft as last rendered, for an edit made after waiting on the server
+  const latestDraft = useRef(draft);
+  useEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
+  const save = trpc.games.save.useMutation();
+  const createQuestion = trpc.questions.create.useMutation();
+
+  const questionsIn = (ids: string[]) =>
+    ids.flatMap((questionId) => questions.get(questionId) ?? []);
+  const readiness = gameReadiness(
+    draft.rounds.map((round) => questionsIn(round.questionIds)),
+  );
+  const backTo: BackTo = {
+    path: `/games/${id}`,
+    label: draft.name.trim() || 'Untitled game',
+  };
+
+  async function saveDraft(saving: GameDraft) {
+    const rounds = saving.rounds.map(({ type, questionIds }) => ({
+      type,
+      questionIds,
+    }));
+    // Before the save, so reopening the game here, even while this save is
+    // under way, starts from this edit and can't save over it
+    utils.games.get.setData({ id }, (cached) => {
+      if (!cached) return cached;
+      const shown = rounds.map((round) => ({
+        type: round.type,
+        questions: questionsIn(round.questionIds),
+      }));
+      return {
+        ...cached,
+        name: saving.name,
+        rounds: shown,
+        readiness: gameReadiness(shown.map((round) => round.questions)),
+      };
+    });
+    await save.mutateAsync({ id, name: saving.name, rounds });
+    setNotInGame(null);
+    void utils.games.list.invalidate();
+  }
+
+  function shouldRetry(error: unknown) {
+    const refusal = autosaveRefusal(error, 'game');
+    setRefusal(refusal);
+    return refusal === null;
+  }
+
+  const status = useAutosave(draft, saveDraft, { shouldRetry });
+
+  function updateRound(key: string, change: Partial<DraftRound>) {
+    setDraft((current) => ({
+      ...current,
+      rounds: current.rounds.map((round) =>
+        round.key === key ? { ...round, ...change } : round,
+      ),
+    }));
+  }
+
+  function addRound(type: SupportedRoundType) {
+    setDraft((current) => ({
+      ...current,
+      rounds: [...current.rounds, { key: roundKey(), type, questionIds: [] }],
+    }));
+  }
+
+  function removeRound(round: DraftRound, position: number) {
+    const count = round.questionIds.length;
+    if (
+      count > 0 &&
+      !window.confirm(
+        `Remove round ${position} and its ${count === 1 ? 'question' : `${count} questions`} from this game? They stay in your bank.`,
+      )
+    ) {
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      rounds: current.rounds.filter((other) => other.key !== round.key),
+    }));
+  }
+
+  async function createInRound(round: DraftRound) {
+    let created;
+    try {
+      created = await createQuestion.mutateAsync({ roundType: round.type });
+    } catch {
+      return; // createQuestion.isError says so
+    }
+    // In the bank straight away, so the round can show it
+    utils.questions.list.setData(undefined, (cached) =>
+      cached
+        ? [
+            {
+              id: created.id,
+              codename: created.codename,
+              title: null,
+              roundType: round.type,
+              difficulty: null,
+              playable: false,
+            },
+            ...cached,
+          ]
+        : cached,
+    );
+    void utils.questions.list.invalidate();
+    const current = latestDraft.current;
+    const added = {
+      ...current,
+      rounds: current.rounds.map((other) =>
+        other.key === round.key
+          ? { ...other, questionIds: [...other.questionIds, created.id] }
+          : other,
+      ),
+    };
+    setDraft(added);
+    // Saved before the question opens, as saving on leaving can't say if it
+    // fails, and the question would be left out of the game unnoticed
+    try {
+      await saveDraft(added);
+    } catch {
+      setNotInGame(created.codename);
+      return;
+    }
+    navigate(`/questions/${created.id}`, { state: { backTo } });
+  }
+
+  return (
+    <>
+      <p className="text-sm">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1 text-neutral-700 hover:text-neutral-950 hover:underline"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          My Games
+        </Link>
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <label htmlFor="game-name" className="sr-only">
+          Name
+        </label>
+        <input
+          id="game-name"
+          value={draft.name}
+          onChange={(e) =>
+            setDraft((current) => ({ ...current, name: e.target.value }))
+          }
+          placeholder="Untitled game"
+          maxLength={200}
+          className="min-w-0 flex-1 rounded-md border border-transparent px-2 py-1 text-2xl font-semibold hover:border-neutral-300 focus:border-neutral-300"
+        />
+        <PlayableBadge playable={readiness.ready} />
+        <SaveIndicator status={status} refusal={refusal} />
+      </div>
+      <ReadinessNote
+        readiness={readiness}
+        questions={questions}
+        backTo={backTo}
+      />
+
+      <div className="mt-6 flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowTitles((shown) => !shown)}
+          aria-pressed={showTitles}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-100"
+        >
+          {showTitles ? (
+            <EyeOff className="size-4" aria-hidden />
+          ) : (
+            <Eye className="size-4" aria-hidden />
+          )}
+          {showTitles ? 'Hide titles' : 'Show titles'}
+        </button>
+      </div>
+
+      {draft.rounds.length === 0 && (
+        <p className="mt-2 text-neutral-600">
+          No rounds yet. Add one to start.
+        </p>
+      )}
+      <ol className="mt-2 space-y-6">
+        {draft.rounds.map((round, index) => (
+          <li
+            key={round.key}
+            className="rounded-lg border border-neutral-200 p-4"
+          >
+            <section aria-labelledby={`${round.key}-heading`}>
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 id={`${round.key}-heading`} className="font-semibold">
+                  Round {index + 1}: {ROUND_TYPE_LABELS[round.type]}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => removeRound(round, index + 1)}
+                  className="ml-auto text-sm text-neutral-600 underline hover:text-neutral-900"
+                >
+                  Remove round
+                </button>
+              </div>
+
+              <div className="mt-3">
+                {round.questionIds.length === 0 ? (
+                  <p className="text-sm text-neutral-600">No questions yet.</p>
+                ) : (
+                  <SortableQuestions
+                    questions={questionsIn(round.questionIds)}
+                    showTitles={showTitles}
+                    backTo={backTo}
+                    onReorder={(questionIds) =>
+                      updateRound(round.key, { questionIds })
+                    }
+                    onRemove={(questionId) =>
+                      updateRound(round.key, {
+                        questionIds: round.questionIds.filter(
+                          (other) => other !== questionId,
+                        ),
+                      })
+                    }
+                  />
+                )}
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPicking(picking === round.key ? null : round.key)
+                  }
+                  aria-expanded={picking === round.key}
+                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50"
+                >
+                  Add from bank
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void createInRound(round)}
+                  disabled={createQuestion.isPending}
+                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50"
+                >
+                  {createQuestion.isPending ? 'Creating…' : 'New question'}
+                </button>
+              </div>
+              {picking === round.key && (
+                <BankPicker
+                  type={round.type}
+                  questions={questions}
+                  inRound={round.questionIds}
+                  showTitles={showTitles}
+                  onAdd={(questionId) =>
+                    updateRound(round.key, {
+                      questionIds: [...round.questionIds, questionId],
+                    })
+                  }
+                />
+              )}
+            </section>
+          </li>
+        ))}
+      </ol>
+      {createQuestion.isError && (
+        <p className="mt-2 text-sm text-red-700">
+          Couldn&apos;t create a question. Try again.
+        </p>
+      )}
+      {notInGame && (
+        <p className="mt-2 text-sm text-red-700">
+          {notInGame} is in your bank, but not yet saved in this game. Saving
+          keeps trying.
+        </p>
+      )}
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        {SUPPORTED_ROUND_TYPES.map((type) => (
+          <button
+            key={type}
+            type="button"
+            onClick={() => addRound(type)}
+            className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700"
+          >
+            <Plus className="size-4" aria-hidden />
+            Add a {ROUND_TYPE_LABELS[type]} round
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Why a game isn't Ready yet, naming any incomplete questions. */
+function ReadinessNote({
+  readiness,
+  questions,
+  backTo,
+}: {
+  readiness: GameReadiness;
+  questions: Map<string, BankQuestion>;
+  backTo: BackTo;
+}) {
+  if (readiness.empty) {
+    return (
+      <p className="mt-1 text-sm text-neutral-600">
+        Ready once it has a question, and every question in it is Ready.
+      </p>
+    );
+  }
+  if (readiness.incomplete.length === 0) return null;
+  const idOf = new Map(
+    [...questions.values()].map((question) => [question.codename, question.id]),
+  );
+  return (
+    <p className="mt-1 text-sm text-neutral-600">
+      Draft until{' '}
+      {readiness.incomplete.length === 1 ? 'this question is' : 'these are'}{' '}
+      finished:{' '}
+      {readiness.incomplete.map((codename, index) => (
+        <span key={codename}>
+          {index > 0 && ', '}
+          <Link
+            to={`/questions/${idOf.get(codename)}`}
+            state={{ backTo }}
+            className="font-medium text-neutral-900 underline"
+          >
+            {codename}
+          </Link>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** The author's questions of a round's type, not already in it, to add. */
+function BankPicker({
+  type,
+  questions,
+  inRound,
+  showTitles,
+  onAdd,
+}: {
+  type: SupportedRoundType;
+  questions: Map<string, BankQuestion>;
+  inRound: string[];
+  showTitles: boolean;
+  onAdd: (questionId: string) => void;
+}) {
+  const choices = [...questions.values()].filter(
+    (question) => question.roundType === type && !inRound.includes(question.id),
+  );
+
+  if (choices.length === 0) {
+    return (
+      <p className="mt-3 text-sm text-neutral-600">
+        Every {ROUND_TYPE_LABELS[type]} question in your bank is in this round.
+      </p>
+    );
+  }
+  return (
+    <ul
+      aria-label="Questions in your bank"
+      className="mt-3 max-h-72 divide-y divide-neutral-200 overflow-y-auto rounded-md border border-neutral-200"
+    >
+      {choices.map((question) => (
+        <li key={question.id} className="flex items-center gap-2 px-3 py-2">
+          <span className="font-medium">{question.codename}</span>
+          <span className="min-w-0 flex-1 truncate text-sm text-neutral-600">
+            {showTitles ? question.title : question.title && '••••••'}
+          </span>
+          <PlayableBadge playable={question.playable} />
+          <button
+            type="button"
+            onClick={() => onAdd(question.id)}
+            aria-label={`Add ${question.codename}`}
+            className="rounded-md border border-neutral-300 px-2 py-1 text-sm hover:bg-neutral-50"
+          >
+            Add
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

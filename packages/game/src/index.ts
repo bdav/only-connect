@@ -1,4 +1,9 @@
-export { ROUND_TYPES, type RoundType } from './roundTypes.js';
+export {
+  ROUND_TYPES,
+  SUPPORTED_ROUND_TYPES,
+  type RoundType,
+  type SupportedRoundType,
+} from './roundTypes.js';
 export {
   connectionsDraftSchema,
   connectionsPlayableSchema,
@@ -7,3 +12,13 @@ export {
 } from './connections.js';
 export { makeCodename } from './codenames.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
+export {
+  gameReadiness,
+  type GameReadiness,
+  type QuestionStatus,
+} from './games.js';
+export {
+  CUSTOM_DEFAULT_SETTINGS,
+  gameSettingsSchema,
+  type GameSettings,
+} from './settings.js';

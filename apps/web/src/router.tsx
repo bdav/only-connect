@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { AdminRoute, ProtectedRoute } from './components/routeGuards';
 import AdminInvitesPage from './pages/AdminInvitesPage';
+import GameBuilderPage from './pages/GameBuilderPage';
 import LoginPage from './pages/LoginPage';
 import MyGamesPage from './pages/MyGamesPage';
 import QuestionBankPage from './pages/QuestionBankPage';
@@ -19,6 +20,7 @@ export const routes: RouteObject[] = [
         element: <Layout />,
         children: [
           { path: '/', element: <MyGamesPage /> },
+          { path: '/games/:gameId', element: <GameBuilderPage /> },
           { path: '/questions', element: <QuestionBankPage /> },
           { path: '/questions/:questionId', element: <QuestionEditorPage /> },
           {

@@ -20,6 +20,7 @@ model User {
   invitesCreated Invite[]      @relation("InviteCreatedBy")
   inviteUsed     Invite?       @relation("InviteUsedBy")
   questions      Question[]
+  games          Game[]
 }
 
 /// A login session, found by the random token in its cookie
@@ -63,20 +64,76 @@ enum Difficulty {
 /// One question in its author's bank. `content` is JSON, checked by the
 /// round type's draft schema in packages/game on every save
 model Question {
-  id         String      @id @default(cuid())
+  id         String       @id @default(cuid())
   ownerId    String
-  owner      User        @relation(fields: [ownerId], references: [id])
+  owner      User         @relation(fields: [ownerId], references: [id])
   roundType  RoundType
   /// Such as "Competitive Squirrel": unique across all authors, never changed
-  codename   String      @unique
+  codename   String       @unique
   /// Private to the author, never shown to players
   title      String?
   difficulty Difficulty?
   content    Json
   /// Whether `content` passes the round type's playable schema, worked out on every save
-  playable   Boolean     @default(false)
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  playable   Boolean      @default(false)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  entries    RoundEntry[]
 
   @@index([ownerId])
+}
+
+enum Ruleset {
+  CLASSIC
+  CUSTOM
+}
+
+/// An Authored Game: ordered rounds of ordered question references, saved
+/// whole by autosave. Not a playthrough; that's a GameSession
+model Game {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id])
+  /// Blank until the author names it
+  name      String   @default("")
+  ruleset   Ruleset  @default(CUSTOM)
+  /// Default settings, checked by gameSettingsSchema in packages/game
+  settings  Json
+  rounds    Round[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId])
+}
+
+/// One round of a game, of one round type. Mixed rounds come in milestone 4
+model Round {
+  id       String       @id @default(cuid())
+  gameId   String
+  game     Game         @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  /// From 0, in the order the game plays them
+  position Int
+  type     RoundType
+  /// An optional display name, such as "Music Connections"
+  name     String?
+  entries  RoundEntry[]
+
+  @@unique([gameId, position])
+}
+
+/// A place in a round for a question from the bank. The same question can
+/// be in many rounds and games. Deleting questions comes in milestone 5,
+/// which leaves a "removed question" slot; until then a question in a game
+/// can't be deleted
+model RoundEntry {
+  id         String   @id @default(cuid())
+  roundId    String
+  round      Round    @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  /// From 0, in the order the round plays them
+  position   Int
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id])
+
+  @@unique([roundId, position])
+  @@index([questionId])
 }

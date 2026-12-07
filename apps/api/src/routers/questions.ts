@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   DIFFICULTIES,
+  SUPPORTED_ROUND_TYPES,
   connectionsDraftSchema,
   connectionsPlayableSchema,
   emptyConnectionsContent,
@@ -32,7 +33,7 @@ function notFound(): never {
 export const questionsRouter = router({
   /** A new, empty question with a codename of its own. */
   create: protectedProcedure
-    .input(z.object({ roundType: z.literal('CONNECTIONS') }))
+    .input(z.object({ roundType: z.enum(SUPPORTED_ROUND_TYPES) }))
     .mutation(async ({ ctx, input }) => {
       for (let attempt = 1; ; attempt++) {
         try {
