@@ -76,7 +76,7 @@ async function makeGame(author: SignedInUser, rounds: string[][]) {
 const revealClue = { type: 'REVEAL_CLUE' } as const;
 
 describe('playing a session', () => {
-  it('reveals clues one at a time, then the connection and explanation, then moves on', async () => {
+  it('reveals clues one at a time, then the connection, then moves on', async () => {
     const author = await makeAuthor();
     const first = await makeQuestion(author);
     const second = await makeQuestion(author);
@@ -88,15 +88,13 @@ describe('playing a session', () => {
       cluesRevealed: 1,
     });
     await sessions.act({ id, action: revealClue });
-    await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } });
     expect(
-      await sessions.act({ id, action: { type: 'REVEAL_EXPLANATION' } }),
+      await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } }),
     ).toEqual({
       round: 0,
       question: 0,
       cluesRevealed: 2,
       connectionRevealed: true,
-      explanationRevealed: true,
     });
     expect(
       await sessions.act({ id, action: { type: 'NEXT_QUESTION' } }),

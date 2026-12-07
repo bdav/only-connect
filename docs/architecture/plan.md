@@ -35,7 +35,7 @@ ADR-0002. A Session is an append-only log of host actions, each with a sequence 
 - **Statistics**: worked out from the log afterwards (clues revealed, time to answer, points). Their definitions can change without migrating data.
 - **Testing**: the reducer is where TDD pays off most, with a test for each rule.
 
-Actions include, for example: choose a question (by symbol or in order), reveal the next clue, judge an answer for a team, open a steal, reveal the answer, reveal the explanation, award or correct points, undo, start, pause, reset or set the timer, toggle a wall tile, advance to the next Missing Vowels phrase, skip, go to a question, play, pause or seek audio, enlarge an image, set the sound source, pause after interruption, and finish.
+Actions include, for example: choose a question (by symbol or in order), reveal the next clue, judge an answer for a team, open a steal, reveal the answer, award or correct points, undo, start, pause, reset or set the timer, toggle a wall tile, advance to the next Missing Vowels phrase, skip, go to a question, play, pause or seek audio, enlarge an image, set the sound source, pause after interruption, and finish.
 
 ## 4. Live sync and the audience screen
 
@@ -43,7 +43,7 @@ ADR-0001.
 
 - **The server holds the state.** Every host action is a tRPC mutation. The server applies it, saves it, and publishes the new state to the session's subscribers.
 - **The presenter** subscribes to the full state over tRPC's SSE subscription link, behind authentication.
-- **The audience** subscribes over SSE without signing in, and receives only the **Public View**: `publicView(snapshot, state)` in `packages/game`, worked out on the server. It holds revealed clues and answers, the current round and question, selection symbols, scores, timers and the media now playing. Hidden clues, answers and upcoming questions never reach the audience's browser.
+- **The audience** subscribes over SSE without signing in, and receives only the **Public View**: `publicView(snapshot, state)` in `packages/game`, worked out on the server. It holds revealed clues and answers, the current round and question, selection symbols, scores, timers and the media now playing. Hidden clues, answers, explanations and upcoming questions never reach the audience's browser.
 - **An audience window on the same laptop** uses the same subscription as another device. There is no separate same-browser channel.
 - **Relay**: an in-memory event emitter in the API process. If the API ever runs more than one instance, Postgres `LISTEN/NOTIFY` replaces it without changing the client.
 - **Connection loss**: an action counts only once the server confirms it. While the presenter is disconnected it shows a "Reconnecting, controls paused" banner and disables controls. Nothing is queued offline. The audience reconnects automatically and reloads the full Public View. Offline hosting isn't supported.
@@ -105,7 +105,7 @@ Sessions, their logs and their exposure records are kept forever. Nothing is del
 - A loose **draft** schema that every save passes, so autosave never fails because a question is incomplete.
 - A strict **playable** schema that decides whether the question is ready. A question becomes ready as soon as it passes; there is no publishing step.
 
-Explanations are optional everywhere. The minimum to be playable:
+Explanations are optional everywhere. An explanation is a note for the host, such as why the answer is right: the presenter always shows it, and it's never revealed to the audience, though the PRD had it revealable. The question editor says so beside the field. The minimum to be playable:
 
 | Round type      | Playable when it has                              |
 | --------------- | ------------------------------------------------- |
@@ -272,7 +272,7 @@ Where each Phase 1 decision the PRD left open was settled.
 | ------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------- |
 | Classic rules                   | The TV show's mechanics                                                  | §7.2 (two details confirmed at milestone 4) |
 | Custom rules                    | Nine settings with casual defaults; traditional points per question type | §7.3                                        |
-| Explanations                    | Optional everywhere                                                      | §6.1                                        |
+| Explanations                    | Optional everywhere; the host's note, never shown to the audience        | §6.1                                        |
 | Media formats and limits        | Design session at milestone 6                                            | §6.5                                        |
 | Drafts in a game                | Warn and leave them out                                                  | §7.4                                        |
 | Deleting a referenced question  | A visible removed slot; sessions keep their snapshot                     | §7.4                                        |

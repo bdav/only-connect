@@ -97,9 +97,27 @@ describe('PresenterPage', () => {
     expect(
       screen.getByRole('region', { name: 'Connection' }),
     ).toHaveTextContent(/Rocky planets.*Hidden/);
+  });
+
+  it("shows the explanation as the host's own note, never to be revealed", () => {
+    renderPresenter();
+
+    const explanation = screen.getByRole('region', { name: 'Explanation' });
+    expect(explanation).toHaveTextContent('The four inner planets');
+    expect(explanation).toHaveTextContent('Only you see this');
+    expect(explanation).not.toHaveTextContent(/Revealed|Hidden/);
+    expect(
+      screen.queryByRole('button', { name: /explanation/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says when a question has no explanation', () => {
+    showing({ question: 1 });
+    renderPresenter();
+
     expect(
       screen.getByRole('region', { name: 'Explanation' }),
-    ).toHaveTextContent(/The four inner planets.*Hidden/);
+    ).toHaveTextContent('No explanation');
   });
 
   it('sends a reveal, and shows the state the server returns', async () => {
@@ -127,13 +145,10 @@ describe('PresenterPage', () => {
     expect(
       screen.getByRole('button', { name: 'Reveal connection' }),
     ).toBeEnabled();
-    // The last question in the round, with no explanation
+    // The last question in the round
     expect(
       screen.getByRole('button', { name: 'Next question' }),
     ).toBeDisabled();
-    expect(
-      screen.queryByRole('button', { name: 'Reveal explanation' }),
-    ).not.toBeInTheDocument();
   });
 
   it('says so when the server refuses, and reloads the session', async () => {

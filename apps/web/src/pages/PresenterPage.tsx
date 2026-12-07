@@ -10,7 +10,8 @@ type PresenterSession = RouterOutputs['sessions']['get'];
 
 /**
  * The host's view of a session: every clue and the connection, whether or
- * not the room has seen them yet, and the controls that reveal them.
+ * not the room has seen them yet, the controls that reveal them, and the
+ * explanation, which only the host ever sees.
  */
 export default function PresenterPage() {
   const { sessionId = '' } = useParams();
@@ -106,16 +107,23 @@ function Presenter({ session }: { session: PresenterSession }) {
           <span className="text-lg font-semibold">{connection}</span>
         </Revealable>
       </section>
-      {explanation.trim() && (
-        <section aria-labelledby="explanation" className="mt-3">
-          <Revealable revealed={state.explanationRevealed}>
-            <h2 id="explanation" className="text-xs text-neutral-500">
-              Explanation
-            </h2>
-            <span>{explanation}</span>
-          </Revealable>
-        </section>
-      )}
+      <section
+        aria-labelledby="explanation"
+        className="mt-3 rounded-md bg-amber-50 p-3"
+      >
+        <div className="flex items-baseline gap-2 text-xs text-neutral-600">
+          <h2 id="explanation">Explanation</h2>
+          <span className="inline-flex items-center gap-1">
+            <EyeOff className="size-3.5" aria-hidden />
+            Only you see this
+          </span>
+        </div>
+        {explanation.trim() ? (
+          <p className="mt-1">{explanation}</p>
+        ) : (
+          <p className="mt-1 text-neutral-500">No explanation</p>
+        )}
+      </section>
 
       <div className="mt-6 flex flex-wrap gap-2">
         <Control
@@ -131,14 +139,6 @@ function Presenter({ session }: { session: PresenterSession }) {
         >
           Reveal connection
         </Control>
-        {explanation.trim() && (
-          <Control
-            enabled={can({ type: 'REVEAL_EXPLANATION' })}
-            onClick={() => take({ type: 'REVEAL_EXPLANATION' })}
-          >
-            Reveal explanation
-          </Control>
-        )}
         <Control
           enabled={can({ type: 'NEXT_QUESTION' })}
           onClick={() => take({ type: 'NEXT_QUESTION' })}

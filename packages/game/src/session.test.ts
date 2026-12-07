@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   InvalidActionError,
   canTake,
+  hostActionSchema,
   initialState,
   reduce,
   type HostAction,
@@ -11,7 +12,7 @@ import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
 
 const text = (value: string) => ({ kind: 'text' as const, text: value });
 
-function connections(id: string, { explanation = '' } = {}): SnapshotQuestion {
+function connections(id: string): SnapshotQuestion {
   return {
     id,
     codename: `Codename ${id}`,
@@ -19,7 +20,7 @@ function connections(id: string, { explanation = '' } = {}): SnapshotQuestion {
     content: {
       clues: [text('Mercury'), text('Venus'), text('Earth'), text('Mars')],
       connection: 'Rocky planets',
-      explanation,
+      explanation: 'The four inner planets',
     },
   };
 }
@@ -28,10 +29,7 @@ const snapshot: Snapshot = {
   rounds: [
     {
       type: 'CONNECTIONS',
-      questions: [
-        connections('q1', { explanation: 'The four inner planets' }),
-        connections('q2'),
-      ],
+      questions: [connections('q1'), connections('q2')],
     },
     { type: 'CONNECTIONS', questions: [connections('q3')] },
   ],
@@ -42,7 +40,6 @@ const play = (...actions: HostAction[]) =>
 
 const revealClue: HostAction = { type: 'REVEAL_CLUE' };
 const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
-const revealExplanation: HostAction = { type: 'REVEAL_EXPLANATION' };
 const nextQuestion: HostAction = { type: 'NEXT_QUESTION' };
 
 describe('a session', () => {
@@ -52,7 +49,6 @@ describe('a session', () => {
       question: 0,
       cluesRevealed: 0,
       connectionRevealed: false,
-      explanationRevealed: false,
     });
     expect(play()).toEqual(initialState());
   });
@@ -86,27 +82,11 @@ describe('revealing the connection', () => {
   });
 });
 
-describe('revealing the explanation', () => {
-  it('reveals it once the connection is out', () => {
-    expect(play(revealConnection, revealExplanation).explanationRevealed).toBe(
-      true,
-    );
-  });
-
-  it('refuses before the connection, which it would give away', () => {
-    expect(() => play(revealExplanation)).toThrow(InvalidActionError);
-  });
-
-  it('refuses to reveal it twice', () => {
-    expect(() =>
-      play(revealConnection, revealExplanation, revealExplanation),
-    ).toThrow(InvalidActionError);
-  });
-
-  it('refuses for a question with no explanation', () => {
-    expect(() =>
-      play(nextQuestion, revealConnection, revealExplanation),
-    ).toThrow(InvalidActionError);
+describe('the explanation', () => {
+  it("is the host's note, so there's no action to reveal it", () => {
+    expect(
+      hostActionSchema.safeParse({ type: 'REVEAL_EXPLANATION' }).success,
+    ).toBe(false);
   });
 });
 
@@ -129,7 +109,6 @@ describe('whether an action can be taken now', () => {
       canTake(snapshot, CUSTOM_DEFAULT_SETTINGS, state, action);
 
     expect(can(revealClue)).toBe(false);
-    expect(can(revealExplanation)).toBe(false);
     expect(can(revealConnection)).toBe(true);
   });
 });

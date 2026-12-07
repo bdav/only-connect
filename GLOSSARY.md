@@ -64,6 +64,10 @@ _Avoid_: Hint, tile (except on the wall)
 What links a Connections question's clues, or a wall group's clues. The answer a team gives aloud.
 _Avoid_: Answer (too broad), link
 
+**Explanation**:
+An optional note on a question for the host, such as why the answer is right. The presenter shows it; the audience never sees it.
+_Avoid_: Rationale, notes
+
 **Group**:
 Four wall clues that share a connection. A wall has four.
 _Avoid_: Set, category
@@ -125,7 +129,7 @@ A session's append-only list of host actions. Its state is the reducer applied t
 _Avoid_: Event log, history (that's Play History)
 
 **Public View**:
-The part of a session's state the audience may see, worked out on the server. Hidden clues, answers and upcoming questions are never in it.
+The part of a session's state the audience may see, worked out on the server. Hidden clues, answers, explanations and upcoming questions are never in it.
 _Avoid_: Audience state, public state
 
 **Audience Identifier**:

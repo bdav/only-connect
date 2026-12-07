@@ -2,21 +2,22 @@ import { z } from 'zod';
 import { type GameSettings } from './settings.js';
 import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
 
-/** Where play is, and what of the current question is revealed. */
+/**
+ * Where play is, and what of the current question is revealed. The
+ * explanation never is: it's a note for the host.
+ */
 export type SessionState = {
   /** The current round and question, from 0 */
   round: number;
   question: number;
   cluesRevealed: number;
   connectionRevealed: boolean;
-  explanationRevealed: boolean;
 };
 
 /** Everything the host can do, checked where it arrives from outside. */
 export const hostActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('REVEAL_CLUE') }),
   z.object({ type: z.literal('REVEAL_CONNECTION') }),
-  z.object({ type: z.literal('REVEAL_EXPLANATION') }),
   z.object({ type: z.literal('NEXT_QUESTION') }),
 ]);
 
@@ -38,7 +39,6 @@ export function initialState(): SessionState {
     question: 0,
     cluesRevealed: 0,
     connectionRevealed: false,
-    explanationRevealed: false,
   };
 }
 
@@ -73,14 +73,6 @@ export function applyAction(
     case 'REVEAL_CONNECTION':
       if (state.connectionRevealed) refuse('The connection is already out.');
       return { ...state, connectionRevealed: true };
-    case 'REVEAL_EXPLANATION':
-      if (!question.content.explanation.trim()) {
-        refuse('This question has no explanation.');
-      }
-      // It would give the connection away
-      if (!state.connectionRevealed) refuse('Reveal the connection first.');
-      if (state.explanationRevealed) refuse('The explanation is already out.');
-      return { ...state, explanationRevealed: true };
     case 'NEXT_QUESTION': {
       // Moving on to the next round comes with the rest of navigation
       const round = snapshot.rounds[state.round]!;

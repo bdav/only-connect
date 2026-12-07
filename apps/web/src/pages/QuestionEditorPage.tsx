@@ -156,8 +156,13 @@ function Editor({
             Explanation{' '}
             <span className="font-normal text-neutral-600">(optional)</span>
           </label>
+          <p id="explanation-hint" className="text-sm text-neutral-600">
+            A note for the host, such as why the answer is right. It shows on
+            the presenter, and the audience never sees it.
+          </p>
           <textarea
             id="explanation"
+            aria-describedby="explanation-hint"
             value={fields.content.explanation}
             onChange={(e) => setContent({ explanation: e.target.value })}
             maxLength={2000}
