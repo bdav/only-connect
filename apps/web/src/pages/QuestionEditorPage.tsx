@@ -157,8 +157,8 @@ function Editor({
             <span className="font-normal text-neutral-600">(optional)</span>
           </label>
           <p id="explanation-hint" className="text-sm text-neutral-600">
-            A note for the host, such as why the answer is right. It shows on
-            the presenter, and the audience never sees it.
+            A note for you as quizmaster, such as why the answer is right.
+            You&apos;ll see it in the Quizmaster view; the audience never will.
           </p>
           <textarea
             id="explanation"
