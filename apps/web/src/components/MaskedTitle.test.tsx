@@ -20,8 +20,11 @@ describe('MaskedTitle', () => {
     );
     expect(screen.getByText('Rocky planets')).toBeInTheDocument();
 
+    // The shown title is itself the button that hides it
     await user.click(
-      screen.getByRole('button', { name: 'Hide the title of Frosty Toucan' }),
+      screen.getByRole('button', {
+        name: 'Rocky planets. Hide the title of Frosty Toucan',
+      }),
     );
     expect(screen.queryByText('Rocky planets')).not.toBeInTheDocument();
   });

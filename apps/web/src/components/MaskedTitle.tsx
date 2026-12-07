@@ -4,8 +4,8 @@ import { Eye, EyeOff } from 'lucide-react';
 /**
  * A question's private title, which can give it away, so it shows as dots
  * until asked. Hovering the dots shows an eye; pressing either shows the
- * title, and an eye that stays beside it hides it again. While `showAll`
- * is on, every title shows, and hiding them all hides this one too.
+ * title, with an eye beside it, and pressing either hides it again. While
+ * `showAll` is on, every title shows, and hiding them all hides this one too.
  */
 export function MaskedTitle({
   title,
@@ -33,35 +33,34 @@ export function MaskedTitle({
     setRevealed((shown) => !shown);
   }
 
-  if (revealed) {
-    return (
-      <span className="inline-flex min-w-0 items-center gap-1">
-        <span className="truncate">{title}</span>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label={`Hide the title of ${codename}`}
-          className="shrink-0 rounded-md p-1 text-neutral-500 hover:bg-neutral-100"
-        >
-          <EyeOff className="size-4" aria-hidden />
-        </button>
-      </span>
-    );
-  }
+  // One button either way, so focus stays on it as it toggles. Padded like
+  // the Show titles button, and pulled back by as much, so the dots and a
+  // shown title start where a title does while all are shown
   return (
     <button
       type="button"
       onClick={toggle}
-      aria-label={`Show the title of ${codename}`}
-      // Padded like the Show titles button, and pulled back by as much, so
-      // the dots still start where a shown title does
-      className="group -mx-2 -my-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-500 hover:bg-neutral-100"
+      aria-label={revealed ? undefined : `Show the title of ${codename}`}
+      className="group -mx-2 -my-1 inline-flex min-w-0 max-w-[calc(100%+1rem)] items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-neutral-100"
     >
-      <span aria-hidden>••••••</span>
-      <Eye
-        className="size-4 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-        aria-hidden
-      />
+      {revealed ? (
+        <>
+          <span className="truncate">{title}</span>
+          {/* Read out with the title, which the button's name then includes */}
+          <span className="sr-only">. Hide the title of {codename}</span>
+          <EyeOff className="size-4 shrink-0 text-neutral-500" aria-hidden />
+        </>
+      ) : (
+        <>
+          <span className="text-neutral-500" aria-hidden>
+            ••••••
+          </span>
+          <Eye
+            className="size-4 shrink-0 text-neutral-500 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+            aria-hidden
+          />
+        </>
+      )}
     </button>
   );
 }
