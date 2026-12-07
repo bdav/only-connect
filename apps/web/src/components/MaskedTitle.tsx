@@ -41,7 +41,7 @@ export function MaskedTitle({
           type="button"
           onClick={toggle}
           aria-label={`Hide the title of ${codename}`}
-          className="shrink-0 rounded p-1 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+          className="shrink-0 rounded-md p-1 text-neutral-500 hover:bg-neutral-100"
         >
           <EyeOff className="size-4" aria-hidden />
         </button>
@@ -53,7 +53,9 @@ export function MaskedTitle({
       type="button"
       onClick={toggle}
       aria-label={`Show the title of ${codename}`}
-      className="group inline-flex items-center gap-1 rounded text-neutral-500 hover:text-neutral-800"
+      // Padded like the Show titles button, and pulled back by as much, so
+      // the dots still start where a shown title does
+      className="group -mx-2 -my-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-500 hover:bg-neutral-100"
     >
       <span aria-hidden>••••••</span>
       <Eye
