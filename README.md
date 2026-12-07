@@ -6,23 +6,23 @@ It's a private, invitation-only app for one group of friends, and isn't affiliat
 
 ## Status
 
-The scaffold is in place and deployed. People register with an invite link, sign in, write text-only Connections questions in their bank, and build games from rounds of them, all saved as they type. Games can't be hosted yet. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
+The scaffold is in place and deployed. People register with an invite link, sign in, write text-only Connections questions in their bank, and build games from rounds of them, all saved as they type. A game can be started as a session and its clues revealed one at a time from the presenter view; the audience screen comes next. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
 
 ## Architecture
 
 Built so far:
 
-- **`apps/web`**: Vite, React 19, TypeScript, React Router, TanStack Query, Tailwind and shadcn/ui. It will hold the authoring screens, the presenter view and the audience screen; today it has signing in, registering, the administrator's invites page, My Question Bank with the Connections editor, and My Games with the game builder: rounds of questions picked from the bank or created in place, each game Draft until every question in it is Ready. Both editors save as you type.
+- **`apps/web`**: Vite, React 19, TypeScript, React Router, TanStack Query, Tailwind and shadcn/ui. It will hold the authoring screens, the presenter view and the audience screen; today it has signing in, registering, the administrator's invites page, My Question Bank with the Connections editor, My Games with the game builder: rounds of questions picked from the bank or created in place, each game Draft until every question in it is Ready, and the presenter view, which shows every clue and the connection and reveals them. Both editors save as you type.
 - **`apps/api`**: Express 5, tRPC and Zod, with Prisma and PostgreSQL. A single long-running process, so it can hold live connections open.
+- **Sessions**: each playthrough is an append-only log of the host's actions, run through the engine's reducer. Starting one copies the game's Ready questions into it, so later edits never change it; each action is checked, logged and its resulting state saved in one transaction, so a reload shows the same state. Resuming after an interruption, undo and statistics will build on the log.
 - **Accounts**: invitation-only. The administrator, whoever's email is in `ADMIN_EMAILS`, makes single-use invite links; registering through one uses it up. Passwords are bcrypt-hashed and signing in sets an HttpOnly cookie, with sign-in and registration rate limited, all as in Study Hall.
-- **`packages/game`**: a pure TypeScript game engine shared by both apps, with no build step. It holds each round type's question schemas (Connections so far: a loose draft every save passes, and a strict one that makes a question playable, shown as Ready), the codename generator, when a game is Ready, and the Custom ruleset's default settings, and will hold the rules, the session reducer and the audience's view of a session.
+- **`packages/game`**: a pure TypeScript game engine shared by both apps, with no build step. It holds each round type's question schemas (Connections so far: a loose draft every save passes, and a strict one that makes a question playable, shown as Ready), the codename generator, when a game is Ready, the Custom ruleset's default settings, a session's snapshot, and the session reducer, and will hold the scoring rules and the audience's view of a session.
 - **Tests and CI**: Vitest in each package, and GitHub Actions running typecheck, lint and every package's tests on each push and pull request.
 - **Hosting**: the web app on Vercel at [connect.beaudavenport.com](https://connect.beaudavenport.com), and the API and Postgres on Railway at `api.connect.beaudavenport.com`, deployed from `main` once CI passes, with migrations applied on each deploy. The [runbook](docs/runbook.md) says how production runs, and [`scripts/setup-production.sh`](scripts/setup-production.sh) sets the hosts up again if ever needed.
 
 Planned:
 
 - **Live sync**: the server holds each session's state. The presenter and the audience both subscribe over Server-Sent Events, and the audience only ever receives what has been revealed, so hidden clues and answers never reach its browser.
-- **Sessions**: each playthrough is an append-only log of the host's actions, replayed through the engine. That gives saving after every action, resuming after an interruption, undo, and statistics.
 - **Media**: pictures and audio are cropped and trimmed on the server and stored in Cloudflare R2. The audience gets only the cropped or trimmed file, and only after its clue is revealed.
 - **Browser tests**: Playwright for journeys that need the presenter and audience open at once.
 

@@ -21,6 +21,7 @@ model User {
   inviteUsed     Invite?       @relation("InviteUsedBy")
   questions      Question[]
   games          Game[]
+  gameSessions   GameSession[]
 }
 
 /// A login session, found by the random token in its cookie
@@ -91,17 +92,18 @@ enum Ruleset {
 /// An Authored Game: ordered rounds of ordered question references, saved
 /// whole by autosave. Not a playthrough; that's a GameSession
 model Game {
-  id        String   @id @default(cuid())
-  ownerId   String
-  owner     User     @relation(fields: [ownerId], references: [id])
+  id           String        @id @default(cuid())
+  ownerId      String
+  owner        User          @relation(fields: [ownerId], references: [id])
   /// Blank until the author names it
-  name      String   @default("")
-  ruleset   Ruleset  @default(CUSTOM)
+  name         String        @default("")
+  ruleset      Ruleset       @default(CUSTOM)
   /// Default settings, checked by gameSettingsSchema in packages/game
-  settings  Json
-  rounds    Round[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  settings     Json
+  rounds       Round[]
+  gameSessions GameSession[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   @@index([ownerId])
 }
@@ -136,4 +138,47 @@ model RoundEntry {
 
   @@unique([roundId, position])
   @@index([questionId])
+}
+
+/// One playthrough: its Snapshot of the questions it plays, its settings,
+/// and its Action Log, whose state is cached here (ADR-0002, ADR-0003)
+model GameSession {
+  id           String          @id @default(cuid())
+  ownerId      String
+  owner        User            @relation(fields: [ownerId], references: [id])
+  /// The game it was started from. Later edits to it never change the
+  /// session, which plays its Snapshot
+  gameId       String?
+  game         Game?           @relation(fields: [gameId], references: [id], onDelete: SetNull)
+  ruleset      Ruleset
+  /// The game's settings as the session started, checked by gameSettingsSchema
+  settings     Json
+  /// Made by the engine's takeSnapshot, and never changed
+  snapshot     Json
+  /// The Action Log replayed through the engine's reducer, kept so it needn't
+  /// be replayed on every read; saved with each action
+  state        Json
+  /// The sequence of the latest action in the log, 0 before any
+  lastSequence Int             @default(0)
+  actions      SessionAction[]
+  startedAt    DateTime        @default(now())
+
+  @@index([ownerId])
+  @@index([gameId])
+}
+
+/// One host action in a session's Action Log, which is only ever appended to
+model SessionAction {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// From 1, in the order the host took them
+  sequence  Int
+  /// Such as REVEAL_CLUE, one of the engine's HostAction types
+  type      String
+  /// The rest of the action, if it has more than its type
+  payload   Json        @default("{}")
+  createdAt DateTime    @default(now())
+
+  @@unique([sessionId, sequence])
 }

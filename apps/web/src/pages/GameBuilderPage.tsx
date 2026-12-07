@@ -110,11 +110,17 @@ function Builder({
   }, [draft]);
   const save = trpc.games.save.useMutation();
   const createQuestion = trpc.questions.create.useMutation();
+  const startSession = trpc.sessions.start.useMutation();
+  const [startFailure, setStartFailure] = useState<string | null>(null);
 
   const questionsIn = (ids: string[]) =>
     ids.flatMap((questionId) => questions.get(questionId) ?? []);
   const readiness = gameReadiness(
     draft.rounds.map((round) => questionsIn(round.questionIds)),
+  );
+  // A session plays what's Ready and leaves out the rest
+  const canStart = draft.rounds.some((round) =>
+    questionsIn(round.questionIds).some((question) => question.playable),
   );
   const backTo: BackTo = {
     path: `/games/${id}`,
@@ -231,6 +237,25 @@ function Builder({
     navigate(`/questions/${created.id}`, { state: { backTo } });
   }
 
+  async function start() {
+    setStartFailure(null);
+    // The session plays the game as saved, so the latest edit is saved first
+    try {
+      await saveDraft(latestDraft.current);
+    } catch {
+      setStartFailure(
+        "Couldn't save the game, so the session hasn't started. Try again.",
+      );
+      return;
+    }
+    try {
+      const session = await startSession.mutateAsync({ gameId: id });
+      navigate(`/sessions/${session.id}`);
+    } catch {
+      setStartFailure("Couldn't start the session. Try again.");
+    }
+  }
+
   return (
     <>
       <p className="text-sm">
@@ -258,9 +283,23 @@ function Builder({
         />
         <PlayableBadge playable={readiness.ready} />
         <SaveIndicator status={status} refusal={refusal} />
+        <button
+          type="button"
+          onClick={() => void start()}
+          disabled={!canStart || startSession.isPending}
+          className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
+        >
+          {startSession.isPending ? 'Starting…' : 'Start session'}
+        </button>
       </div>
+      {startFailure && (
+        <p role="alert" className="mt-1 text-sm text-red-700">
+          {startFailure}
+        </p>
+      )}
       <ReadinessNote
         readiness={readiness}
+        canStart={canStart}
         questions={questions}
         backTo={backTo}
       />
@@ -397,10 +436,12 @@ function Builder({
 /** Why a game isn't Ready yet, naming any incomplete questions. */
 function ReadinessNote({
   readiness,
+  canStart,
   questions,
   backTo,
 }: {
   readiness: GameReadiness;
+  canStart: boolean;
   questions: Map<string, BankQuestion>;
   backTo: BackTo;
 }) {
@@ -432,6 +473,9 @@ function ReadinessNote({
           </Link>
         </span>
       ))}
+      .
+      {canStart &&
+        ` Starting a session now leaves ${readiness.incomplete.length === 1 ? 'it' : 'them'} out.`}
     </p>
   );
 }

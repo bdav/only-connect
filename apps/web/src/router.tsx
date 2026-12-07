@@ -5,6 +5,7 @@ import AdminInvitesPage from './pages/AdminInvitesPage';
 import GameBuilderPage from './pages/GameBuilderPage';
 import LoginPage from './pages/LoginPage';
 import MyGamesPage from './pages/MyGamesPage';
+import PresenterPage from './pages/PresenterPage';
 import QuestionBankPage from './pages/QuestionBankPage';
 import QuestionEditorPage from './pages/QuestionEditorPage';
 import RegisterPage from './pages/RegisterPage';
@@ -21,6 +22,7 @@ export const routes: RouteObject[] = [
         children: [
           { path: '/', element: <MyGamesPage /> },
           { path: '/games/:gameId', element: <GameBuilderPage /> },
+          { path: '/sessions/:sessionId', element: <PresenterPage /> },
           { path: '/questions', element: <QuestionBankPage /> },
           { path: '/questions/:questionId', element: <QuestionEditorPage /> },
           {

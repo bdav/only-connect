@@ -3,6 +3,7 @@ import { authRouter } from './auth.js';
 import { gamesRouter } from './games.js';
 import { invitesRouter } from './invites.js';
 import { questionsRouter } from './questions.js';
+import { sessionsRouter } from './sessions.js';
 import { publicProcedure, router } from './trpc.js';
 
 export const appRouter = router({
@@ -13,4 +14,5 @@ export const appRouter = router({
   invites: invitesRouter,
   questions: questionsRouter,
   games: gamesRouter,
+  sessions: sessionsRouter,
 });

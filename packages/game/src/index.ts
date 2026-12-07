@@ -22,3 +22,20 @@ export {
   gameSettingsSchema,
   type GameSettings,
 } from './settings.js';
+export {
+  takeSnapshot,
+  type RoundToSnapshot,
+  type Snapshot,
+  type SnapshotQuestion,
+} from './snapshot.js';
+export {
+  InvalidActionError,
+  applyAction,
+  canTake,
+  currentQuestion,
+  hostActionSchema,
+  initialState,
+  reduce,
+  type HostAction,
+  type SessionState,
+} from './session.js';

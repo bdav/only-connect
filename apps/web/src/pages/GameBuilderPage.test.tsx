@@ -15,6 +15,9 @@ const trpc = vi.hoisted(() => ({
     list: { useQuery: vi.fn() },
     create: { useMutation: vi.fn() },
   },
+  sessions: {
+    start: { useMutation: vi.fn() },
+  },
 }));
 
 vi.mock('@/lib/trpc', () => ({ trpc }));
@@ -33,6 +36,7 @@ const toucan = question('q-toucan', 'Frosty Toucan');
 
 const saveGame = vi.fn();
 const createQuestion = vi.fn();
+const startSession = vi.fn();
 
 beforeEach(() => {
   // Advancing by itself too, as userEvent waits on real time between steps
@@ -58,6 +62,10 @@ beforeEach(() => {
     data: [toucan, otter, yak],
   });
   trpc.games.save.useMutation.mockReturnValue({ mutateAsync: saveGame });
+  trpc.sessions.start.useMutation.mockReturnValue({
+    mutateAsync: startSession,
+    isPending: false,
+  });
   trpc.questions.create.useMutation.mockReturnValue({
     mutateAsync: createQuestion,
     isPending: false,
@@ -79,6 +87,10 @@ function renderBuilder() {
           <Route
             path="/questions/:questionId"
             element={<p>Editing a question</p>}
+          />
+          <Route
+            path="/sessions/:sessionId"
+            element={<p>Presenting a session</p>}
           />
         </Routes>
       </MemoryRouter>
@@ -204,5 +216,48 @@ describe('GameBuilderPage', () => {
         ],
       }),
     );
+  });
+
+  it('saves the latest edit, then starts a session and presents it', async () => {
+    startSession.mockResolvedValue({ id: 'session-1' });
+    const user = renderBuilder();
+    await user.click(
+      screen.getByRole('button', { name: 'Remove Calm Yak from this round' }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Start session' }));
+
+    expect(saveGame).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        rounds: [{ type: 'CONNECTIONS', questionIds: ['q-otter'] }],
+      }),
+    );
+    expect(startSession).toHaveBeenCalledWith({ gameId: 'game-1' });
+    expect(await screen.findByText('Presenting a session')).toBeInTheDocument();
+  });
+
+  it('says a session leaves out the questions not yet Ready', () => {
+    renderBuilder();
+
+    expect(
+      screen.getByText(/Starting a session now leaves it out/),
+    ).toBeInTheDocument();
+  });
+
+  it("can't start a session with nothing Ready to play", () => {
+    trpc.games.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        id: 'game-1',
+        name: 'Friday night',
+        rounds: [{ type: 'CONNECTIONS', questions: [yak] }],
+      },
+    });
+    renderBuilder();
+
+    expect(
+      screen.getByRole('button', { name: 'Start session' }),
+    ).toBeDisabled();
   });
 });
