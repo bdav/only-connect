@@ -1,7 +1,9 @@
 // Words for codenames, such as "Frosty Toucan": 100 of each, so 10,000
 // codenames. Single words, so they read aloud and type easily, as an
 // Audience Identifier will be (`plan.md` §4). Add words at the end: they
-// only widen the choice, and codenames already given never change.
+// only widen the choice, and codenames already given never change. Never
+// add one with "frog" or "toad" in it, such as Bullfrog: no generated name
+// may hold either word, as a test checks.
 export const CODENAME_ADJECTIVES = [
   'Agile',
   'Amber',

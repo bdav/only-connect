@@ -37,4 +37,10 @@ describe('makeCodename', () => {
       CODENAME_ADJECTIVES.length * CODENAME_ANIMALS.length,
     ).toBeGreaterThanOrEqual(10_000);
   });
+
+  it('never names a frog or a toad, even within a longer word', () => {
+    const words = [...CODENAME_ADJECTIVES, ...CODENAME_ANIMALS];
+
+    expect(words.filter((word) => /frog|toad/i.test(word))).toEqual([]);
+  });
 });
