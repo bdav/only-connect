@@ -8,10 +8,19 @@ import {
   vi,
 } from 'vitest';
 import { type PrismaClient } from '@prisma/client';
-import { CUSTOM_DEFAULT_SETTINGS } from 'game';
+import { CUSTOM_DEFAULT_SETTINGS, makeAudienceIdentifier } from 'game';
 import { createTestPrisma } from '../test-helpers.js';
 import { type SignedInUser } from '../context.js';
 import { appRouter } from './index.js';
+
+// The real generator, which a test can make draw given identifiers
+vi.mock('game', async (importOriginal) => {
+  const game = await importOriginal<typeof import('game')>();
+  return {
+    ...game,
+    makeAudienceIdentifier: vi.fn(game.makeAudienceIdentifier),
+  };
+});
 
 let prisma: PrismaClient;
 let cleanup: () => Promise<void>;
@@ -24,13 +33,39 @@ afterAll(async () => {
   await cleanup();
 });
 
+// Ends every subscription a test opened, as a screen closing would
+let screensOpen = new AbortController();
+
 afterEach(() => {
+  screensOpen.abort();
+  screensOpen = new AbortController();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
 function callerFor(user: SignedInUser | null) {
-  return appRouter.createCaller({ prisma, user, authSessionToken: null });
+  return appRouter.createCaller(
+    { prisma, user, authSessionToken: null },
+    { signal: screensOpen.signal },
+  );
 }
+
+/** A subscription's updates, taken one at a time. */
+async function following<T>(subscription: Promise<AsyncIterable<T>>) {
+  const updates = (await subscription)[Symbol.asyncIterator]();
+  return async () => {
+    const update = await updates.next();
+    if (update.done) throw new Error('The subscription ended.');
+    return update.value;
+  };
+}
+
+/** An identifier as a guest might type it: "Frosty Toucan". */
+const typedOnATv = (identifier: string) =>
+  identifier
+    .split('-')
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join(' ');
 
 let emails = 0;
 async function makeAuthor(email = `sessions${++emails}@example.com`) {
@@ -299,5 +334,182 @@ describe('privacy', () => {
     await expect(
       sessions.act({ id: 'any', action: revealClue }),
     ).rejects.toThrow(unauthorized);
+    await expect(sessions.newAudienceIdentifier({ id: 'any' })).rejects.toThrow(
+      unauthorized,
+    );
+    await expect(sessions.updates({ id: 'any' })).rejects.toThrow(unauthorized);
+  });
+
+  it("keeps the presenter's updates and the audience link's controls to the author", async () => {
+    const { id, sessions } = await startedSession();
+    const admin = await makeAuthor('sessions-admin2@example.com');
+    vi.stubEnv('ADMIN_EMAILS', admin.email);
+    const notFound = expect.objectContaining({ code: 'NOT_FOUND' });
+
+    for (const other of [await makeAuthor(), admin]) {
+      const theirs = callerFor(other).sessions;
+      await expect(theirs.newAudienceIdentifier({ id })).rejects.toThrow(
+        notFound,
+      );
+      const updates = await following(theirs.updates({ id }));
+      await expect(updates()).rejects.toThrow(notFound);
+    }
+    expect((await sessions.get({ id })).audienceIdentifier).toBeDefined();
+  });
+});
+
+/** A session of one question, the planets, started by a new author. */
+async function startedSession() {
+  const author = await makeAuthor();
+  const question = await makeQuestion(author);
+  const gameId = await makeGame(author, [[question.id]]);
+  const sessions = callerFor(author).sessions;
+  const { id } = await sessions.start({ gameId });
+  const { audienceIdentifier } = await sessions.get({ id });
+  return { author, id, sessions, audienceIdentifier };
+}
+
+describe('the audience screen', () => {
+  it('shows a guest, signed out, where play is, at the identifier as typed', async () => {
+    const { audienceIdentifier } = await startedSession();
+    expect(audienceIdentifier).toMatch(/^[a-z]+-[a-z]+$/);
+
+    const nextView = await following(
+      callerFor(null).sessions.watch({
+        identifier: typedOnATv(audienceIdentifier),
+      }),
+    );
+
+    expect(await nextView()).toEqual({
+      round: 0,
+      roundType: 'CONNECTIONS',
+      question: 0,
+      questionsInRound: 1,
+      clueCount: 4,
+      clues: [],
+      connection: null,
+    });
+  });
+
+  it('shows a reveal, and takes it away again when the host hides it', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    await nextView();
+
+    await sessions.act({ id, action: revealClue });
+    expect((await nextView()).clues).toEqual([text('Mercury')]);
+    await sessions.act({ id, action: { type: 'HIDE_CLUE' } });
+    expect((await nextView()).clues).toEqual([]);
+    await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } });
+    expect((await nextView()).connection).toBe('Rocky planets');
+    await sessions.act({ id, action: { type: 'HIDE_CONNECTION' } });
+    expect((await nextView()).connection).toBeNull();
+  });
+
+  it('never sends a hidden clue, the connection before it is out, or the explanation', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    const received = [await nextView()];
+    await sessions.act({ id, action: revealClue });
+    received.push(await nextView());
+    await sessions.act({ id, action: revealClue });
+    received.push(await nextView());
+
+    const sent = JSON.stringify(received);
+    expect(sent).toContain('Venus');
+    for (const hidden of ['Earth', 'Mars', 'Rocky planets', 'inner planets']) {
+      expect(sent).not.toContain(hidden);
+    }
+  });
+
+  it('finds no session at an identifier no session has', async () => {
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: 'nobodys-identifier' }),
+    );
+
+    await expect(nextView()).rejects.toThrow(
+      expect.objectContaining({ code: 'NOT_FOUND' }),
+    );
+  });
+
+  it('cuts off the old link when the host makes a new one', async () => {
+    const { id, sessions, audienceIdentifier: old } = await startedSession();
+    const watchingOld = await following(
+      callerFor(null).sessions.watch({ identifier: old }),
+    );
+    await watchingOld();
+
+    const { audienceIdentifier } = await sessions.newAudienceIdentifier({ id });
+
+    const notFound = expect.objectContaining({ code: 'NOT_FOUND' });
+    expect(audienceIdentifier).not.toBe(old);
+    await expect(watchingOld()).rejects.toThrow(notFound);
+    const openingOld = await following(
+      callerFor(null).sessions.watch({ identifier: old }),
+    );
+    await expect(openingOld()).rejects.toThrow(notFound);
+    const watchingNew = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    expect(await watchingNew()).toMatchObject({ question: 0, clues: [] });
+    expect((await sessions.get({ id })).audienceIdentifier).toBe(
+      audienceIdentifier,
+    );
+  });
+
+  it('never makes the identifier the session already has', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    vi.mocked(makeAudienceIdentifier)
+      .mockReturnValueOnce(audienceIdentifier)
+      .mockReturnValueOnce('brave-narwhal');
+
+    expect(await sessions.newAudienceIdentifier({ id })).toEqual({
+      audienceIdentifier: 'brave-narwhal',
+    });
+  });
+
+  it("draws again when another session's identifier comes up", async () => {
+    const first = await startedSession();
+    vi.mocked(makeAudienceIdentifier)
+      .mockReturnValueOnce(first.audienceIdentifier)
+      .mockReturnValueOnce('calm-yak');
+
+    const second = await startedSession();
+
+    expect(second.audienceIdentifier).toBe('calm-yak');
+  });
+});
+
+describe("the presenter's updates", () => {
+  it('sends the state and identifier now, then after every change', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const nextUpdate = await following(sessions.updates({ id }));
+
+    expect(await nextUpdate()).toEqual({
+      state: {
+        round: 0,
+        question: 0,
+        cluesRevealed: 0,
+        connectionRevealed: false,
+      },
+      audienceIdentifier,
+    });
+    await sessions.act({ id, action: revealClue });
+    expect(await nextUpdate()).toEqual({
+      state: {
+        round: 0,
+        question: 0,
+        cluesRevealed: 1,
+        connectionRevealed: false,
+      },
+    });
+    const made = await sessions.newAudienceIdentifier({ id });
+    expect(await nextUpdate()).toEqual({
+      audienceIdentifier: made.audienceIdentifier,
+    });
   });
 });

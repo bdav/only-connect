@@ -11,6 +11,8 @@ const trpc = vi.hoisted(() => ({
   sessions: {
     get: { useQuery: vi.fn() },
     act: { useMutation: vi.fn() },
+    newAudienceIdentifier: { useMutation: vi.fn() },
+    updates: { useSubscription: vi.fn() },
   },
 }));
 
@@ -39,6 +41,7 @@ const snapshot = {
 };
 
 const act = vi.fn();
+const newAudienceIdentifier = vi.fn();
 const setData = vi.fn();
 
 function showing(state: Partial<SessionState>) {
@@ -47,6 +50,7 @@ function showing(state: Partial<SessionState>) {
     isError: false,
     data: {
       id: 'session-1',
+      audienceIdentifier: 'frosty-toucan',
       gameId: 'game-1',
       gameName: 'Friday night',
       settings: CUSTOM_DEFAULT_SETTINGS,
@@ -63,6 +67,10 @@ beforeEach(() => {
   });
   trpc.sessions.act.useMutation.mockReturnValue({
     mutateAsync: act,
+    isPending: false,
+  });
+  trpc.sessions.newAudienceIdentifier.useMutation.mockReturnValue({
+    mutateAsync: newAudienceIdentifier,
     isPending: false,
   });
   showing({});
@@ -268,5 +276,79 @@ describe('PresenterPage', () => {
       'Every clue is already revealed.',
     );
     expect(trpc.useUtils().sessions.get.invalidate).toHaveBeenCalled();
+  });
+
+  it('shows the audience link in large type and as a QR code, even while covered', async () => {
+    await renderPresenter({ uncover: false });
+
+    const link = screen.getByRole('region', { name: 'Audience screen' });
+    expect(within(link).getByText('frosty-toucan')).toBeInTheDocument();
+    expect(link).toHaveTextContent(
+      `${window.location.host}/watch/frosty-toucan`,
+    );
+    expect(
+      within(link).getByRole('img', { name: /QR code/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('makes a new audience link once the host confirms, cutting off the old one', async () => {
+    newAudienceIdentifier.mockResolvedValue({
+      audienceIdentifier: 'brave-narwhal',
+    });
+    const user = await renderPresenter({ uncover: false });
+    const link = screen.getByRole('region', { name: 'Audience screen' });
+
+    await user.click(within(link).getByRole('button', { name: 'New link' }));
+    expect(link).toHaveTextContent(/stop showing the quiz/);
+    expect(newAudienceIdentifier).not.toHaveBeenCalled();
+    await user.click(
+      within(link).getByRole('button', { name: 'Make a new link' }),
+    );
+
+    expect(newAudienceIdentifier).toHaveBeenCalledWith({ id: 'session-1' });
+    const update = setData.mock.calls.at(-1)![1];
+    expect(update({ audienceIdentifier: 'frosty-toucan' })).toEqual({
+      audienceIdentifier: 'brave-narwhal',
+    });
+  });
+
+  it('can think better of making a new link', async () => {
+    const user = await renderPresenter({ uncover: false });
+    const link = screen.getByRole('region', { name: 'Audience screen' });
+
+    await user.click(within(link).getByRole('button', { name: 'New link' }));
+    await user.click(within(link).getByRole('button', { name: 'Cancel' }));
+
+    expect(newAudienceIdentifier).not.toHaveBeenCalled();
+    expect(
+      within(link).getByRole('button', { name: 'New link' }),
+    ).toBeInTheDocument();
+  });
+
+  it('follows changes saved elsewhere, as from another tab', async () => {
+    await renderPresenter();
+
+    expect(trpc.sessions.updates.useSubscription).toHaveBeenCalledWith(
+      { id: 'session-1' },
+      expect.anything(),
+    );
+    const { onData } =
+      trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
+    const before = {
+      state: initialState(),
+      audienceIdentifier: 'frosty-toucan',
+    };
+    const revealed = { ...initialState(), cluesRevealed: 1 };
+
+    onData({ state: revealed });
+    expect(setData.mock.calls.at(-1)![1](before)).toEqual({
+      state: revealed,
+      audienceIdentifier: 'frosty-toucan',
+    });
+    onData({ audienceIdentifier: 'brave-narwhal' });
+    expect(setData.mock.calls.at(-1)![1](before)).toEqual({
+      state: initialState(),
+      audienceIdentifier: 'brave-narwhal',
+    });
   });
 });

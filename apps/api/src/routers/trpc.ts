@@ -2,7 +2,14 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { isAdmin } from '../auth/admin.js';
 import { type Context } from '../context.js';
 
-const t = initTRPC.context<Context>().create();
+const t = initTRPC.context<Context>().create({
+  sse: {
+    // Subscriptions ping while nothing changes, so a proxy never closes an
+    // idle one, and a screen that hears nothing for a while reconnects
+    ping: { enabled: true, intervalMs: 10_000 },
+    client: { reconnectAfterInactivityMs: 25_000 },
+  },
+});
 
 export const router = t.router;
 export const publicProcedure = t.procedure;

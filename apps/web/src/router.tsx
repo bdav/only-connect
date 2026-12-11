@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { AdminRoute, ProtectedRoute } from './components/routeGuards';
 import AdminInvitesPage from './pages/AdminInvitesPage';
+import AudiencePage from './pages/AudiencePage';
 import GameBuilderPage from './pages/GameBuilderPage';
 import LoginPage from './pages/LoginPage';
 import MyGamesPage from './pages/MyGamesPage';
@@ -14,6 +15,8 @@ export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/register/:inviteToken', element: <RegisterPage /> },
+  // The audience screen, signed out: anyone with the link can watch
+  { path: '/watch/:identifier', element: <AudiencePage /> },
   {
     element: <ProtectedRoute />,
     children: [

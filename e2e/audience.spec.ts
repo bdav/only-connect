@@ -1,0 +1,120 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { PRESENTER_LOGIN } from './presenter.js';
+
+// The seed's game: its first question, the planets
+const clues = ['Mercury', 'Venus', 'Earth', 'Mars'];
+const connection = 'Rocky planets';
+const explanation = 'The four inner planets of the Solar System';
+
+// A reveal reaches the audience within a second (#7)
+const promptly = { timeout: 1_000 };
+
+/** The seed's dev user, signed in, starting a session of the seed's game. */
+async function startSession(browser: Browser) {
+  const context = await browser.newContext({ storageState: PRESENTER_LOGIN });
+  const presenter = await context.newPage();
+  await presenter.goto('/games/seed-game');
+  await presenter.getByRole('button', { name: 'Start session' }).click();
+  await expect(
+    presenter.getByRole('heading', { name: 'Quizmaster view' }),
+  ).toBeVisible();
+  return presenter;
+}
+
+/** The identifier the presenter shows, such as frosty-toucan. */
+async function audienceIdentifier(presenter: Page) {
+  const link = presenter.getByRole('region', { name: 'Audience screen' });
+  const shown = await link.textContent();
+  return /\/watch\/([a-z]+-[a-z]+)/.exec(shown ?? '')![1]!;
+}
+
+/** "Frosty Toucan", as a guest might type frosty-toucan on a TV remote. */
+const typedOnATv = (identifier: string) =>
+  identifier
+    .split('-')
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join(' ');
+
+test('the audience follows the presenter, and sees nothing hidden', async ({
+  browser,
+}) => {
+  const presenter = await startSession(browser);
+  const identifier = await audienceIdentifier(presenter);
+
+  // A context of its own, so the audience is signed out
+  const audience = await (await browser.newContext()).newPage();
+  const sent: string[] = [];
+  const cdp = await audience.context().newCDPSession(audience);
+  await cdp.send('Network.enable');
+  cdp.on('Network.eventSourceMessageReceived', ({ data }) => sent.push(data));
+  const apiCalls: string[] = [];
+  audience.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/trpc/')) apiCalls.push(url.pathname);
+  });
+
+  await audience.goto(`/watch/${typedOnATv(identifier)}`);
+  await expect(audience).toHaveURL(`/watch/${identifier}`);
+  await expect(audience.getByText('Question 1 of 2')).toBeVisible();
+  const audienceClues = audience.getByRole('list', { name: 'Clues' });
+  const audienceConnection = audience.getByRole('region', {
+    name: 'Connection',
+  });
+
+  await presenter
+    .getByRole('button', { name: 'Show clues and answers' })
+    .click();
+  await presenter.getByRole('button', { name: 'Reveal clue 1' }).click();
+  await expect(audienceClues.getByText('Mercury')).toBeVisible(promptly);
+
+  await presenter.getByRole('button', { name: 'Clue 1: Mercury' }).click();
+  await expect(audienceClues.getByText('Mercury')).toBeHidden(promptly);
+
+  await presenter.getByRole('button', { name: 'Reveal clue 1' }).click();
+  await presenter.getByRole('button', { name: 'Reveal clue 2' }).click();
+  await expect(audienceClues.getByText('Venus')).toBeVisible(promptly);
+
+  // Up to now, the connection was never sent, nor any clue still hidden
+  const beforeTheConnection = sent.join('\n');
+  expect(beforeTheConnection).toContain('Venus');
+  expect(beforeTheConnection).not.toContain(connection);
+  expect(await audience.content()).not.toContain(connection);
+
+  await presenter
+    .getByRole('button', { name: `Connection: ${connection}` })
+    .click();
+  await expect(audienceConnection).toHaveText(connection, promptly);
+  await presenter
+    .getByRole('button', { name: `Connection: ${connection}` })
+    .click();
+  await expect(audienceConnection).toHaveText('', promptly);
+
+  const everythingSent = sent.join('\n');
+  for (const hidden of [clues[2]!, clues[3]!, explanation]) {
+    expect(everythingSent).not.toContain(hidden);
+    expect(await audience.content()).not.toContain(hidden);
+  }
+  // The audience only watches: no controls, and no other procedure called
+  await expect(audience.getByRole('button')).toHaveCount(0);
+  await expect(audience.getByRole('link')).toHaveCount(0);
+  await expect(audience.getByRole('textbox')).toHaveCount(0);
+  expect(new Set(apiCalls)).toEqual(new Set(['/trpc/sessions.watch']));
+});
+
+test('a new audience link cuts off the old one', async ({ browser }) => {
+  const presenter = await startSession(browser);
+  const old = await audienceIdentifier(presenter);
+  const audience = await (await browser.newContext()).newPage();
+  await audience.goto(`/watch/${old}`);
+  await expect(audience.getByText('Question 1 of 2')).toBeVisible();
+
+  const link = presenter.getByRole('region', { name: 'Audience screen' });
+  await link.getByRole('button', { name: 'New link' }).click();
+  await link.getByRole('button', { name: 'Make a new link' }).click();
+  await expect(link).not.toContainText(old);
+
+  await expect(audience.getByText(/No quiz is showing/)).toBeVisible();
+  const identifier = await audienceIdentifier(presenter);
+  await audience.goto(`/watch/${identifier}`);
+  await expect(audience.getByText('Question 1 of 2')).toBeVisible();
+});

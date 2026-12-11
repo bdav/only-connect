@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { TRPCClientError } from '@trpc/client';
 import { ArrowLeft, Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   canTake,
   currentQuestion,
@@ -65,6 +66,16 @@ function stepLabel(action: HostAction | null, state: SessionState) {
 function Presenter({ session }: { session: PresenterSession }) {
   const utils = trpc.useUtils();
   const act = trpc.sessions.act.useMutation();
+  // Changes saved elsewhere, as from another of the host's tabs
+  trpc.sessions.updates.useSubscription(
+    { id: session.id },
+    {
+      onData: (update) =>
+        utils.sessions.get.setData({ id: session.id }, (cached) =>
+          cached ? { ...cached, ...update } : cached,
+        ),
+    },
+  );
   const [covered, setCovered] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { snapshot, settings, state } = session;
@@ -209,7 +220,106 @@ function Presenter({ session }: { session: PresenterSession }) {
           </section>
         </>
       )}
+
+      <AudienceLink
+        sessionId={session.id}
+        identifier={session.audienceIdentifier}
+      />
     </>
+  );
+}
+
+/**
+ * Where the audience screen watches, to type on a TV or scan: shown even
+ * while covered, as it gives nothing away. A new link cuts off the old.
+ */
+function AudienceLink({
+  sessionId,
+  identifier,
+}: {
+  sessionId: string;
+  identifier: string;
+}) {
+  const utils = trpc.useUtils();
+  const newLink = trpc.sessions.newAudienceIdentifier.useMutation();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const url = `${window.location.origin}/watch/${identifier}`;
+
+  async function makeNewLink() {
+    setError(null);
+    try {
+      const made = await newLink.mutateAsync({ id: sessionId });
+      utils.sessions.get.setData({ id: sessionId }, (cached) =>
+        cached
+          ? { ...cached, audienceIdentifier: made.audienceIdentifier }
+          : cached,
+      );
+      setConfirming(false);
+    } catch (failure) {
+      setError(refusal(failure));
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="audience-screen"
+      className="mt-8 flex flex-wrap items-center gap-6 rounded-md border border-neutral-200 p-4"
+    >
+      <QRCodeSVG
+        value={url}
+        size={128}
+        role="img"
+        aria-label="QR code for the audience screen's link"
+      />
+      <div className="min-w-0 flex-1">
+        <h2 id="audience-screen" className="text-sm text-neutral-600">
+          Audience screen
+        </h2>
+        <p className="text-4xl font-semibold break-all">{identifier}</p>
+        <p className="mt-1 text-sm break-all text-neutral-600">
+          {url.replace(/^https?:\/\//, '')}
+        </p>
+        {confirming ? (
+          <div className="mt-3 text-sm">
+            <p>
+              Screens watching at {identifier} will stop showing the quiz until
+              they open the new link.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={makeNewLink}
+                disabled={newLink.isPending}
+                className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40"
+              >
+                Make a new link
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                className="rounded-md px-3 py-1.5 text-neutral-700 hover:bg-neutral-100"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="mt-3 rounded-md px-2 py-1 text-sm text-neutral-700 underline hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            New link
+          </button>
+        )}
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 

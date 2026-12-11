@@ -143,25 +143,29 @@ model RoundEntry {
 /// One playthrough: its Snapshot of the questions it plays, its settings,
 /// and its Action Log, whose state is cached here (ADR-0002, ADR-0003)
 model GameSession {
-  id           String          @id @default(cuid())
-  ownerId      String
-  owner        User            @relation(fields: [ownerId], references: [id])
+  id                 String          @id @default(cuid())
+  ownerId            String
+  owner              User            @relation(fields: [ownerId], references: [id])
   /// The game it was started from. Later edits to it never change the
   /// session, which plays its Snapshot
-  gameId       String?
-  game         Game?           @relation(fields: [gameId], references: [id], onDelete: SetNull)
-  ruleset      Ruleset
+  gameId             String?
+  game               Game?           @relation(fields: [gameId], references: [id], onDelete: SetNull)
+  ruleset            Ruleset
   /// The game's settings as the session started, checked by gameSettingsSchema
-  settings     Json
+  settings           Json
   /// Made by the engine's takeSnapshot, and never changed
-  snapshot     Json
+  snapshot           Json
   /// The Action Log replayed through the engine's reducer, kept so it needn't
   /// be replayed on every read; saved with each action
-  state        Json
+  state              Json
   /// The sequence of the latest action in the log, 0 before any
-  lastSequence Int             @default(0)
-  actions      SessionAction[]
-  startedAt    DateTime        @default(now())
+  lastSequence       Int             @default(0)
+  /// Its audience link's name, such as frosty-toucan, from the engine's
+  /// makeAudienceIdentifier. Making a new one cuts off the old link. Unique
+  /// among unfinished sessions; until sessions finish (#11), among all
+  audienceIdentifier String          @unique
+  actions            SessionAction[]
+  startedAt          DateTime        @default(now())
 
   @@index([ownerId])
   @@index([gameId])

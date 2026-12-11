@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
@@ -10,17 +9,8 @@ import {
   makeCodename,
   questionTitle,
 } from 'game';
+import { withFreshName } from './freshNames.js';
 import { protectedProcedure, router } from './trpc.js';
-
-const CODENAME_ATTEMPTS = 10;
-
-/** Whether creating failed because the codename was already given. */
-function isTakenCodename(error: unknown) {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
-}
 
 /** Another author's question is as good as missing: say nothing about it. */
 function notFound(): never {
@@ -36,23 +26,17 @@ export const questionsRouter = router({
   create: protectedProcedure
     .input(z.object({ roundType: z.enum(SUPPORTED_ROUND_TYPES) }))
     .mutation(async ({ ctx, input }) => {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const question = await ctx.prisma.question.create({
-            data: {
-              ownerId: ctx.user.id,
-              roundType: input.roundType,
-              codename: makeCodename(Math.random),
-              content: emptyConnectionsContent(),
-            },
-          });
-          return { id: question.id, codename: question.codename };
-        } catch (error) {
-          if (!isTakenCodename(error) || attempt === CODENAME_ATTEMPTS) {
-            throw error;
-          }
-        }
-      }
+      const question = await withFreshName(() =>
+        ctx.prisma.question.create({
+          data: {
+            ownerId: ctx.user.id,
+            roundType: input.roundType,
+            codename: makeCodename(Math.random),
+            content: emptyConnectionsContent(),
+          },
+        }),
+      );
+      return { id: question.id, codename: question.codename };
     }),
 
   get: protectedProcedure

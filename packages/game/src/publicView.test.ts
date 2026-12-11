@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { publicView } from './publicView.js';
+import { reduce, type HostAction } from './session.js';
+import { CUSTOM_DEFAULT_SETTINGS } from './settings.js';
+import { type Snapshot } from './snapshot.js';
+
+const text = (value: string) => ({ kind: 'text' as const, text: value });
+
+const snapshot: Snapshot = {
+  rounds: [
+    {
+      type: 'CONNECTIONS',
+      questions: [
+        {
+          id: 'q1',
+          codename: 'Frosty Toucan',
+          roundType: 'CONNECTIONS',
+          content: {
+            clues: [
+              text('Mercury'),
+              text('Venus'),
+              text('Earth'),
+              text('Mars'),
+            ],
+            connection: 'Rocky planets',
+            explanation: 'The four inner planets',
+          },
+        },
+        {
+          id: 'q2',
+          codename: 'Sleepy Otter',
+          roundType: 'CONNECTIONS',
+          content: {
+            clues: [text('Red'), text('Amber'), text('Green'), text('Blue')],
+            connection: 'Not all traffic lights',
+            explanation: 'Blue is the odd one out',
+          },
+        },
+      ],
+    },
+  ],
+};
+
+const viewAfter = (...actions: HostAction[]) =>
+  publicView(snapshot, reduce(snapshot, CUSTOM_DEFAULT_SETTINGS, actions));
+
+/** Everything the view holds, however deep, as one string to search. */
+const everything = (value: unknown) => JSON.stringify(value);
+
+const revealClue: HostAction = { type: 'REVEAL_CLUE' };
+const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
+
+describe('publicView', () => {
+  it('shows where play is, and nothing of a question not yet started', () => {
+    const view = viewAfter();
+
+    expect(view).toEqual({
+      round: 0,
+      roundType: 'CONNECTIONS',
+      question: 0,
+      questionsInRound: 2,
+      clueCount: 4,
+      clues: [],
+      connection: null,
+    });
+    for (const hidden of ['Mercury', 'Venus', 'Earth', 'Mars', 'Rocky']) {
+      expect(everything(view)).not.toContain(hidden);
+    }
+  });
+
+  it('holds the revealed clues, in order, and none after them', () => {
+    const view = viewAfter(revealClue, revealClue);
+
+    expect(view.clues).toEqual([text('Mercury'), text('Venus')]);
+    expect(everything(view)).not.toContain('Earth');
+    expect(everything(view)).not.toContain('Mars');
+    expect(view.connection).toBeNull();
+  });
+
+  it('holds the connection once revealed, even before every clue', () => {
+    expect(viewAfter(revealClue, revealConnection).connection).toBe(
+      'Rocky planets',
+    );
+  });
+
+  it('takes a clue or the connection away again when the host hides it', () => {
+    const view = viewAfter(
+      revealClue,
+      revealClue,
+      revealConnection,
+      { type: 'HIDE_CLUE' },
+      { type: 'HIDE_CONNECTION' },
+    );
+
+    expect(view.clues).toEqual([text('Mercury')]);
+    expect(everything(view)).not.toContain('Venus');
+    expect(everything(view)).not.toContain('Rocky');
+  });
+
+  it('never holds the explanation, the codename or any other question', () => {
+    const everythingRevealed = viewAfter(
+      revealClue,
+      revealClue,
+      revealClue,
+      revealClue,
+      revealConnection,
+    );
+
+    expect(everythingRevealed.clues).toHaveLength(4);
+    for (const secret of [
+      'The four inner planets',
+      'Frosty Toucan',
+      'q1',
+      'Red',
+      'traffic',
+    ]) {
+      expect(everything(everythingRevealed)).not.toContain(secret);
+    }
+  });
+
+  it('follows play to the next question, starting it hidden', () => {
+    const view = viewAfter(revealClue, revealConnection, {
+      type: 'NEXT_QUESTION',
+    });
+
+    expect(view).toMatchObject({ question: 1, clues: [], connection: null });
+    expect(everything(view)).not.toContain('Mercury');
+    expect(everything(view)).not.toContain('Red');
+  });
+});

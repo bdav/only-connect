@@ -11,6 +11,10 @@ export {
   type ConnectionsContent,
 } from './connections.js';
 export { makeCodename } from './codenames.js';
+export {
+  makeAudienceIdentifier,
+  normalizeAudienceIdentifier,
+} from './audienceIdentifier.js';
 export { questionTitle } from './titles.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
@@ -41,3 +45,4 @@ export {
   type HostAction,
   type SessionState,
 } from './session.js';
+export { publicView, type PublicView } from './publicView.js';

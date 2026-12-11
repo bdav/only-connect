@@ -5,3 +5,8 @@ node_modules
 dist
 *.local
 .DS_Store
+
+# Playwright's output, and the presenter's stored login
+playwright-report
+test-results
+e2e/.auth

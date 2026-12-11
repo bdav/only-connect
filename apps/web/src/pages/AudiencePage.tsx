@@ -1,0 +1,92 @@
+import { useEffect, type ReactNode } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { normalizeAudienceIdentifier, type PublicView } from 'game';
+import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
+import { trpc } from '@/lib/trpc';
+
+/**
+ * The audience screen, signed out, at `/watch/<identifier>`: the Public
+ * View of the session there, following the presenter's every change. It
+ * only ever receives what the room may see, and has no controls. Plain
+ * until the theme (milestone 9).
+ */
+export default function AudiencePage() {
+  const { identifier: typed = '' } = useParams();
+  const identifier = normalizeAudienceIdentifier(typed);
+  const navigate = useNavigate();
+  const watch = trpc.sessions.watch.useSubscription(
+    { identifier },
+    { enabled: identifier !== '' },
+  );
+
+  // "Frosty Toucan", typed on a TV, shows as the link the presenter gave
+  useEffect(() => {
+    if (typed !== identifier) {
+      navigate(`/watch/${identifier}`, { replace: true });
+    }
+  }, [typed, identifier, navigate]);
+
+  let content;
+  if (watch.status === 'error' || identifier === '') {
+    content = (
+      <Message>
+        No quiz is showing at {identifier || 'this link'}. Check the link with
+        your quizmaster: they may have made a new one.
+      </Message>
+    );
+  } else if (!watch.data) {
+    content = <Message>Connecting…</Message>;
+  } else {
+    content = <Question view={watch.data} />;
+  }
+  return <main className="min-h-screen bg-white p-6 sm:p-10">{content}</main>;
+}
+
+function Message({ children }: { children: ReactNode }) {
+  return (
+    <p className="mx-auto mt-24 max-w-xl text-center text-2xl text-neutral-600">
+      {children}
+    </p>
+  );
+}
+
+function Question({ view }: { view: PublicView }) {
+  return (
+    <div className="mx-auto max-w-6xl">
+      <p className="text-xl text-neutral-600">
+        Round {view.round + 1}: {ROUND_TYPE_LABELS[view.roundType]} · Question{' '}
+        {view.question + 1} of {view.questionsInRound}
+      </p>
+      <ol
+        aria-label="Clues"
+        className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        {Array.from({ length: view.clueCount }, (_, index) => {
+          const clue = view.clues[index];
+          return (
+            <li
+              key={index}
+              className={`flex min-h-32 items-center justify-center rounded-lg border-2 p-4 text-center text-3xl font-semibold ${
+                clue
+                  ? 'border-neutral-900'
+                  : 'border-dashed border-neutral-300 bg-neutral-50'
+              }`}
+            >
+              {clue?.text}
+            </li>
+          );
+        })}
+      </ol>
+      <section
+        aria-label="Connection"
+        className={`mt-6 flex min-h-24 items-center justify-center rounded-lg border-2 p-4 text-center text-3xl font-bold ${
+          view.connection
+            ? 'border-neutral-900'
+            : 'border-dashed border-neutral-300 bg-neutral-50'
+        }`}
+      >
+        {view.connection}
+      </section>
+    </div>
+  );
+}
