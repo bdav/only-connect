@@ -26,6 +26,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #22 Work out each question's title from its connection, instead of typing one
    - [ ] #7 Watch a session on the audience screen at its memorable link
    - [ ] #21 Make the web app's production crashes readable in Sentry, and tag each with its release
+   - [ ] #23 Make adding questions from the bank clearer in the game builder
 2. Engine core
    - [ ] #8 Score Connections answers for teams on both screens
    - [ ] #9 Undo a scoring decision and correct a score by hand
@@ -61,9 +62,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
     - [ ] Break milestone 10 into tickets (with the maintainer; stop and ask)
     - Tentative: the PRD's end-to-end walkthrough, by hand and in Playwright
 
-**Waiting on design or triage**, outside the order until a session gives them a slot:
-
-- #23 Make adding questions from the bank clearer in the game builder
+**Waiting on design or triage**, outside the order until a session gives them a slot: none.
 
 Work planned and deliberately not being built is listed under Parked in `docs/architecture/plan.md` §15.
 
