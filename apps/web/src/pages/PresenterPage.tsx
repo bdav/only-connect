@@ -260,7 +260,7 @@ function AudienceLink({
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      setError("Couldn't copy the link. Select it above instead.");
+      setError("Couldn't copy the link. Type it in the other window instead.");
     }
   }
 
@@ -295,9 +295,21 @@ function AudienceLink({
           Audience screen
         </h2>
         <p className="text-4xl font-semibold break-all">{identifier}</p>
-        <p className="mt-1 text-sm break-all text-neutral-600">
-          {url.replace(/^https?:\/\//, '')}
-        </p>
+        {/* Copies it, to open the audience screen in another window here */}
+        <button
+          type="button"
+          onClick={copyLink}
+          title="Copy link"
+          className="-mx-2 mt-1 flex w-fit max-w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950"
+        >
+          <span className="break-all">{url.replace(/^https?:\/\//, '')}</span>
+          {copied ? (
+            <Check className="size-4 shrink-0" aria-hidden />
+          ) : (
+            <Copy className="size-4 shrink-0" aria-hidden />
+          )}
+          <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
+        </button>
         {confirming ? (
           <div className="mt-3 text-sm">
             <p>
@@ -323,28 +335,13 @@ function AudienceLink({
             </div>
           </div>
         ) : (
-          <div className="mt-3 flex flex-wrap gap-2 text-sm">
-            {/* To open the audience screen in another window on this laptop */}
-            <button
-              type="button"
-              onClick={copyLink}
-              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50"
-            >
-              {copied ? (
-                <Check className="size-4" aria-hidden />
-              ) : (
-                <Copy className="size-4" aria-hidden />
-              )}
-              {copied ? 'Copied' : 'Copy link'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              className="rounded-md px-2 py-1.5 text-neutral-700 underline hover:bg-neutral-100 hover:text-neutral-950"
-            >
-              New link
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="-mx-2 mt-2 rounded-md px-2 py-1 text-sm text-neutral-700 underline hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            New link
+          </button>
         )}
         {error && (
           <p role="alert" className="mt-2 text-sm text-red-700">

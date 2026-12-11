@@ -295,13 +295,13 @@ describe('PresenterPage', () => {
     const user = await renderPresenter({ uncover: false });
     const link = screen.getByRole('region', { name: 'Audience screen' });
 
-    await user.click(within(link).getByRole('button', { name: 'Copy link' }));
+    await user.click(within(link).getByRole('button', { name: /Copy link/ }));
 
     expect(await navigator.clipboard.readText()).toBe(
       `${window.location.origin}/watch/frosty-toucan`,
     );
     expect(
-      within(link).getByRole('button', { name: 'Copied' }),
+      within(link).getByRole('button', { name: /Copied/ }),
     ).toBeInTheDocument();
   });
 
