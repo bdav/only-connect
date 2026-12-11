@@ -5,6 +5,13 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **What an issue holds**: enough for a fresh session to implement it alone. Use these sections, leaving out any with nothing to say:
+  - **What to build**.
+  - **Decisions**: what it rests on, each with its reason in a line. Link `docs/architecture/plan.md` or an ADR where the reason lives, rather than copying it there.
+  - **Rejected approaches**: what was considered and why it lost, so it isn't proposed again. One worth keeping beyond the ticket becomes an ADR.
+  - **Start from**: the files and components to read first. It's a starting point, not a complete list, since lists like that go stale.
+  - **Acceptance criteria**.
+  - **Blocked by**.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
