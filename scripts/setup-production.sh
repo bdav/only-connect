@@ -275,10 +275,12 @@ cors_refuses_others() {
   ! grep -qiE '^access-control-allow-origin: (https://example\.com|\*)' \
     <<<"$(cors_headers https://example.com)"
 }
+# Each fetches before it greps: under pipefail, `curl | grep -q` fails when
+# grep stops at its first match, as curl can't finish writing.
 # The web app's one script, as the site serves it
 web_script_path() {
-  curl -fsS --max-time 10 "$WEB/" 2>/dev/null \
-    | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -1
+  local html; html=$(curl -fsS --max-time 10 "$WEB/" 2>/dev/null) || return 1
+  grep -m1 -oE '/assets/index-[A-Za-z0-9_-]+\.js' <<<"$html"
 }
 # web_script [path]: that script, or the one the site names now
 web_script() {
@@ -289,18 +291,22 @@ web_script() {
 # runs main's latest, and names it in its reports
 web_names_release() {
   git fetch -q origin main
-  web_script | grep -qF "$(git rev-parse origin/main)"
+  local js; js=$(web_script) || return 1
+  grep -qF "$(git rev-parse origin/main)" <<<"$js"
 }
 # Sentry's plugin only runs with the token, and stamps each script it uploads
 web_was_uploaded() {
-  web_script | grep -q 'sentry-dbid-'
+  local js; js=$(web_script) || return 1
+  grep -q 'sentry-dbid-' <<<"$js"
 }
-# A missing file serves index.html, so look for a map's contents, not a 404
+# Look for a map's contents, not a status: a missing file serves index.html,
+# and Vercel refuses any script's .map with a 403, there or not
 web_serves_no_maps() {
-  local script; script=$(web_script_path)
-  [[ -n "$script" ]] \
-    && ! web_script "$script" | grep -q 'sourceMappingURL' \
-    && ! curl -fsS --max-time 20 "$WEB$script.map" 2>/dev/null | grep -q '"mappings"'
+  local script js map
+  script=$(web_script_path) || return 1
+  js=$(web_script "$script") || return 1
+  map=$(curl -sS --max-time 20 "$WEB$script.map" 2>/dev/null) || return 1
+  ! grep -q 'sourceMappingURL' <<<"$js" && ! grep -q '"mappings"' <<<"$map"
 }
 
 stage_preflight() {
