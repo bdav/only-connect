@@ -281,7 +281,7 @@ describe('PresenterPage', () => {
   it('shows the audience link in large type and as a QR code, even while covered', async () => {
     await renderPresenter({ uncover: false });
 
-    const link = screen.getByRole('region', { name: 'Audience screen' });
+    const link = screen.getByRole('region', { name: 'Audience view' });
     expect(within(link).getByText('frosty-toucan')).toBeInTheDocument();
     expect(link).toHaveTextContent(
       `${window.location.host}/watch/frosty-toucan`,
@@ -293,7 +293,7 @@ describe('PresenterPage', () => {
 
   it('copies the audience link, to open in another window', async () => {
     const user = await renderPresenter({ uncover: false });
-    const link = screen.getByRole('region', { name: 'Audience screen' });
+    const link = screen.getByRole('region', { name: 'Audience view' });
 
     await user.click(within(link).getByRole('button', { name: /Copy link/ }));
 
@@ -310,10 +310,13 @@ describe('PresenterPage', () => {
       audienceIdentifier: 'brave-narwhal',
     });
     const user = await renderPresenter({ uncover: false });
-    const link = screen.getByRole('region', { name: 'Audience screen' });
+    const link = screen.getByRole('region', { name: 'Audience view' });
 
     await user.click(within(link).getByRole('button', { name: 'New link' }));
     expect(link).toHaveTextContent(/stop showing the quiz/);
+    // The link about to go isn't shown while the host decides
+    expect(link).not.toHaveTextContent('frosty-toucan');
+    expect(within(link).queryByRole('img')).not.toBeInTheDocument();
     expect(newAudienceIdentifier).not.toHaveBeenCalled();
     await user.click(
       within(link).getByRole('button', { name: 'Make a new link' }),
@@ -328,7 +331,7 @@ describe('PresenterPage', () => {
 
   it('can think better of making a new link', async () => {
     const user = await renderPresenter({ uncover: false });
-    const link = screen.getByRole('region', { name: 'Audience screen' });
+    const link = screen.getByRole('region', { name: 'Audience view' });
 
     await user.click(within(link).getByRole('button', { name: 'New link' }));
     await user.click(within(link).getByRole('button', { name: 'Cancel' }));

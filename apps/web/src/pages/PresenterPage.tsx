@@ -1,7 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { TRPCClientError } from '@trpc/client';
-import { ArrowLeft, Check, Copy, Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  ShieldAlert,
+} from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   canTake,
@@ -279,23 +287,67 @@ function AudienceLink({
     }
   }
 
+  const heading = (
+    <h2 id="audience-view" className="text-sm text-neutral-600">
+      Audience view
+    </h2>
+  );
+  const alert = error && (
+    <p role="alert" className="mt-2 text-sm text-red-700">
+      {error}
+    </p>
+  );
+
+  // While the host decides, the link that's about to go isn't shown
+  if (confirming) {
+    return (
+      <section
+        aria-labelledby="audience-view"
+        className="mt-8 min-h-40 rounded-md border border-neutral-200 p-4"
+      >
+        {heading}
+        <p className="mt-1 text-lg font-semibold">Make a new audience link?</p>
+        <p className="mt-1 text-sm text-neutral-700">
+          Screens watching at the current link will stop showing the quiz until
+          they open the new one.
+        </p>
+        <div className="mt-3 flex gap-2 text-sm">
+          <button
+            type="button"
+            onClick={makeNewLink}
+            disabled={newLink.isPending}
+            className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40"
+          >
+            Make a new link
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            className="rounded-md px-3 py-1.5 text-neutral-700 hover:bg-neutral-100"
+          >
+            Cancel
+          </button>
+        </div>
+        {alert}
+      </section>
+    );
+  }
+
   return (
     <section
-      aria-labelledby="audience-screen"
-      className="mt-8 flex flex-wrap items-center gap-6 rounded-md border border-neutral-200 p-4"
+      aria-labelledby="audience-view"
+      className="mt-8 flex min-h-40 flex-wrap items-center gap-6 rounded-md border border-neutral-200 p-4"
     >
       <QRCodeSVG
         value={url}
         size={128}
         role="img"
-        aria-label="QR code for the audience screen's link"
+        aria-label="QR code for the audience view's link"
       />
       <div className="min-w-0 flex-1">
-        <h2 id="audience-screen" className="text-sm text-neutral-600">
-          Audience screen
-        </h2>
+        {heading}
         <p className="text-4xl font-semibold break-all">{identifier}</p>
-        {/* Copies it, to open the audience screen in another window here */}
+        {/* Copies it, to open the audience view in another window here */}
         <button
           type="button"
           onClick={copyLink}
@@ -310,44 +362,15 @@ function AudienceLink({
           )}
           <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
         </button>
-        {confirming ? (
-          <div className="mt-3 text-sm">
-            <p>
-              Screens watching at {identifier} will stop showing the quiz until
-              they open the new link.
-            </p>
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                onClick={makeNewLink}
-                disabled={newLink.isPending}
-                className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40"
-              >
-                Make a new link
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                className="rounded-md px-3 py-1.5 text-neutral-700 hover:bg-neutral-100"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            className="-mx-2 mt-2 rounded-md px-2 py-1 text-sm text-neutral-700 underline hover:bg-neutral-100 hover:text-neutral-950"
-          >
-            New link
-          </button>
-        )}
-        {error && (
-          <p role="alert" className="mt-2 text-sm text-red-700">
-            {error}
-          </p>
-        )}
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="-mx-2 mt-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
+        >
+          <RefreshCw className="size-4" aria-hidden />
+          <span className="underline">New link</span>
+        </button>
+        {alert}
       </div>
     </section>
   );

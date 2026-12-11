@@ -23,7 +23,7 @@ async function startSession(browser: Browser) {
 
 /** The identifier the presenter shows, such as frosty-toucan. */
 async function audienceIdentifier(presenter: Page) {
-  const link = presenter.getByRole('region', { name: 'Audience screen' });
+  const link = presenter.getByRole('region', { name: 'Audience view' });
   const shown = await link.textContent();
   return /\/watch\/([a-z]+-[a-z]+)/.exec(shown ?? '')![1]!;
 }
@@ -108,7 +108,7 @@ test('a new audience link cuts off the old one', async ({ browser }) => {
   await audience.goto(`/watch/${old}`);
   await expect(audience.getByText('Question 1 of 2')).toBeVisible();
 
-  const link = presenter.getByRole('region', { name: 'Audience screen' });
+  const link = presenter.getByRole('region', { name: 'Audience view' });
   await link.getByRole('button', { name: 'New link' }).click();
   await link.getByRole('button', { name: 'Make a new link' }).click();
   await expect(link).not.toContainText(old);
