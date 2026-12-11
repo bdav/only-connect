@@ -291,6 +291,20 @@ describe('PresenterPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('copies the audience link, to open in another window', async () => {
+    const user = await renderPresenter({ uncover: false });
+    const link = screen.getByRole('region', { name: 'Audience screen' });
+
+    await user.click(within(link).getByRole('button', { name: 'Copy link' }));
+
+    expect(await navigator.clipboard.readText()).toBe(
+      `${window.location.origin}/watch/frosty-toucan`,
+    );
+    expect(
+      within(link).getByRole('button', { name: 'Copied' }),
+    ).toBeInTheDocument();
+  });
+
   it('makes a new audience link once the host confirms, cutting off the old one', async () => {
     newAudienceIdentifier.mockResolvedValue({
       audienceIdentifier: 'brave-narwhal',

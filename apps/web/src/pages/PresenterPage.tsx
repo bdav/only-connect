@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { TRPCClientError } from '@trpc/client';
-import { ArrowLeft, Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Eye, EyeOff, ShieldAlert } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   canTake,
@@ -243,8 +243,26 @@ function AudienceLink({
   const utils = trpc.useUtils();
   const newLink = trpc.sessions.newAudienceIdentifier.useMutation();
   const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const url = `${window.location.origin}/watch/${identifier}`;
+
+  // Says so for a moment, then offers to copy again
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function copyLink() {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setError("Couldn't copy the link. Select it above instead.");
+    }
+  }
 
   async function makeNewLink() {
     setError(null);
@@ -305,13 +323,28 @@ function AudienceLink({
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            className="mt-3 rounded-md px-2 py-1 text-sm text-neutral-700 underline hover:bg-neutral-100 hover:text-neutral-950"
-          >
-            New link
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            {/* To open the audience screen in another window on this laptop */}
+            <button
+              type="button"
+              onClick={copyLink}
+              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50"
+            >
+              {copied ? (
+                <Check className="size-4" aria-hidden />
+              ) : (
+                <Copy className="size-4" aria-hidden />
+              )}
+              {copied ? 'Copied' : 'Copy link'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              className="rounded-md px-2 py-1.5 text-neutral-700 underline hover:bg-neutral-100 hover:text-neutral-950"
+            >
+              New link
+            </button>
+          </div>
         )}
         {error && (
           <p role="alert" className="mt-2 text-sm text-red-700">
