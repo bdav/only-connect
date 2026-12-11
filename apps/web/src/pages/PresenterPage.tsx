@@ -356,9 +356,9 @@ function AudienceLink({
         >
           <span className="break-all">{url.replace(/^https?:\/\//, '')}</span>
           {copied ? (
-            <Check className="size-4 shrink-0" aria-hidden />
+            <Check className="size-3.5 shrink-0" aria-hidden />
           ) : (
-            <Copy className="size-4 shrink-0" aria-hidden />
+            <Copy className="size-3.5 shrink-0" aria-hidden />
           )}
           <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
         </button>
@@ -367,8 +367,8 @@ function AudienceLink({
           onClick={() => setConfirming(true)}
           className="-mx-2 mt-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
         >
-          <RefreshCw className="size-4" aria-hidden />
-          <span className="underline">New link</span>
+          <RefreshCw className="size-3.5" aria-hidden />
+          New link
         </button>
         {alert}
       </div>
