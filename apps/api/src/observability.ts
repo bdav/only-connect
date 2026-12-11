@@ -38,13 +38,18 @@ export const jsonLinesLogger: Logger = (entry) => {
 /**
  * Reports to Sentry, or does nothing without `SENTRY_DSN`, so dev and tests
  * send nothing. Its default integrations stay off: they'd attach requests,
- * with their headers and bodies, and nothing here uses the rest.
+ * with their headers and bodies, and nothing here uses the rest. Each report
+ * names its release, the commit Railway deployed.
  */
 export function createErrorReporter(): ErrorReporter {
   const dsn = process.env.SENTRY_DSN;
   if (!dsn) return () => {};
 
-  Sentry.init({ dsn, defaultIntegrations: false });
+  Sentry.init({
+    dsn,
+    release: process.env.RAILWAY_GIT_COMMIT_SHA,
+    defaultIntegrations: false,
+  });
   return (error, where) => {
     Sentry.captureException(error, { tags: where });
   };

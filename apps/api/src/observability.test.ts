@@ -40,6 +40,17 @@ describe('createErrorReporter', () => {
     });
   });
 
+  it('tags every report with the release Railway deployed, its commit', () => {
+    vi.stubEnv('SENTRY_DSN', 'https://key@sentry.example.com/1');
+    vi.stubEnv('RAILWAY_GIT_COMMIT_SHA', '3c734fd0a1b2');
+
+    createErrorReporter();
+
+    expect(Sentry.init).toHaveBeenCalledWith(
+      expect.objectContaining({ release: '3c734fd0a1b2' }),
+    );
+  });
+
   it('leaves off the integrations that would attach requests', () => {
     vi.stubEnv('SENTRY_DSN', 'https://key@sentry.example.com/1');
 

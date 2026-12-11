@@ -275,6 +275,33 @@ cors_refuses_others() {
   ! grep -qiE '^access-control-allow-origin: (https://example\.com|\*)' \
     <<<"$(cors_headers https://example.com)"
 }
+# The web app's one script, as the site serves it
+web_script_path() {
+  curl -fsS --max-time 10 "$WEB/" 2>/dev/null \
+    | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -1
+}
+# web_script [path]: that script, or the one the site names now
+web_script() {
+  local script="${1:-$(web_script_path)}"
+  [[ -n "$script" ]] && curl -fsS --max-time 20 "$WEB$script" 2>/dev/null
+}
+# The release is the commit, so finding main's in the script means the site
+# runs main's latest, and names it in its reports
+web_names_release() {
+  git fetch -q origin main
+  web_script | grep -qF "$(git rev-parse origin/main)"
+}
+# Sentry's plugin only runs with the token, and stamps each script it uploads
+web_was_uploaded() {
+  web_script | grep -q 'sentry-dbid-'
+}
+# A missing file serves index.html, so look for a map's contents, not a 404
+web_serves_no_maps() {
+  local script; script=$(web_script_path)
+  [[ -n "$script" ]] \
+    && ! web_script "$script" | grep -q 'sourceMappingURL' \
+    && ! curl -fsS --max-time 20 "$WEB$script.map" 2>/dev/null | grep -q '"mappings"'
+}
 
 stage_preflight() {
   stage "Before you start"
@@ -482,16 +509,50 @@ stage_site() {
   next
 }
 
+stage_readable_crashes() {
+  stage "Sentry: readable crashes, tagged with their release"
+  say "Vercel's build uploads the web app's source maps to only-connect-web, so a"
+  say "crash shows its source, not minified code. It needs a token to do that."
+  open_url "https://beau-davenport.sentry.io/settings/auth-tokens/"
+  step "Create New Token, named only-connect-web on Vercel, and copy it into 1Password."
+  note "An organization token: its rights are fixed to uploading source maps and releases."
+  open_url "https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables"
+  step "Add SENTRY_AUTH_TOKEN, for Production only, marked Sensitive."
+  note "It's a secret: never in the repository, or in a VITE_ variable, which the site serves."
+  step "Leave Automatically expose System Environment Variables on, as it is by default."
+  note "The build reads VERCEL_GIT_COMMIT_SHA from it, as the release. Railway sets the API's,"
+  note "RAILWAY_GIT_COMMIT_SHA, without being asked."
+  say ""
+  say "A build only sees the token if it starts after it's added:"
+  step "Push main, or if it's already pushed, Deployments → the latest → Redeploy."
+  pause "Press Enter once the deployment is Ready and on $WEB."
+  until_ok "the site runs main's latest commit, and names it as its release" web_names_release
+  until_ok "the build ran Sentry's plugin, which uploads its maps" web_was_uploaded
+  until_ok "the site serves no source maps" web_serves_no_maps
+  say ""
+  say "A crash from the app's own code: one thrown in the console has no frames in it."
+  step "In a private window, open $WEB/login, then the developer console, and paste:"
+  step 'setTimeout(() => { const f = document.querySelector("form"); f[Object.keys(f).find((k) => k.startsWith("__reactProps"))].onSubmit(null) })'
+  note "It calls the sign-in form's submit handler with no event, which can't handle that."
+  open_url "https://beau-davenport.sentry.io/issues/?project=only-connect-web"
+  by_hand "The TypeError's top frame is AuthForm.tsx, in handleSubmit, with its source lines?"
+  by_hand "Its release, in the tags, is main's latest commit?"
+  note "Resolve it in Sentry afterwards. The API's next report will name its release too:"
+  note "it has no way to fail on purpose yet."
+  next
+}
+
 stage_wrap_up() {
   stage "Wrapping up"
-  say "Production is up. Back in Claude Code, say what happened, so #2 can close:"
+  say "Production is up. Back in Claude Code, say what happened, so the ticket can close:"
   step "Anything that differed from these steps, for the runbook."
   step "Anything this wizard lists next as still to do."
   next
 }
 
 STAGES=(preflight sentry dependabot railway_project railway_settings
-  railway_deploy vercel_project vercel_checks domains dns https site wrap_up)
+  railway_deploy vercel_project vercel_checks domains dns https site
+  readable_crashes wrap_up)
 TOTAL_STAGES=${#STAGES[@]}
 
 local from="${1:-1}"

@@ -24,23 +24,26 @@ Secrets live only in the hosts' settings, with 1Password as the maintainer's own
 
 **API, on Railway**
 
-| Variable                | What it does                                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`          | `${{Postgres.DATABASE_URL}}`, Railway's reference to its Postgres. Also needed to run `prisma generate`, which doesn't connect    |
-| `NODE_ENV`              | `production`. Makes the seed refuse to run, turns off CORS's localhost default, and skips dev dependencies on install             |
-| `PORT`                  | The port to listen on, set by Railway. 3002 when unset                                                                            |
-| `HOST`                  | Leave unset: the API then listens on every interface, as Railway's proxy needs. Outside production, unset means `127.0.0.1`       |
-| `CORS_ORIGIN`           | The web app's address, `https://connect.beaudavenport.com`, with no trailing slash. Unset in production, no site can call the API |
-| `ADMIN_EMAILS`          | The administrator's email, comma-separated for more than one. Unset, nobody is, and nobody can make invites. Read per request     |
-| `SENTRY_DSN`            | Where the API reports server errors, `only-connect-api`'s. Unset, it reports nothing                                              |
-| `RAILPACK_NODE_VERSION` | `22`, as CI runs. Railway's builder reads it first, ahead of `engines.node` in `package.json`, which Vercel reads                 |
+| Variable                 | What it does                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | `${{Postgres.DATABASE_URL}}`, Railway's reference to its Postgres. Also needed to run `prisma generate`, which doesn't connect    |
+| `NODE_ENV`               | `production`. Makes the seed refuse to run, turns off CORS's localhost default, and skips dev dependencies on install             |
+| `PORT`                   | The port to listen on, set by Railway. 3002 when unset                                                                            |
+| `HOST`                   | Leave unset: the API then listens on every interface, as Railway's proxy needs. Outside production, unset means `127.0.0.1`       |
+| `CORS_ORIGIN`            | The web app's address, `https://connect.beaudavenport.com`, with no trailing slash. Unset in production, no site can call the API |
+| `ADMIN_EMAILS`           | The administrator's email, comma-separated for more than one. Unset, nobody is, and nobody can make invites. Read per request     |
+| `SENTRY_DSN`             | Where the API reports server errors, `only-connect-api`'s. Unset, it reports nothing                                              |
+| `RAILPACK_NODE_VERSION`  | `22`, as CI runs. Railway's builder reads it first, ahead of `engines.node` in `package.json`, which Vercel reads                 |
+| `RAILWAY_GIT_COMMIT_SHA` | Set by Railway: the commit deployed. The API's reports to Sentry name it as their release                                         |
 
 **Web app, on Vercel**
 
-| Variable          | What it does                                                                                                                                              |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_URL`    | The API's tRPC address, `https://api.connect.beaudavenport.com/trpc`, `/trpc` included. Read at build time, so changing it needs a rebuild                |
-| `VITE_SENTRY_DSN` | Where the web app reports crashes, `only-connect-web`'s. Unset, it reports nothing. Read at build time, and public by design: a DSN can only send reports |
+| Variable                | What it does                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`          | The API's tRPC address, `https://api.connect.beaudavenport.com/trpc`, `/trpc` included. Read at build time, so changing it needs a rebuild                                                                                                                                                                      |
+| `VITE_SENTRY_DSN`       | Where the web app reports crashes, `only-connect-web`'s. Unset, it reports nothing. Read at build time, and public by design: a DSN can only send reports                                                                                                                                                       |
+| `SENTRY_AUTH_TOKEN`     | A Sentry organization token, for Production only, marked Sensitive. The build uploads its source maps to `only-connect-web` with it, so crashes show their source, then deletes them, so the site serves none. Unset, the build makes no source maps. Secret: never in the repository, or in a `VITE_` variable |
+| `VERCEL_GIT_COMMIT_SHA` | Set by Vercel, while Automatically expose System Environment Variables is on, as it is by default: the commit built. The build gives it to the web app, whose reports name it as their release                                                                                                                  |
 
 ## How a deploy runs
 
@@ -59,6 +62,8 @@ DATABASE_URL=postgresql://unused pnpm prisma generate && pnpm --filter web build
 ```
 
 Its output is `apps/web/dist`. The web app imports the API's types, so its typecheck needs the Prisma client generated. Generating never connects, so the URL is a placeholder, and Vercel holds no database address. The app routes in the browser, so every path, such as an audience link, `/watch/<identifier>`, has to serve `index.html`, with a rewrite. All of this is in `vercel.json`, which also deploys `main` alone, as there are no previews (`git.deploymentEnabled`). It names the branch rather than using an Ignored Build Step on `VERCEL_ENV`: Study Hall found that skipped every push to `main`.
+
+With `SENTRY_AUTH_TOKEN` set, Sentry's Vite plugin (`apps/web/vite.config.ts`) writes hidden source maps, which no script names, uploads them with the scripts to `only-connect-web`, then deletes them from `dist`. A failed upload only warns, as unreadable frames are no reason to stop a deploy.
 
 Railway's commands, region and Wait for CI are its services' settings, in its dashboard, not in the repository: `railway.json` stopped being read on 2026-12-01, and Wait for CI has no key in any config. The wizard's stages 4 and 5 list them.
 
@@ -102,6 +107,8 @@ The API writes JSON lines to stdout, which Railway keeps. In dev they appear in 
 Logs never hold a body, a cookie, a token or a query string. `route` is the path alone, as a query string can hold a procedure's input. An error's message stays out too, as it can quote what caused it.
 
 Every server error is also reported to Sentry's `only-connect-api`, with its message and stack, the procedure and the code. Nothing about the request goes with it: the integrations that would attach one are off. The web app reports uncaught errors and React render errors to `only-connect-web`, with the page's URL, and nothing else: no breadcrumbs, console messages or session pings. Both send nothing while their DSN is unset, so dev and tests never report.
+
+Every report names its release, the commit deployed: `RAILWAY_GIT_COMMIT_SHA` for the API, `VERCEL_GIT_COMMIT_SHA` for the web app. The web app's frames show its source, as each build uploads its source maps (above). To check both on the live site, or after replacing the token, re-run the wizard's stage 13: `./scripts/setup-production.sh 13`. To replace the token, make a new one in Sentry's Organization Tokens, put it on Vercel, redeploy, then revoke the old one.
 
 A crash outside a request, such as one in the process itself, isn't reported: it shows in Railway's logs as the API restarts.
 

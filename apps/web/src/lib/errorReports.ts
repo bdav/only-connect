@@ -7,7 +7,8 @@ import { type RootOptions } from 'react-dom/client';
  * does nothing, so dev and tests send nothing and React logs errors as usual.
  * Its integrations are listed, not the defaults, so it sends crashes alone:
  * breadcrumbs would keep the URLs fetched, which hold tRPC inputs, and the
- * console's messages, and sessions would ping on every page load.
+ * console's messages, and sessions would ping on every page load. Each report
+ * names its release, the commit Vercel built, which `vite.config.ts` exposes.
  */
 export function startErrorReports(): RootOptions {
   const dsn = import.meta.env.VITE_SENTRY_DSN;
@@ -15,6 +16,7 @@ export function startErrorReports(): RootOptions {
 
   Sentry.init({
     dsn,
+    release: import.meta.env.VERCEL_GIT_COMMIT_SHA,
     defaultIntegrations: false,
     integrations: [
       Sentry.globalHandlersIntegration(),
