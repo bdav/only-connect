@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, Plus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Eye, EyeOff, Plus } from 'lucide-react';
 import {
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
   type GameReadiness,
   type SupportedRoundType,
 } from 'game';
-import { MaskedTitle } from '@/components/MaskedTitle';
+import { type BankQuestion, BankPicker } from '@/components/BankPicker';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SortableQuestions } from '@/components/SortableQuestions';
@@ -15,10 +15,7 @@ import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo } from '@/lib/backTo';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
-import { type RouterOutputs, trpc } from '@/lib/trpc';
-
-/** A question as the bank lists it, which is all the builder needs. */
-type BankQuestion = RouterOutputs['questions']['list'][number];
+import { trpc } from '@/lib/trpc';
 
 /** A round as it's edited. `key` is for React only and never saved. */
 type DraftRound = {
@@ -101,6 +98,7 @@ function Builder({
   const [showTitles, setShowTitles] = useState(false);
   // The round whose bank picker is open, by key
   const [picking, setPicking] = useState<string | null>(null);
+  const bankToggles = useRef(new Map<string, HTMLButtonElement>());
   // A question created here that the game hasn't saved with yet, by codename
   const [notInGame, setNotInGame] = useState<string | null>(null);
   // The draft as last rendered, for an edit made after waiting on the server
@@ -326,83 +324,108 @@ function Builder({
         </p>
       )}
       <ol className="mt-2 space-y-6">
-        {draft.rounds.map((round, index) => (
-          <li
-            key={round.key}
-            className="rounded-lg border border-neutral-200 p-4"
-          >
-            <section aria-labelledby={`${round.key}-heading`}>
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 id={`${round.key}-heading`} className="font-semibold">
-                  Round {index + 1}: {ROUND_TYPE_LABELS[round.type]}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => removeRound(round, index + 1)}
-                  className="ml-auto text-sm text-neutral-600 underline hover:text-neutral-900"
-                >
-                  Remove round
-                </button>
-              </div>
+        {draft.rounds.map((round, index) => {
+          const bankId = `${round.key}-bank`;
+          const closeBank = () => {
+            setPicking(null);
+            bankToggles.current.get(round.key)?.focus();
+          };
+          return (
+            <li
+              key={round.key}
+              className="rounded-lg border border-neutral-200 p-4"
+            >
+              <section aria-labelledby={`${round.key}-heading`}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 id={`${round.key}-heading`} className="font-semibold">
+                    Round {index + 1}: {ROUND_TYPE_LABELS[round.type]}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => removeRound(round, index + 1)}
+                    className="ml-auto text-sm text-neutral-600 underline hover:text-neutral-900"
+                  >
+                    Remove round
+                  </button>
+                </div>
 
-              <div className="mt-3">
-                {round.questionIds.length === 0 ? (
-                  <p className="text-sm text-neutral-600">No questions yet.</p>
-                ) : (
-                  <SortableQuestions
-                    questions={questionsIn(round.questionIds)}
-                    showTitles={showTitles}
-                    backTo={backTo}
-                    onReorder={(questionIds) =>
-                      updateRound(round.key, { questionIds })
+                <div className="mt-3">
+                  {round.questionIds.length === 0 ? (
+                    <p className="text-sm text-neutral-600">
+                      No questions yet.
+                    </p>
+                  ) : (
+                    <SortableQuestions
+                      questions={questionsIn(round.questionIds)}
+                      showTitles={showTitles}
+                      backTo={backTo}
+                      onReorder={(questionIds) =>
+                        updateRound(round.key, { questionIds })
+                      }
+                      onRemove={(questionId) =>
+                        updateRound(round.key, {
+                          questionIds: round.questionIds.filter(
+                            (other) => other !== questionId,
+                          ),
+                        })
+                      }
+                    />
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    ref={(toggle) => {
+                      if (toggle) bankToggles.current.set(round.key, toggle);
+                      else bankToggles.current.delete(round.key);
+                    }}
+                    type="button"
+                    onClick={() =>
+                      setPicking(picking === round.key ? null : round.key)
                     }
-                    onRemove={(questionId) =>
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && picking === round.key) {
+                        closeBank();
+                      }
+                    }}
+                    aria-expanded={picking === round.key}
+                    aria-controls={bankId}
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50"
+                  >
+                    {picking === round.key ? 'Hide bank' : 'Add from bank'}
+                    <ChevronDown
+                      className={`size-4 transition-transform ${picking === round.key ? 'rotate-180' : ''}`}
+                      aria-hidden
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void createInRound(round)}
+                    disabled={createQuestion.isPending}
+                    className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50"
+                  >
+                    {createQuestion.isPending ? 'Creating…' : 'New question'}
+                  </button>
+                </div>
+                {picking === round.key && (
+                  <BankPicker
+                    id={bankId}
+                    type={round.type}
+                    questions={questions}
+                    inRound={round.questionIds}
+                    showTitles={showTitles}
+                    onAdd={(questionId) =>
                       updateRound(round.key, {
-                        questionIds: round.questionIds.filter(
-                          (other) => other !== questionId,
-                        ),
+                        questionIds: [...round.questionIds, questionId],
                       })
                     }
+                    onClose={closeBank}
                   />
                 )}
-              </div>
-
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPicking(picking === round.key ? null : round.key)
-                  }
-                  aria-expanded={picking === round.key}
-                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50"
-                >
-                  Add from bank
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void createInRound(round)}
-                  disabled={createQuestion.isPending}
-                  className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50"
-                >
-                  {createQuestion.isPending ? 'Creating…' : 'New question'}
-                </button>
-              </div>
-              {picking === round.key && (
-                <BankPicker
-                  type={round.type}
-                  questions={questions}
-                  inRound={round.questionIds}
-                  showTitles={showTitles}
-                  onAdd={(questionId) =>
-                    updateRound(round.key, {
-                      questionIds: [...round.questionIds, questionId],
-                    })
-                  }
-                />
-              )}
-            </section>
-          </li>
-        ))}
+              </section>
+            </li>
+          );
+        })}
       </ol>
       {createQuestion.isError && (
         <p className="mt-2 text-sm text-red-700">
@@ -477,63 +500,5 @@ function ReadinessNote({
       {canStart &&
         ` Starting a session now leaves ${readiness.incomplete.length === 1 ? 'it' : 'them'} out.`}
     </p>
-  );
-}
-
-/** The author's questions of a round's type, not already in it, to add. */
-function BankPicker({
-  type,
-  questions,
-  inRound,
-  showTitles,
-  onAdd,
-}: {
-  type: SupportedRoundType;
-  questions: Map<string, BankQuestion>;
-  inRound: string[];
-  showTitles: boolean;
-  onAdd: (questionId: string) => void;
-}) {
-  const choices = [...questions.values()].filter(
-    (question) => question.roundType === type && !inRound.includes(question.id),
-  );
-
-  if (choices.length === 0) {
-    return (
-      <p className="mt-3 text-sm text-neutral-600">
-        Every {ROUND_TYPE_LABELS[type]} question in your bank is in this round.
-      </p>
-    );
-  }
-  return (
-    <ul
-      aria-label="Questions in your bank"
-      className="mt-3 max-h-72 divide-y divide-neutral-200 overflow-y-auto rounded-md border border-neutral-200"
-    >
-      {choices.map((question) => (
-        <li key={question.id} className="flex items-center gap-2 px-3 py-2">
-          <span className="w-48 shrink-0 truncate font-medium">
-            {question.codename}
-          </span>
-          <span className="flex min-w-0 flex-1 text-sm text-neutral-600">
-            <MaskedTitle
-              title={question.title}
-              roundType={question.roundType}
-              codename={question.codename}
-              showAll={showTitles}
-            />
-          </span>
-          <PlayableBadge playable={question.playable} />
-          <button
-            type="button"
-            onClick={() => onAdd(question.id)}
-            aria-label={`Add ${question.codename}`}
-            className="rounded-md border border-neutral-300 px-2 py-1 text-sm hover:bg-neutral-50"
-          >
-            Add
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }

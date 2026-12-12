@@ -99,6 +99,8 @@ function renderBuilder() {
   return user;
 }
 
+type User = ReturnType<typeof userEvent.setup>;
+
 /** Waits out autosave's delay, letting the save it starts settle. */
 async function autosave() {
   await act(() => vi.advanceTimersByTimeAsync(800));
@@ -159,6 +161,127 @@ describe('GameBuilderPage', () => {
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual(['Add Frosty Toucan']);
+  });
+
+  it('shows the bank apart from the round, under its own heading, until hidden again', async () => {
+    const user = renderBuilder();
+    const round1 = screen.getByRole('region', {
+      name: 'Round 1: Connections',
+    });
+
+    await user.click(
+      within(round1).getByRole('button', { name: 'Add from bank' }),
+    );
+
+    expect(
+      within(round1).getByRole('region', {
+        name: 'From your bank: Connections questions not in this round',
+      }),
+    ).toBeInTheDocument();
+    const hide = within(round1).getByRole('button', { name: 'Hide bank' });
+    expect(hide).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(hide);
+
+    expect(
+      within(round1).queryByRole('region', { name: /From your bank/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(round1).getByRole('button', { name: 'Add from bank' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it.each([
+    [
+      'its close button',
+      (user: User) =>
+        user.click(screen.getByRole('button', { name: 'Close the bank' })),
+    ],
+    ['Escape', (user: User) => user.keyboard('{Escape}')],
+  ])(
+    'closes the bank with %s, back on the button that opened it',
+    async (_, close) => {
+      const user = renderBuilder();
+      const round1 = screen.getByRole('region', {
+        name: 'Round 1: Connections',
+      });
+      await user.click(
+        within(round1).getByRole('button', { name: 'Add from bank' }),
+      );
+      within(round1).getByRole('button', { name: 'Add Frosty Toucan' }).focus();
+
+      await close(user);
+
+      expect(
+        within(round1).queryByRole('region', { name: /From your bank/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(round1).getByRole('button', { name: 'Add from bank' }),
+      ).toHaveFocus();
+    },
+  );
+
+  it('stays open after each add, moving on to the next question and saying what was added', async () => {
+    const user = renderBuilder();
+    await user.click(
+      screen.getByRole('button', { name: 'Add a Connections round' }),
+    );
+    const round2 = screen.getByRole('region', {
+      name: 'Round 2: Connections',
+    });
+    await user.click(
+      within(round2).getByRole('button', { name: 'Add from bank' }),
+    );
+    const bank = within(round2).getByRole('region', {
+      name: /From your bank/,
+    });
+
+    await user.click(
+      within(bank).getByRole('button', { name: 'Add Brave Otter' }),
+    );
+    expect(within(bank).getByRole('status')).toHaveTextContent(
+      'Added Brave Otter to this round.',
+    );
+    expect(
+      within(bank).getByRole('button', { name: 'Add Calm Yak' }),
+    ).toHaveFocus();
+
+    // The last in the list moves back to the one before it
+    await user.keyboard('{Enter}');
+    expect(within(bank).getByRole('status')).toHaveTextContent(
+      'Added Calm Yak to this round.',
+    );
+    expect(
+      within(bank).getByRole('button', { name: 'Add Frosty Toucan' }),
+    ).toHaveFocus();
+
+    // With none left, to the close button
+    await user.keyboard('{Enter}');
+    expect(
+      within(bank).getByRole('button', { name: 'Close the bank' }),
+    ).toHaveFocus();
+    expect(bank).toHaveTextContent(
+      'Every Connections question in your bank is in this round.',
+    );
+  });
+
+  it('closes the bank with Escape while still on the button that opened it', async () => {
+    const user = renderBuilder();
+    const round1 = screen.getByRole('region', {
+      name: 'Round 1: Connections',
+    });
+    await user.click(
+      within(round1).getByRole('button', { name: 'Add from bank' }),
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(
+      within(round1).queryByRole('region', { name: /From your bank/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(round1).getByRole('button', { name: 'Add from bank' }),
+    ).toHaveFocus();
   });
 
   it('removes a question from its round, and Ready follows', async () => {
