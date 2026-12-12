@@ -10,7 +10,7 @@ What the product must do is in `docs/prd.md`. How Phase 1 is built, and how the 
 
 ## Implementation Order
 
-**Completed: 9/24 planned issues**
+**Completed: 10/24 planned issues**
 
 When picking the next ticket, work the first unchecked ticket in this list whose blockers are all closed. Check a ticket's box in the commit that closes it, and update the completed count above to match the boxes. The issue's state on GitHub is the truth: when a box disagrees with it, fix the box.
 
@@ -26,7 +26,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #22 Work out each question's title from its connection, instead of typing one
    - [x] #7 Watch a session on the audience screen at its memorable link
    - [x] #24 Keep "frog" and "toad" out of generated names
-   - [ ] #21 Make the web app's production crashes readable in Sentry, and tag each with its release
+   - [x] #21 Make the web app's production crashes readable in Sentry, and tag each with its release
    - [ ] #23 Make adding questions from the bank clearer in the game builder
 2. Engine core
    - [ ] #8 Score Connections answers for teams on both screens
