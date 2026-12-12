@@ -10,6 +10,7 @@ import {
 import { type BankQuestion, BankPicker } from '@/components/BankPicker';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
+import { SlideOpen } from '@/components/SlideOpen';
 import { SortableQuestions } from '@/components/SortableQuestions';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
@@ -407,7 +408,7 @@ function Builder({
                     {createQuestion.isPending ? 'Creating…' : 'New question'}
                   </button>
                 </div>
-                {picking === round.key && (
+                <SlideOpen open={picking === round.key}>
                   <BankPicker
                     id={bankId}
                     type={round.type}
@@ -421,7 +422,7 @@ function Builder({
                     }
                     onClose={closeBank}
                   />
-                )}
+                </SlideOpen>
               </section>
             </li>
           );
