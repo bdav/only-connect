@@ -3,5 +3,11 @@
   "buildCommand": "DATABASE_URL=postgresql://unused pnpm prisma generate && pnpm --filter web build",
   "outputDirectory": "apps/web/dist",
   "git": { "deploymentEnabled": { "main": true, "**": false } },
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    {
+      "source": "/relay",
+      "destination": "https://o4512397590265856.ingest.us.sentry.io/api/4512556046286848/envelope/"
+    },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

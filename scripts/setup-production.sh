@@ -308,6 +308,14 @@ web_serves_no_maps() {
   map=$(curl -sS --max-time 20 "$WEB$script.map" 2>/dev/null) || return 1
   ! grep -q 'sourceMappingURL' <<<"$js" && ! grep -q '"mappings"' <<<"$map"
 }
+# An empty report reaches Sentry, which refuses it as it names no DSN.
+# Without the rewrite, Vercel refuses the POST itself, with a 405
+web_relays_reports() {
+  local reply
+  reply=$(curl -sS --max-time 10 -X POST "$WEB/relay" --data-binary '' 2>/dev/null) \
+    || return 1
+  grep -q 'bad envelope authentication header' <<<"$reply"
+}
 
 stage_preflight() {
   stage "Before you start"
@@ -516,7 +524,7 @@ stage_site() {
 }
 
 stage_readable_crashes() {
-  stage "Sentry: readable crashes, tagged with their release"
+  stage "Sentry: readable crashes, tagged with their release, past blockers"
   say "Vercel's build uploads the web app's source maps to only-connect-web, so a"
   say "crash shows its source, not minified code. It needs a token to do that."
   open_url "https://beau-davenport.sentry.io/settings/auth-tokens/"
@@ -535,11 +543,15 @@ stage_readable_crashes() {
   until_ok "the site runs main's latest commit, and names it as its release" web_names_release
   until_ok "the build ran Sentry's plugin, which uploads its maps" web_was_uploaded
   until_ok "the site serves no source maps" web_serves_no_maps
+  until_ok "the site forwards crash reports from /relay to Sentry" web_relays_reports
   say ""
   say "A crash from the app's own code: one thrown in the console has no frames in it."
-  step "In a private window, open $WEB/login, then the developer console, and paste:"
+  say "Reports go to $WEB/relay, not Sentry, so blockers let them through."
+  step "In a window with uBlock Origin on, with its default lists, sign out of $WEB."
+  step "Open $WEB/login, then the developer console, and paste:"
   step 'setTimeout(() => { const f = document.querySelector("form"); f[Object.keys(f).find((k) => k.startsWith("__reactProps"))].onSubmit(null) })'
   note "It calls the sign-in form's submit handler with no event, which can't handle that."
+  by_hand "The console shows no ERR_BLOCKED_BY_CLIENT, and the Network tab a POST to /relay answered 200?"
   open_url "https://beau-davenport.sentry.io/issues/?project=only-connect-web"
   by_hand "The TypeError's top frame is AuthForm.tsx, in handleSubmit, with its source lines?"
   by_hand "Its release, in the tags, is main's latest commit?"
