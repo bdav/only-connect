@@ -5,6 +5,7 @@ import {
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
 } from 'game';
+import { atOneMoment } from './atOneMoment.js';
 import { protectedProcedure, router } from './trpc.js';
 
 /** Another author's game is as good as missing: say nothing about it. */
@@ -50,26 +51,28 @@ export const gamesRouter = router({
 
   /** The author's games for My Games, last edited first. */
   list: protectedProcedure.query(async ({ ctx }) => {
-    const games = await ctx.prisma.game.findMany({
-      where: { ownerId: ctx.user.id },
-      // Then newest first, as edits in one millisecond tie
-      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        name: true,
-        rounds: {
-          orderBy: { position: 'asc' },
-          select: {
-            entries: {
-              orderBy: { position: 'asc' },
-              select: {
-                question: { select: { codename: true, playable: true } },
+    const games = await atOneMoment(ctx.prisma, (tx) =>
+      tx.game.findMany({
+        where: { ownerId: ctx.user.id },
+        // Then newest first, as edits in one millisecond tie
+        orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          name: true,
+          rounds: {
+            orderBy: { position: 'asc' },
+            select: {
+              entries: {
+                orderBy: { position: 'asc' },
+                select: {
+                  question: { select: { codename: true, playable: true } },
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+    );
     return games.map((game) => ({
       id: game.id,
       name: game.name,
@@ -84,10 +87,12 @@ export const gamesRouter = router({
   get: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
-      const game = await ctx.prisma.game.findFirst({
-        where: { id: input.id, ownerId: ctx.user.id },
-        select: { id: true, name: true, rounds: roundsInOrder },
-      });
+      const game = await atOneMoment(ctx.prisma, (tx) =>
+        tx.game.findFirst({
+          where: { id: input.id, ownerId: ctx.user.id },
+          select: { id: true, name: true, rounds: roundsInOrder },
+        }),
+      );
       if (!game) notFound();
       const rounds = game.rounds.map((round) => ({
         type: round.type,

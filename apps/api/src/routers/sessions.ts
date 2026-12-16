@@ -21,6 +21,7 @@ import {
   listenForSessionUpdates,
   publishSessionUpdate,
 } from '../sessionUpdates.js';
+import { atOneMoment } from './atOneMoment.js';
 import { withFreshName } from './freshNames.js';
 import { protectedProcedure, publicProcedure, router } from './trpc.js';
 
@@ -105,33 +106,35 @@ export const sessionsRouter = router({
   start: protectedProcedure
     .input(z.object({ gameId: z.string() }).and(sessionTeamsSchema))
     .mutation(async ({ ctx, input }) => {
-      const game = await ctx.prisma.game.findFirst({
-        where: { id: input.gameId, ownerId: ctx.user.id },
-        select: {
-          id: true,
-          ruleset: true,
-          settings: true,
-          rounds: {
-            orderBy: { position: 'asc' },
-            select: {
-              type: true,
-              entries: {
-                orderBy: { position: 'asc' },
-                select: {
-                  question: {
-                    select: {
-                      id: true,
-                      codename: true,
-                      roundType: true,
-                      content: true,
+      const game = await atOneMoment(ctx.prisma, (tx) =>
+        tx.game.findFirst({
+          where: { id: input.gameId, ownerId: ctx.user.id },
+          select: {
+            id: true,
+            ruleset: true,
+            settings: true,
+            rounds: {
+              orderBy: { position: 'asc' },
+              select: {
+                type: true,
+                entries: {
+                  orderBy: { position: 'asc' },
+                  select: {
+                    question: {
+                      select: {
+                        id: true,
+                        codename: true,
+                        roundType: true,
+                        content: true,
+                      },
                     },
                   },
                 },
               },
             },
           },
-        },
-      });
+        }),
+      );
       if (!game) notFound('game');
 
       const snapshot = takeSnapshot(

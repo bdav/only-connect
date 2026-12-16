@@ -9,7 +9,11 @@ import {
 } from 'vitest';
 import { type PrismaClient } from '@prisma/client';
 import { CUSTOM_DEFAULT_SETTINGS } from 'game';
-import { createTestPrisma } from '../test-helpers.js';
+import {
+  RACE_TIMEOUT_MS,
+  createTestPrisma,
+  readWhileWriting,
+} from '../test-helpers.js';
 import { type SignedInUser } from '../context.js';
 import { appRouter } from './index.js';
 
@@ -107,6 +111,60 @@ describe('building a game', () => {
       { type: 'CONNECTIONS', codenames: [c.codename] },
     ]);
   });
+});
+
+describe('a game being saved', () => {
+  /** A Ready game, and a save of it as it already is. */
+  async function readyGame() {
+    const author = await makeAuthor();
+    const questions = [await makeQuestion(author), await makeQuestion(author)];
+    const { id } = await callerFor(author).games.create();
+    const save = () =>
+      callerFor(author).games.save({
+        id,
+        name: 'Friday night',
+        rounds: [
+          { type: 'CONNECTIONS', questionIds: questions.map((q) => q.id) },
+        ],
+      });
+    await save();
+    return {
+      id,
+      games: callerFor(author).games,
+      save,
+      codenames: questions.map((q) => q.codename),
+    };
+  }
+
+  it(
+    'opens with all its questions',
+    async () => {
+      const { id, games, save, codenames } = await readyGame();
+
+      const opened = await readWhileWriting(save, () => games.get({ id }));
+
+      for (const game of opened) {
+        expect(
+          game.rounds.map((round) => round.questions.map((q) => q.codename)),
+        ).toEqual([codenames]);
+      }
+    },
+    RACE_TIMEOUT_MS,
+  );
+
+  it(
+    'stays Ready in My Games',
+    async () => {
+      const { games, save } = await readyGame();
+
+      const listed = await readWhileWriting(save, () => games.list());
+
+      for (const myGames of listed) {
+        expect(myGames.map((game) => game.readiness.ready)).toEqual([true]);
+      }
+    },
+    RACE_TIMEOUT_MS,
+  );
 });
 
 describe("a game's readiness", () => {
