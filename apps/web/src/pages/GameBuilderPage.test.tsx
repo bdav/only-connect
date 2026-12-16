@@ -384,3 +384,68 @@ describe('GameBuilderPage', () => {
     ).toBeDisabled();
   });
 });
+
+describe('a Missing Vowels round', () => {
+  const heron = {
+    ...question('q-heron', 'Quiet Heron'),
+    roundType: 'MISSING_VOWELS' as const,
+  };
+
+  beforeEach(() => {
+    trpc.questions.list.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [heron, toucan, otter, yak],
+    });
+  });
+
+  it("can be added, noting it can't be played in a session yet", async () => {
+    const user = renderBuilder();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add a Missing Vowels round' }),
+    );
+
+    const round2 = screen.getByRole('region', {
+      name: 'Round 2: Missing Vowels',
+    });
+    expect(round2).toHaveTextContent("Can't be played in a session yet");
+    expect(
+      screen.getByRole('region', { name: 'Round 1: Connections' }),
+    ).not.toHaveTextContent("Can't be played");
+  });
+
+  it('takes Missing Vowels questions from the bank, and saves with them', async () => {
+    const user = renderBuilder();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add a Missing Vowels round' }),
+    );
+    const round2 = screen.getByRole('region', {
+      name: 'Round 2: Missing Vowels',
+    });
+    await user.click(
+      within(round2).getByRole('button', { name: 'Add from bank' }),
+    );
+    const picker = within(round2).getByRole('list', {
+      name: 'Questions in your bank',
+    });
+    expect(
+      within(picker)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Add Quiet Heron']);
+
+    await user.click(within(picker).getByRole('button'));
+    await autosave();
+
+    expect(saveGame).toHaveBeenLastCalledWith({
+      id: 'game-1',
+      name: 'Friday night',
+      rounds: [
+        { type: 'CONNECTIONS', questionIds: ['q-otter', 'q-yak'] },
+        { type: 'MISSING_VOWELS', questionIds: ['q-heron'] },
+      ],
+    });
+  });
+});

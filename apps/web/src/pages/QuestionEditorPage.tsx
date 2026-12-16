@@ -1,23 +1,38 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
-import { type ConnectionsContent, type Difficulty } from 'game';
+import {
+  type ConnectionsContent,
+  type Difficulty,
+  type MissingVowelsContent,
+  type QuestionContent,
+  type SupportedRoundType,
+  type TypedContent,
+} from 'game';
+import { ConnectionsFields } from '@/components/ConnectionsFields';
+import { MissingVowelsFields } from '@/components/MissingVowelsFields';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
-import { SortableClues } from '@/components/SortableClues';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo, backToFrom } from '@/lib/backTo';
 import { trpc } from '@/lib/trpc';
 import { DIFFICULTY_LABELS } from '@/lib/questionLabels';
 
-/** What the editor changes and saves, whether or not it's playable yet. */
-type QuestionFields = {
-  difficulty: Difficulty | null;
-  content: ConnectionsContent;
+/**
+ * What the editor changes and saves, whether or not it's playable yet, with
+ * the round type, which never changes, so the content narrows on it.
+ */
+type QuestionFields = { difficulty: Difficulty | null } & TypedContent;
+
+/** What each round type's question needs to be Ready, under its heading. */
+const READY_WHEN: Record<SupportedRoundType, string> = {
+  CONNECTIONS: 'Connections · Ready once it has 4 clues and a connection',
+  MISSING_VOWELS:
+    'Missing Vowels · Ready once it has a category and a phrase, and every phrase has an answer and a puzzle that fits it',
 };
 
-/** Edits one of the author's Connections questions, saving as they type. */
+/** Edits one of the author's questions, of any round type, saving as they type. */
 export default function QuestionEditorPage() {
   const { questionId = '' } = useParams();
   // Opened from a game, it leads back there; otherwise to the bank
@@ -47,10 +62,13 @@ export default function QuestionEditorPage() {
       backTo={backTo}
       codename={question.data.codename}
       initialPlayable={question.data.playable}
-      initialFields={{
-        difficulty: question.data.difficulty,
-        content: question.data.content,
-      }}
+      initialFields={
+        {
+          difficulty: question.data.difficulty,
+          roundType: question.data.roundType,
+          content: question.data.content,
+        } as QuestionFields
+      }
     />
   );
 }
@@ -74,13 +92,13 @@ function Editor({
   const [refusal, setRefusal] = useState<string | null>(null);
   const save = trpc.questions.save.useMutation();
 
-  async function saveFields(saving: QuestionFields) {
+  async function saveFields({ difficulty, content }: QuestionFields) {
     // Before the save, so reopening the question here, even while this
     // save is under way, starts from this edit and can't save over it
     utils.questions.get.setData({ id }, (cached) =>
-      cached ? { ...cached, ...saving } : cached,
+      cached ? ({ ...cached, difficulty, content } as typeof cached) : cached,
     );
-    const saved = await save.mutateAsync({ id, ...saving });
+    const saved = await save.mutateAsync({ id, difficulty, content });
     setPlayable(saved.playable);
     utils.questions.get.setData({ id }, (cached) =>
       cached ? { ...cached, playable: saved.playable } : cached,
@@ -98,11 +116,17 @@ function Editor({
 
   const status = useAutosave(fields, saveFields, { shouldRetry });
 
-  function setContent(change: Partial<ConnectionsContent>) {
-    setFields((current) => ({
-      ...current,
-      content: { ...current.content, ...change },
-    }));
+  // The content stays of the question's own round type, which never changes
+  function updateContent<Content extends QuestionContent>(
+    update: (content: Content) => Content,
+  ) {
+    setFields(
+      (current) =>
+        ({
+          ...current,
+          content: update(current.content as Content),
+        }) as QuestionFields,
+    );
   }
 
   return (
@@ -122,32 +146,26 @@ function Editor({
         <SaveIndicator status={status} refusal={refusal} />
       </div>
       <p className="mt-1 text-sm text-neutral-600">
-        Connections · Ready once it has 4 clues and a connection
+        {READY_WHEN[fields.roundType]}
       </p>
 
       <form className="mt-6 space-y-6" onSubmit={(e) => e.preventDefault()}>
-        <fieldset className="space-y-2">
-          <legend className="font-medium">
-            Clues, in the order they&apos;re revealed
-          </legend>
-          <SortableClues
-            clues={fields.content.clues}
-            onChange={(clues) => setContent({ clues })}
+        {fields.roundType === 'CONNECTIONS' ? (
+          <ConnectionsFields
+            content={fields.content}
+            onChange={(change) =>
+              updateContent<ConnectionsContent>((content) => ({
+                ...content,
+                ...change,
+              }))
+            }
           />
-        </fieldset>
-
-        <div>
-          <label htmlFor="connection" className="block font-medium">
-            Connection
-          </label>
-          <input
-            id="connection"
-            value={fields.content.connection}
-            onChange={(e) => setContent({ connection: e.target.value })}
-            maxLength={500}
-            className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2"
+        ) : (
+          <MissingVowelsFields
+            content={fields.content}
+            onChange={(update) => updateContent<MissingVowelsContent>(update)}
           />
-        </div>
+        )}
 
         <div>
           <label htmlFor="explanation" className="block font-medium">
@@ -162,7 +180,10 @@ function Editor({
             id="explanation"
             aria-describedby="explanation-hint"
             value={fields.content.explanation}
-            onChange={(e) => setContent({ explanation: e.target.value })}
+            onChange={(e) => {
+              const explanation = e.target.value;
+              updateContent((content) => ({ ...content, explanation }));
+            }}
             maxLength={2000}
             rows={3}
             className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2"

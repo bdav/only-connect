@@ -28,6 +28,12 @@ type DraftRound = {
 /** What the builder changes and saves, whether or not it's Ready yet. */
 type GameDraft = { name: string; rounds: DraftRound[] };
 
+/**
+ * Round types that can be written but not yet played: starting a session
+ * leaves their rounds out (`takeSnapshot`). Missing Vowels until #16.
+ */
+const NOT_PLAYED_YET: readonly SupportedRoundType[] = ['MISSING_VOWELS'];
+
 let nextKey = 0;
 const roundKey = () => `round-${nextKey++}`;
 
@@ -349,6 +355,12 @@ function Builder({
                     Remove round
                   </button>
                 </div>
+                {NOT_PLAYED_YET.includes(round.type) && (
+                  <p className="mt-1 text-sm text-neutral-600">
+                    Can&apos;t be played in a session yet, so starting one
+                    leaves this round out.
+                  </p>
+                )}
 
                 <div className="mt-3">
                   {round.questionIds.length === 0 ? (
