@@ -13,6 +13,7 @@ import {
   reduce,
   sessionTeamsSchema,
   takeSnapshot,
+  type LoggedAction,
   type SessionState,
   type Snapshot,
 } from 'game';
@@ -36,16 +37,26 @@ function noSessionAtLink(): never {
   });
 }
 
-/** A session's Action Log, in the order the host took its actions. */
-async function actionLog(db: Prisma.TransactionClient, sessionId: string) {
+/**
+ * A session's Action Log, in the order the host took its actions, each with
+ * when the server took it.
+ */
+async function actionLog(
+  db: Prisma.TransactionClient,
+  sessionId: string,
+): Promise<LoggedAction[]> {
   const logged = await db.sessionAction.findMany({
     where: { sessionId },
     orderBy: { sequence: 'asc' },
-    select: { type: true, payload: true },
+    select: { type: true, payload: true, createdAt: true },
   });
-  return logged.map(({ type, payload }) =>
-    hostActionSchema.parse({ type, ...(payload as Prisma.JsonObject) }),
-  );
+  return logged.map(({ type, payload, createdAt }) => ({
+    action: hostActionSchema.parse({
+      type,
+      ...(payload as Prisma.JsonObject),
+    }),
+    at: createdAt.getTime(),
+  }));
 }
 
 /** The parts of a stored session the reducer needs. */
@@ -62,14 +73,14 @@ async function stored(
   // Written only by `start` and `act`, from the engine's own types
   const snapshot = session.snapshot as unknown as Snapshot;
   let state = session.state as unknown as SessionState;
-  // Saved before undo (#9), it doesn't list its scoring decisions, so it's
-  // replayed from the log. One from before teams never had any, and its log
-  // may hold actions since dropped
-  if (!('decisions' in state)) {
-    const older: Omit<SessionState, 'decisions'> = state;
+  // Saved before undo (#9) or the timer (#10), it lacks its scoring decisions
+  // or timer, so it's replayed from the log. One from before teams never had
+  // either, and its log may hold actions since dropped
+  if (!('decisions' in state) || !('timer' in state)) {
+    const older = state as Pick<SessionState, 'teams'>;
     state =
       older.teams.length === 0
-        ? { ...older, decisions: [] }
+        ? { ...initialState([]), ...older }
         : reduce(
             snapshot,
             settings,
@@ -233,6 +244,9 @@ export const sessionsRouter = router({
         });
         const { settings, snapshot, state } = await stored(tx, session);
 
+        // Taken once the session is locked, so the log's times are in order.
+        // The same time is logged, so a replay counts timers the same
+        const at = Date.now();
         let next: SessionState;
         try {
           next =
@@ -240,9 +254,9 @@ export const sessionsRouter = router({
               ? // What it voids is in the log, not the saved state
                 reduce(snapshot, settings, state.teams, [
                   ...(await actionLog(tx, input.id)),
-                  input.action,
+                  { action: input.action, at },
                 ])
-              : applyAction(snapshot, settings, state, input.action);
+              : applyAction(snapshot, settings, state, input.action, at);
         } catch (error) {
           if (!(error instanceof InvalidActionError)) throw error;
           throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
@@ -255,6 +269,7 @@ export const sessionsRouter = router({
             sequence: session.lastSequence,
             type,
             payload,
+            createdAt: new Date(at),
           },
         });
         await tx.gameSession.update({
@@ -298,6 +313,8 @@ export const sessionsRouter = router({
   /**
    * The presenter's: the full state and the Audience Identifier now, then
    * whichever changes, when it does, as from another of the host's tabs.
+   * Each carries the server's time as it's sent, which the screen corrects
+   * its own clock by, to count the timer down in step (ADR-0001).
    */
   updates: protectedProcedure
     .input(z.object({ id: z.string() }))
@@ -320,13 +337,17 @@ export const sessionsRouter = router({
         yield {
           state: (await stored(ctx.prisma, session)).state,
           audienceIdentifier: session.audienceIdentifier,
+          serverTime: Date.now(),
         };
         for await (const update of updates) {
           if ('audienceIdentifier' in update) {
-            yield { audienceIdentifier: update.audienceIdentifier };
+            yield {
+              audienceIdentifier: update.audienceIdentifier,
+              serverTime: Date.now(),
+            };
           } else if (update.sequence >= sequence) {
             sequence = update.sequence;
-            yield { state: update.state };
+            yield { state: update.state, serverTime: Date.now() };
           }
         }
       } finally {
@@ -337,9 +358,9 @@ export const sessionsRouter = router({
   /**
    * The audience's, signed out: the Public View of the session at an
    * Audience Identifier, as typed, now and after every change. Only the
-   * Public View is ever sent, so nothing hidden reaches the audience's
-   * browser (ADR-0001). It changes nothing. It ends with NOT_FOUND once
-   * the host makes a new identifier.
+   * Public View and the server's time, for the timer, are ever sent, so
+   * nothing hidden reaches the audience's browser (ADR-0001). It changes
+   * nothing. It ends with NOT_FOUND once the host makes a new identifier.
    */
   watch: publicProcedure
     .input(z.object({ identifier: z.string().max(200) }))
@@ -357,6 +378,8 @@ export const sessionsRouter = router({
         const session = await ctx.prisma.gameSession.findUnique({
           where: { id: found.id },
           select: {
+            id: true,
+            settings: true,
             snapshot: true,
             state: true,
             audienceIdentifier: true,
@@ -364,16 +387,19 @@ export const sessionsRouter = router({
           },
         });
         if (session?.audienceIdentifier !== identifier) noSessionAtLink();
-        const snapshot = session.snapshot as unknown as Snapshot;
+        const { snapshot, state } = await stored(ctx.prisma, session);
         let sequence = session.lastSequence;
-        yield publicView(snapshot, session.state as unknown as SessionState);
+        yield { ...publicView(snapshot, state), serverTime: Date.now() };
 
         for await (const update of updates) {
           if ('audienceIdentifier' in update) {
             if (update.audienceIdentifier !== identifier) noSessionAtLink();
           } else if (update.sequence >= sequence) {
             sequence = update.sequence;
-            yield publicView(snapshot, update.state);
+            yield {
+              ...publicView(snapshot, update.state),
+              serverTime: Date.now(),
+            };
           }
         }
       } finally {

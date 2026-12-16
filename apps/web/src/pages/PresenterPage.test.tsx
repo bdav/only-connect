@@ -1,8 +1,16 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import {
+  act as settle,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CUSTOM_DEFAULT_SETTINGS, initialState, type SessionState } from 'game';
 import PresenterPage from './PresenterPage';
 
@@ -362,13 +370,14 @@ describe('PresenterPage', () => {
       audienceIdentifier: 'frosty-toucan',
     };
     const revealed = { ...start(), cluesRevealed: 1 };
+    const serverTime = Date.now();
 
-    onData({ state: revealed });
+    settle(() => onData({ state: revealed, serverTime }));
     expect(setData.mock.calls.at(-1)![1](before)).toEqual({
       state: revealed,
       audienceIdentifier: 'frosty-toucan',
     });
-    onData({ audienceIdentifier: 'brave-narwhal' });
+    settle(() => onData({ audienceIdentifier: 'brave-narwhal', serverTime }));
     expect(setData.mock.calls.at(-1)![1](before)).toEqual({
       state: start(),
       audienceIdentifier: 'brave-narwhal',
@@ -577,6 +586,207 @@ describe('PresenterPage', () => {
       expect(act).toHaveBeenLastCalledWith({
         id: 'session-1',
         action: { type: 'JUDGE_ANSWER', teamId: 't-all', correct: true },
+      });
+    });
+  });
+
+  describe('the timer', () => {
+    const serverTime = Date.parse('2026-12-16T20:00:00Z');
+    const timer = { durationMs: 40_000, remainingMs: 40_000, startedAt: null };
+    const running = { ...timer, startedAt: serverTime };
+    const region = () => within(screen.getByRole('region', { name: 'Timer' }));
+    const shownTime = () => region().getByRole('timer').textContent;
+    const control = (name: string) => region().getByRole('button', { name });
+    const timeUp = { id: 'session-1', action: { type: 'TIME_UP' } };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Lets time pass, and whatever was sent in it settle. */
+    const pass = (ms: number) => settle(() => vi.advanceTimersByTimeAsync(ms));
+
+    /** The presenter with its clock `fast` ms ahead of the server's. */
+    function timing(state: Partial<SessionState>, fast = 0) {
+      vi.useFakeTimers({ now: serverTime + fast });
+      showing(state);
+      render(
+        <StrictMode>
+          <MemoryRouter initialEntries={['/sessions/session-1']}>
+            <Routes>
+              <Route path="/sessions/:sessionId" element={<PresenterPage />} />
+            </Routes>
+          </MemoryRouter>
+        </StrictMode>,
+      );
+      const { onData } =
+        trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
+      settle(() => onData({ state: { ...start(), ...state }, serverTime }));
+    }
+
+    it('waits at 40 seconds for the host to start it, even while covered', async () => {
+      act.mockResolvedValue(start());
+      timing({ timer });
+
+      expect(shownTime()).toBe('0:40');
+      expect(control('Reset')).toBeDisabled();
+      fireEvent.click(control('Start'));
+      await pass(0);
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'START_TIMER' },
+      });
+    });
+
+    it("counts down by the server's clock, whatever this screen's says", async () => {
+      for (const fast of [0, 7 * 60_000, -7 * 60_000]) {
+        timing({ timer: running, timerShown: true }, fast);
+
+        await pass(15_000);
+        expect(shownTime()).toBe('0:25');
+        cleanup();
+      }
+    });
+
+    it('pauses while running, and resumes or resets while paused', async () => {
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true });
+      fireEvent.click(control('Pause'));
+      await pass(0);
+      expect(act.mock.lastCall![0].action).toEqual({ type: 'PAUSE_TIMER' });
+      cleanup();
+
+      timing({ timer: { ...timer, remainingMs: 12_000 }, timerShown: true });
+      expect(shownTime()).toBe('0:12');
+      fireEvent.click(control('Resume'));
+      await pass(0);
+      expect(act.mock.lastCall![0].action).toEqual({ type: 'START_TIMER' });
+      fireEvent.click(control('Reset'));
+      await pass(0);
+      expect(act.mock.lastCall![0].action).toEqual({ type: 'RESET_TIMER' });
+    });
+
+    it('sets the seconds left, from 1 to 600', async () => {
+      act.mockResolvedValue(start());
+      timing({ timer });
+      const seconds = region().getByRole('spinbutton', {
+        name: 'Seconds left',
+      });
+      expect(control('Set')).toBeDisabled();
+      for (const refused of ['0', '601', '-5']) {
+        fireEvent.change(seconds, { target: { value: refused } });
+        expect(control('Set')).toBeDisabled();
+      }
+
+      fireEvent.change(seconds, { target: { value: '90' } });
+      fireEvent.click(control('Set'));
+      await pass(0);
+
+      expect(act.mock.lastCall![0].action).toEqual({
+        type: 'SET_TIMER',
+        remainingMs: 90_000,
+      });
+    });
+
+    it("sends time's up a quarter of a second after its countdown ends", async () => {
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true });
+
+      await pass(40_000);
+      expect(shownTime()).toBe('0:00');
+      expect(control('Pause')).toBeDisabled();
+      await pass(249);
+      expect(act).not.toHaveBeenCalled();
+      await pass(1);
+      expect(act).toHaveBeenCalledExactlyOnceWith(timeUp);
+    });
+
+    it("sends no time's up for a timer paused or run out", async () => {
+      timing({ timer: { ...timer, remainingMs: 5_000 }, timerShown: true });
+      await pass(60_000);
+      cleanup();
+      timing({ timer: { ...timer, remainingMs: 0 }, timerShown: true });
+      await pass(60_000);
+
+      expect(shownTime()).toBe("Time's up");
+      expect(control('Start')).toBeDisabled();
+      expect(control('Reset')).toBeEnabled();
+      expect(act).not.toHaveBeenCalled();
+    });
+
+    it("sends time's up again if it didn't get through, without a fuss", async () => {
+      act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true });
+
+      await pass(40_250);
+      expect(act).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await pass(1_000);
+      expect(act).toHaveBeenCalledTimes(2);
+      await pass(1_999);
+      expect(act).toHaveBeenCalledTimes(2);
+      await pass(1);
+
+      expect(act).toHaveBeenCalledTimes(3);
+      expect(act).toHaveBeenLastCalledWith(timeUp);
+      const update = setData.mock.calls.at(-1)![1];
+      expect(update({ state: {} })).toEqual({ state: start() });
+    });
+
+    /** Keeps the next action being saved until it's told to finish. */
+    function savingSlowly() {
+      let finish: () => Promise<void>;
+      act.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = async () => {
+            resolve(start());
+            await pass(0);
+          };
+        }),
+      );
+      return () => finish();
+    }
+    const right = () => screen.getAllByRole('button', { name: /^Right/ })[0]!;
+
+    it("holds time's up until the host's own action is saved", async () => {
+      const finish = savingSlowly();
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true, cluesRevealed: 1 });
+      await pass(40_000);
+      fireEvent.click(right());
+      await pass(5_000);
+      expect(act).toHaveBeenCalledTimes(1);
+
+      await finish();
+      await pass(100);
+
+      expect(act).toHaveBeenCalledTimes(2);
+      expect(act).toHaveBeenLastCalledWith(timeUp);
+    });
+
+    it("takes what the host presses while time's up is being saved, after it", async () => {
+      const finish = savingSlowly();
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true, cluesRevealed: 1 });
+      await pass(40_250);
+      expect(act).toHaveBeenCalledExactlyOnceWith(timeUp);
+
+      expect(right()).toBeEnabled();
+      fireEvent.click(right());
+      await pass(0);
+      // Once is enough: it's on its way
+      expect(right()).toBeDisabled();
+      expect(act).toHaveBeenCalledTimes(1);
+      await finish();
+
+      expect(act).toHaveBeenCalledTimes(2);
+      expect(act.mock.lastCall![0].action).toEqual({
+        type: 'JUDGE_ANSWER',
+        teamId: 't-owls',
+        correct: true,
       });
     });
   });
