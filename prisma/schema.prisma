@@ -186,7 +186,8 @@ model SessionTeam {
   @@unique([sessionId, position])
 }
 
-/// One host action in a session's Action Log, which is only ever appended to
+/// One host action in a session's Action Log, which is only ever appended to:
+/// an undo is an action too, and what it voids stays
 model SessionAction {
   id        String      @id @default(cuid())
   sessionId String

@@ -136,6 +136,14 @@ _Avoid_: Version, copy
 A session's append-only list of host actions. Its state is the reducer applied to the Snapshot and the log.
 _Avoid_: Event log, history (that's Play History)
 
+**Scoring Decision**:
+A host action that sets points: a judgement (right or wrong), an award, or a correction. The only kind of action undo voids, the latest first.
+_Avoid_: Score change, verdict (that's a judgement on the current question)
+
+**Correction**:
+A score put right by hand: points added to a team's score or taken away. Not an award, which gives bonus points.
+_Avoid_: Adjustment, override, penalty
+
 **Public View**:
 The part of a session's state the audience may see, worked out on the server. Hidden clues, answers, explanations and upcoming questions are never in it.
 _Avoid_: Audience state, public state

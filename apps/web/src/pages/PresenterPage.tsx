@@ -9,6 +9,7 @@ import {
   EyeOff,
   RefreshCw,
   ShieldAlert,
+  Undo2,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -19,8 +20,9 @@ import {
   hostActionSchema,
   nextAction,
   type HostAction,
+  type ScoringDecision,
   type SessionState,
-  type Team,
+  type StateAction,
 } from 'game';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
@@ -259,8 +261,9 @@ function Presenter({ session }: { session: PresenterSession }) {
 
 /**
  * Each team's score, and the host's controls for it: judging its answer to
- * this question right or wrong, as the rules allow now, and awarding
- * points by hand. Shown even while covered, as it gives nothing away.
+ * this question right or wrong, as the rules allow now, awarding points and
+ * correcting the score by hand, and undoing the latest of these. Shown even
+ * while covered, as it gives nothing away.
  */
 function Scores({
   state,
@@ -272,7 +275,7 @@ function Scores({
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
   /** The state an action would lead to, or null if it can't be taken now */
-  outcome: (action: HostAction) => SessionState | null;
+  outcome: (action: StateAction) => SessionState | null;
 }) {
   return (
     <section aria-labelledby="scores" className="mt-8">
@@ -282,7 +285,7 @@ function Scores({
       <ul className="mt-2 grid gap-3 sm:grid-cols-2">
         {state.teams.map((team) => {
           const verdict = state.verdicts.find((v) => v.teamId === team.id);
-          const judge = (correct: boolean): HostAction => ({
+          const judge = (correct: boolean): StateAction => ({
             type: 'JUDGE_ANSWER',
             teamId: team.id,
             correct,
@@ -327,54 +330,160 @@ function Scores({
                   >
                     Wrong
                   </button>
-                  <AwardPoints team={team} can={can} take={take} />
+                  <PointsByHand
+                    label={`Points for ${team.name}`}
+                    button="Award"
+                    start="1"
+                    min={1}
+                    action={(points) => ({
+                      type: 'AWARD_POINTS',
+                      teamId: team.id,
+                      points,
+                    })}
+                    can={can}
+                    take={take}
+                  />
+                </div>
+                <div className="mt-2 flex text-sm">
+                  <PointsByHand
+                    label={`Correction for ${team.name}`}
+                    // Not "Correct", which reads as judging the answer right
+                    button="Make correction"
+                    start=""
+                    placeholder="±"
+                    min={-100}
+                    action={(points) => ({
+                      type: 'CORRECT_SCORE',
+                      teamId: team.id,
+                      points,
+                    })}
+                    can={can}
+                    take={take}
+                  />
                 </div>
               </div>
             </li>
           );
         })}
       </ul>
+      <RecentDecisions state={state} can={can} take={take} />
     </section>
   );
 }
 
-/** Points the host gives a team by hand, whatever has been judged. */
-function AwardPoints({
-  team,
+/** Points as a change to a score: +3, −2 or 0. */
+function signed(points: number) {
+  if (points === 0) return '0';
+  return points > 0 ? `+${points}` : `−${-points}`;
+}
+
+/** What the host decided, as the list of recent decisions names it. */
+function decisionLabel(decision: ScoringDecision) {
+  switch (decision.type) {
+    case 'JUDGE_ANSWER':
+      return decision.correct ? 'right' : 'wrong';
+    case 'AWARD_POINTS':
+      return 'award';
+    case 'CORRECT_SCORE':
+      return 'correction';
+  }
+}
+
+/**
+ * Undo, beside the latest scoring decisions still counting, newest first,
+ * so the host sees what it would void: the first, even if it was made on
+ * an earlier question.
+ */
+function RecentDecisions({
+  state,
   can,
   take,
 }: {
-  team: Team;
+  state: SessionState;
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
 }) {
-  const [points, setPoints] = useState('1');
-  const award: HostAction = {
-    type: 'AWARD_POINTS',
-    teamId: team.id,
-    points: Number(points),
-  };
+  const recent = state.decisions.slice(-5).reverse();
+  return (
+    <div className="mt-3 flex items-start gap-3 text-sm">
+      <button
+        type="button"
+        onClick={() => void take({ type: 'UNDO' })}
+        disabled={!can({ type: 'UNDO' })}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
+      >
+        <Undo2 className="size-3.5" aria-hidden />
+        Undo
+      </button>
+      {recent.length === 0 ? (
+        <p className="py-1.5 text-neutral-500">No scoring decisions to undo</p>
+      ) : (
+        <ol
+          aria-label="Recent scoring decisions"
+          className="min-w-0 space-y-1 py-1.5 text-neutral-500 [&>:first-child]:text-neutral-950"
+        >
+          {recent.map((decision, index) => (
+            <li key={state.decisions.length - index} className="break-words">
+              {state.teams.find((team) => team.id === decision.teamId)?.name}:{' '}
+              {decisionLabel(decision)}, {signed(decision.points)} · Round{' '}
+              {decision.round + 1}, question {decision.question + 1}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Points the host gives a team, or takes away, whatever has been judged:
+ * an award or a correction.
+ */
+function PointsByHand({
+  label,
+  button,
+  start,
+  placeholder,
+  min,
+  action,
+  can,
+  take,
+}: {
+  label: string;
+  button: string;
+  /** What the field holds at first */
+  start: string;
+  placeholder?: string;
+  min: number;
+  /** The action that many points make */
+  action: (points: number) => HostAction;
+  can: (action: HostAction) => boolean;
+  take: (action: HostAction) => Promise<void>;
+}) {
+  const [points, setPoints] = useState(start);
+  const given = action(Number(points));
   // A whole number of points the engine takes, as the server checks too
-  const valid = hostActionSchema.safeParse(award).success;
+  const valid = hostActionSchema.safeParse(given).success;
 
   return (
     <span className="ml-auto inline-flex items-center gap-1">
       <input
         type="number"
-        min={1}
+        min={min}
         max={100}
         value={points}
+        placeholder={placeholder}
         onChange={(e) => setPoints(e.target.value)}
-        aria-label={`Points for ${team.name}`}
+        aria-label={label}
         className="w-16 rounded-md border border-neutral-300 px-2 py-1"
       />
       <button
         type="button"
-        onClick={() => void take(award)}
-        disabled={!valid || !can(award)}
+        onClick={() => void take(given)}
+        disabled={!valid || !can(given)}
         className="rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
       >
-        Award
+        {button}
       </button>
     </span>
   );
