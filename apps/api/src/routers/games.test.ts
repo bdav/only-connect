@@ -109,6 +109,64 @@ describe('building a game', () => {
   });
 });
 
+describe('a game being saved', () => {
+  /**
+   * A Ready game saved over and over while `read` runs 200 times, so reads
+   * fall at every point of a save. Every read should see its questions.
+   */
+  async function readWhileSaved<T>(
+    read: (author: SignedInUser, gameId: string) => Promise<T>,
+  ) {
+    const author = await makeAuthor();
+    const questions = [await makeQuestion(author), await makeQuestion(author)];
+    const { id } = await callerFor(author).games.create();
+    const save = () =>
+      callerFor(author).games.save({
+        id,
+        name: 'Friday night',
+        rounds: [
+          { type: 'CONNECTIONS', questionIds: questions.map((q) => q.id) },
+        ],
+      });
+    await save();
+
+    let reading = true;
+    const saving = (async () => {
+      while (reading) await save();
+    })();
+    const reads: T[] = [];
+    try {
+      for (let time = 0; time < 200; time++) reads.push(await read(author, id));
+    } finally {
+      reading = false;
+      await saving;
+    }
+    return { reads, codenames: questions.map((q) => q.codename) };
+  }
+
+  it('opens with all its questions', async () => {
+    const { reads, codenames } = await readWhileSaved((author, id) =>
+      callerFor(author).games.get({ id }),
+    );
+
+    for (const game of reads) {
+      expect(
+        game.rounds.map((round) => round.questions.map((q) => q.codename)),
+      ).toEqual([codenames]);
+    }
+  });
+
+  it('stays Ready in My Games', async () => {
+    const { reads } = await readWhileSaved((author) =>
+      callerFor(author).games.list(),
+    );
+
+    for (const games of reads) {
+      expect(games.map((game) => game.readiness.ready)).toEqual([true]);
+    }
+  });
+});
+
 describe("a game's readiness", () => {
   it('is Draft while a question is incomplete, naming it by codename, then Ready once it is finished', async () => {
     const author = await makeAuthor();
