@@ -32,8 +32,12 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #27 Make the Playwright journeys pass reliably from a cold start (its CI diagnosis needs the maintainer to push a branch; stop and ask then)
    - [x] #9 Undo a scoring decision and correct a score by hand
    - [x] #10 Run a question timer the audience can see
+   - [ ] #28 Take every action, undo included, through one engine function
+   - [ ] #30 Play each round type through its own module, with Connections the only one
    - [ ] #11 Move between questions and rounds, skip, finish, and play a game again
+   - [ ] #31 Append to the Action Log through one API module
    - [ ] #12 Reopen an interrupted session paused where it stopped
+   - [ ] #29 Follow a live session from one hook on both screens
    - [ ] #13 Keep the presenter and audience going through a dropped connection
 3. The other rounds
    - [ ] #14 Write and play a Sequences question
