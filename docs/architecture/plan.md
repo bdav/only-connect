@@ -26,7 +26,7 @@ Study Hall's stack and hosting, so its tooling, CI, auth code and habits carry o
 
 ## 3. Sessions: an action log and a pure reducer
 
-ADR-0002. A Session is an append-only log of host actions, each with a sequence number and a timestamp. The session's state is `reduce(snapshot, settings, actions)`, using a pure reducer in `packages/game`.
+ADR-0002. A Session is an append-only log of host actions, each with a sequence number and a timestamp. The session's state is `reduce(snapshot, settings, teams, log)`, using a pure reducer in `packages/game`, where the log holds each action with the time the server took it, the only time the reducer sees.
 
 - **Server**: applies each action through the reducer, appends it to the log and caches the resulting state on the session row, in one transaction. An action is accepted only if it's valid in the current state.
 - **Presenter**: renders from the state the server returns. It never applies actions itself.
@@ -56,7 +56,7 @@ An author can have any number of unfinished sessions, each with its own identifi
 
 ### Timers and audio
 
-ADR-0001. A timer is stored as `{ durationMs, remainingMs, startedAt | null }`. Each screen counts down locally from the server's timestamp; no per-second ticks are sent. Starting, pausing, resetting, setting and reaching zero are actions in the log.
+ADR-0001. A timer is stored as `{ durationMs, remainingMs, startedAt | null }`. Each screen counts down locally from the server's timestamp; no per-second ticks are sent. Starting, pausing, resetting, setting and reaching zero are actions in the log. Every update to a screen carries the server's time, which the screen corrects its own clock by. The presenter sends "time's up" a quarter of a second after its own countdown ends, and the server refuses one before the countdown's end by the log's times. Setting changes the time left, not the full time a reset goes back to. The audience sees no timer until the host starts it; it then stays, paused or run out, until the next question, which gets a fresh one. Judging an answer leaves it alone.
 
 Audio playback works the same way: `{ clipId, playing, positionMs, startedAt }`, with play, pause, replay and seek as actions. Enlarging an image is an action holding `{ enlargedClueId }`.
 

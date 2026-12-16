@@ -198,6 +198,8 @@ model SessionAction {
   type      String
   /// The rest of the action, if it has more than its type
   payload   Json        @default("{}")
+  /// When the server took it, written by `act` with the time the reducer was
+  /// given, so replaying the log counts timers the same
   createdAt DateTime    @default(now())
 
   @@unique([sessionId, sequence])

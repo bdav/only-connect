@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type PublicView } from 'game';
 import AudiencePage from './AudiencePage';
 
@@ -25,6 +25,7 @@ const view = (shown: Partial<PublicView> = {}): PublicView => ({
     { name: 'Owls', score: 0 },
     { name: 'Larks', score: 0 },
   ],
+  timer: null,
   ...shown,
 });
 
@@ -170,5 +171,79 @@ describe('the audience screen', () => {
     renderAudience();
 
     expect(screen.getByText(/Connecting/)).toBeInTheDocument();
+  });
+
+  describe('the timer', () => {
+    const serverTime = Date.parse('2026-12-16T20:00:00Z');
+    const timer = { durationMs: 40_000, remainingMs: 40_000, startedAt: null };
+    const shownTime = () => screen.getByRole('timer').textContent;
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** A view arriving when this screen's clock is `fast` ms ahead. */
+    function receiving(shown: Partial<PublicView>, fast = 0) {
+      vi.useFakeTimers({ now: serverTime + fast });
+      const data = { ...view(shown), serverTime };
+      trpc.sessions.watch.useSubscription.mockReturnValue({
+        status: 'pending',
+        data,
+        error: null,
+      });
+      renderAudience();
+      const { onData } =
+        trpc.sessions.watch.useSubscription.mock.calls.at(-1)![1];
+      act(() => onData(data));
+    }
+
+    const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    it('is not there until the host starts it', () => {
+      receiving({ timer: null });
+
+      expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    });
+
+    it('counts down from when the server started it', () => {
+      receiving({ timer: { ...timer, startedAt: serverTime - 15_000 } });
+
+      expect(shownTime()).toBe('0:25');
+      pass(1_000);
+      expect(shownTime()).toBe('0:24');
+      pass(14_500);
+      expect(shownTime()).toBe('0:10');
+    });
+
+    it("counts down the same when this screen's clock is wrong", () => {
+      for (const fast of [-7 * 60_000, 7 * 60_000]) {
+        receiving(
+          { timer: { ...timer, startedAt: serverTime - 15_000 } },
+          fast,
+        );
+
+        expect(shownTime()).toBe('0:25');
+        pass(5_000);
+        expect(shownTime()).toBe('0:20');
+        cleanup();
+      }
+    });
+
+    it('stands still while paused, showing minutes and seconds', () => {
+      receiving({ timer: { ...timer, remainingMs: 95_400 } });
+
+      expect(shownTime()).toBe('1:36');
+      pass(10_000);
+      expect(shownTime()).toBe('1:36');
+    });
+
+    it("waits on nothing, then says time's up once the server has", () => {
+      receiving({ timer: { ...timer, startedAt: serverTime - 41_000 } });
+      expect(shownTime()).toBe('0:00');
+      cleanup();
+
+      receiving({ timer: { ...timer, remainingMs: 0 } });
+      expect(shownTime()).toBe("Time's up");
+    });
   });
 });

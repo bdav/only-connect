@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type GameSettings } from './settings.js';
 import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
+import { newTimer, timeLeft, type Timer } from './timer.js';
 
 /** A team as its session started, known to the reducer by its id. */
 export type Team = { id: string; name: string };
@@ -36,6 +37,10 @@ export type SessionState = {
    * undo has voided: the last is the one it would void next
    */
   decisions: ScoringDecision[];
+  /** The current question's timer, waiting in full until the host starts it */
+  timer: Timer;
+  /** Whether the audience sees it: from its start until the next question */
+  timerShown: boolean;
 };
 
 /** Everything the host can do, checked where it arrives from outside. */
@@ -70,9 +75,27 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   }),
   /** Voids the latest scoring decision not already voided */
   z.object({ type: z.literal('UNDO') }),
+  /** Starts the question's timer, or carries on from where it's paused */
+  z.object({ type: z.literal('START_TIMER') }),
+  z.object({ type: z.literal('PAUSE_TIMER') }),
+  /** Stops it at its full time, to be started again */
+  z.object({ type: z.literal('RESET_TIMER') }),
+  /** Changes what it has left, running or not, but not its full time */
+  z.object({
+    type: z.literal('SET_TIMER'),
+    remainingMs: z.number().int().min(1_000).max(600_000),
+  }),
+  /** The countdown reached nothing: sent by the presenter, not the host */
+  z.object({ type: z.literal('TIME_UP') }),
 ]);
 
 export type HostAction = z.infer<typeof hostActionSchema>;
+
+/**
+ * An action as the Action Log holds it, with when the server took it, in
+ * milliseconds since the epoch: the only time the reducer ever sees.
+ */
+export type LoggedAction = { action: HostAction; at: number };
 
 /**
  * An action whose effect follows from the state alone. Undo's doesn't: it
@@ -99,6 +122,8 @@ export function initialState(teams: Team[]): SessionState {
     teams: teams.map(({ id, name }) => ({ id, name, score: 0 })),
     verdicts: [],
     decisions: [],
+    timer: newTimer(),
+    timerShown: false,
   };
 }
 
@@ -121,16 +146,18 @@ export function currentQuestion(
 }
 
 /**
- * The state after one action, or InvalidActionError if it can't be taken
- * now. Pure: no clocks, randomness or I/O (ADR-0002).
+ * The state after one action taken `at` that time, or InvalidActionError if
+ * it can't be. Pure: no clocks, randomness or I/O (ADR-0002).
  */
 export function applyAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
   action: StateAction,
+  at: number,
 ): SessionState {
   const question = currentQuestion(snapshot, state);
+  const { timer } = state;
   switch (action.type) {
     case 'REVEAL_CLUE':
       if (state.cluesRevealed === question.content.clues.length) {
@@ -159,6 +186,8 @@ export function applyAction(
         cluesRevealed: 0,
         connectionRevealed: false,
         verdicts: [],
+        timer: newTimer(),
+        timerShown: false,
       };
     }
     // Each team answers a question at most once, until one is right. The
@@ -195,6 +224,42 @@ export function applyAction(
     case 'CORRECT_SCORE':
       checkTeam(state, action.teamId);
       return { ...state, ...withDecision(state, action) };
+    case 'START_TIMER':
+      if (timer.startedAt !== null) refuse('The timer is already running.');
+      if (timer.remainingMs === 0) refuse('The time is up. Reset the timer.');
+      return {
+        ...state,
+        timer: { ...timer, startedAt: at },
+        timerShown: true,
+      };
+    case 'PAUSE_TIMER': {
+      if (timer.startedAt === null) refuse("The timer isn't running.");
+      const remainingMs = timeLeft(timer, at);
+      // So running out is always in the log as time's up
+      if (remainingMs === 0) refuse('The time is up.');
+      return { ...state, timer: { ...timer, remainingMs, startedAt: null } };
+    }
+    case 'RESET_TIMER':
+      if (timer.startedAt === null && timer.remainingMs === timer.durationMs) {
+        refuse('The timer is already at its full time.');
+      }
+      return {
+        ...state,
+        timer: { ...timer, remainingMs: timer.durationMs, startedAt: null },
+      };
+    case 'SET_TIMER':
+      return {
+        ...state,
+        timer: {
+          ...timer,
+          remainingMs: action.remainingMs,
+          startedAt: timer.startedAt === null ? null : at,
+        },
+      };
+    case 'TIME_UP':
+      if (timer.startedAt === null) refuse("The timer isn't running.");
+      if (timeLeft(timer, at) > 0) refuse("The time isn't up yet.");
+      return { ...state, timer: { ...timer, remainingMs: 0, startedAt: null } };
   }
 }
 
@@ -220,16 +285,20 @@ function withDecision(
   };
 }
 
-/** Whether `action` can be taken now, as the presenter's controls show. */
+/**
+ * Whether `action` can be taken `at` that time, as the presenter's controls
+ * show.
+ */
 export function canTake(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
   action: HostAction,
+  at: number,
 ): boolean {
   if (action.type === 'UNDO') return state.decisions.length > 0;
   try {
-    applyAction(snapshot, settings, state, action);
+    applyAction(snapshot, settings, state, action, at);
     return true;
   } catch (error) {
     if (error instanceof InvalidActionError) return false;
@@ -252,8 +321,10 @@ export function nextAction(
     { type: 'REVEAL_CONNECTION' },
     { type: 'NEXT_QUESTION' },
   ];
+  // None of these depends on when it's taken
   return (
-    inOrder.find((action) => canTake(snapshot, settings, state, action)) ?? null
+    inOrder.find((action) => canTake(snapshot, settings, state, action, 0)) ??
+    null
   );
 }
 
@@ -268,17 +339,17 @@ const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
  * The log's actions that still count: each undo voids the latest scoring
  * decision before it not already voided, even from an earlier question.
  */
-function withoutVoided(actions: HostAction[]): StateAction[] {
-  const counting: StateAction[] = [];
-  for (const action of actions) {
+function withoutVoided(log: LoggedAction[]) {
+  const counting: { action: StateAction; at: number }[] = [];
+  for (const { action, at } of log) {
     if (action.type === 'UNDO') {
       const latest = counting.findLastIndex(
-        (made) => made.type in SCORING_DECISIONS,
+        (made) => made.action.type in SCORING_DECISIONS,
       );
       if (latest === -1) refuse('There is no scoring decision to undo.');
       counting.splice(latest, 1);
     } else {
-      counting.push(action);
+      counting.push({ action, at });
     }
   }
   return counting;
@@ -290,7 +361,8 @@ function withoutVoided(actions: HostAction[]): StateAction[] {
  *
  * Leaving those out never makes a later action invalid: undo voids the
  * latest decision first, so no later one that counts was made with it in
- * force, and reveals and navigation don't depend on scores or verdicts.
+ * force, and reveals, navigation and the timer don't depend on scores or
+ * verdicts.
  * Anything that comes to depend on them, such as milestone 4's steals,
  * must keep this true.
  */
@@ -298,10 +370,11 @@ export function reduce(
   snapshot: Snapshot,
   settings: GameSettings,
   teams: Team[],
-  actions: HostAction[],
+  log: LoggedAction[],
 ): SessionState {
-  return withoutVoided(actions).reduce(
-    (state, action) => applyAction(snapshot, settings, state, action),
+  return withoutVoided(log).reduce(
+    (state, { action, at }) =>
+      applyAction(snapshot, settings, state, action, at),
     initialState(teams),
   );
 }
