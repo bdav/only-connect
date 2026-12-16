@@ -1,8 +1,9 @@
 # Typecheck, lint, each package's tests and the Playwright journeys on every
-# push to main and every pull request, each in a job of its own, so they run
-# side by side and one failing doesn't stop the others. The repository is
-# public: this workflow uses no secrets, and never runs on
-# pull_request_target, so a fork's pull request can't reach any.
+# push to main and every pull request, and by hand to hunt for flaky
+# journeys, each in a job of its own, so they run side by side and one
+# failing doesn't stop the others. The repository is public: this workflow
+# uses no secrets, and never runs on pull_request_target, so a fork's pull
+# request can't reach any.
 name: CI
 
 on:
@@ -10,7 +11,8 @@ on:
     branches: [main]
   pull_request:
   # By hand: `diagnose` hunts for journeys that only sometimes fail
-  # (CLAUDE.md's Commands)
+  # (CLAUDE.md's Commands). Never on main: Railway skips the deploy of a
+  # commit with any failed check (docs/runbook.md)
   workflow_dispatch:
     inputs:
       diagnose:
