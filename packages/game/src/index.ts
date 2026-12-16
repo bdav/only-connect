@@ -62,12 +62,14 @@ export {
   nextAction,
   reduce,
   type HostAction,
+  type LoggedAction,
   type ScoringDecision,
   type SessionState,
   type StateAction,
   type Team,
   type Verdict,
 } from './session.js';
+export { timeLeft, type Timer } from './timer.js';
 export { publicView, type PublicView } from './publicView.js';
 export {
   TEAM_NAME_MAX,

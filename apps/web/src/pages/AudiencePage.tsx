@@ -1,6 +1,9 @@
 import { useEffect, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { normalizeAudienceIdentifier, type PublicView } from 'game';
+import { normalizeAudienceIdentifier, type PublicView, type Timer } from 'game';
+import TimerFace from '@/components/TimerFace';
+import { useSecondsLeft } from '@/hooks/useSecondsLeft';
+import { useServerClock, type ServerClock } from '@/hooks/useServerClock';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { trpc } from '@/lib/trpc';
 
@@ -14,9 +17,13 @@ export default function AudiencePage() {
   const { identifier: typed = '' } = useParams();
   const identifier = normalizeAudienceIdentifier(typed);
   const navigate = useNavigate();
+  const [clock, hearServerTime] = useServerClock();
   const watch = trpc.sessions.watch.useSubscription(
     { identifier },
-    { enabled: identifier !== '' },
+    {
+      enabled: identifier !== '',
+      onData: ({ serverTime }) => hearServerTime(serverTime),
+    },
   );
 
   // "Frosty Toucan", typed on a TV, shows as the link the presenter gave
@@ -37,7 +44,7 @@ export default function AudiencePage() {
   } else if (!watch.data) {
     content = <Message>Connecting…</Message>;
   } else {
-    content = <Question view={watch.data} />;
+    content = <Question view={watch.data} clock={clock} />;
   }
   return <main className="min-h-screen bg-white p-6 sm:p-10">{content}</main>;
 }
@@ -50,13 +57,17 @@ function Message({ children }: { children: ReactNode }) {
   );
 }
 
-function Question({ view }: { view: PublicView }) {
+function Question({ view, clock }: { view: PublicView; clock: ServerClock }) {
   return (
     <div className="mx-auto max-w-6xl">
-      <p className="text-xl text-neutral-600">
-        Round {view.round + 1}: {ROUND_TYPE_LABELS[view.roundType]} · Question{' '}
-        {view.question + 1} of {view.questionsInRound}
-      </p>
+      {/* As tall with the timer as without, so nothing moves as it starts */}
+      <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-6">
+        <p className="text-xl text-neutral-600">
+          Round {view.round + 1}: {ROUND_TYPE_LABELS[view.roundType]} · Question{' '}
+          {view.question + 1} of {view.questionsInRound}
+        </p>
+        {view.timer && <QuestionTimer timer={view.timer} clock={clock} />}
+      </div>
       <ol
         aria-label="Clues"
         className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -89,6 +100,16 @@ function Question({ view }: { view: PublicView }) {
       </section>
       {view.scoreboard.length > 0 && <Scoreboard scores={view.scoreboard} />}
     </div>
+  );
+}
+
+function QuestionTimer({ timer, clock }: { timer: Timer; clock: ServerClock }) {
+  return (
+    <TimerFace
+      timer={timer}
+      secondsLeft={useSecondsLeft(timer, clock)}
+      className="text-6xl font-bold tabular-nums"
+    />
   );
 }
 

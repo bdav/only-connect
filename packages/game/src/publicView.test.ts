@@ -53,7 +53,7 @@ const viewAfter = (...actions: HostAction[]) =>
       snapshot,
       { ...CUSTOM_DEFAULT_SETTINGS, competition: 'COMPETITIVE' },
       teams,
-      actions,
+      actions.map((action) => ({ action, at: 0 })),
     ),
   );
 
@@ -79,6 +79,7 @@ describe('publicView', () => {
         { name: 'Owls', score: 0 },
         { name: 'Larks', score: 0 },
       ],
+      timer: null,
     });
     for (const hidden of ['Mercury', 'Venus', 'Earth', 'Mars', 'Rocky']) {
       expect(everything(view)).not.toContain(hidden);
@@ -181,5 +182,22 @@ describe('publicView', () => {
     for (const internal of ['decisions', 'CORRECT_SCORE', 'JUDGE_ANSWER']) {
       expect(everything(corrected)).not.toContain(internal);
     }
+  });
+
+  it('holds the timer once the host has started it, and none before', () => {
+    expect(
+      viewAfter({ type: 'SET_TIMER', remainingMs: 60_000 }).timer,
+    ).toBeNull();
+    expect(viewAfter({ type: 'START_TIMER' }).timer).toEqual({
+      durationMs: 40_000,
+      remainingMs: 40_000,
+      startedAt: 0,
+    });
+    expect(
+      viewAfter({ type: 'START_TIMER' }, { type: 'RESET_TIMER' }).timer,
+    ).toEqual({ durationMs: 40_000, remainingMs: 40_000, startedAt: null });
+    expect(
+      viewAfter({ type: 'START_TIMER' }, { type: 'NEXT_QUESTION' }).timer,
+    ).toBeNull();
   });
 });
