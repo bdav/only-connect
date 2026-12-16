@@ -9,6 +9,7 @@ import {
   type HostAction,
   type SessionState,
 } from './session.js';
+import { timeLeft } from './timer.js';
 import { CUSTOM_DEFAULT_SETTINGS, type GameSettings } from './settings.js';
 import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
 
@@ -44,8 +45,12 @@ const competitive: GameSettings = {
   competition: 'COMPETITIVE',
 };
 
+/** Actions as the log holds them, for when their times don't matter. */
+const logged = (...actions: HostAction[]) =>
+  actions.map((action) => ({ action, at: 0 }));
+
 const play = (...actions: HostAction[]) =>
-  reduce(snapshot, competitive, [owls, larks], actions);
+  reduce(snapshot, competitive, [owls, larks], logged(...actions));
 
 const revealClue: HostAction = { type: 'REVEAL_CLUE' };
 const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
@@ -66,6 +71,8 @@ describe('a session', () => {
       ],
       verdicts: [],
       decisions: [],
+      timer: { durationMs: 40_000, remainingMs: 40_000, startedAt: null },
+      timerShown: false,
     });
     expect(play()).toEqual(initialState([owls, larks]));
   });
@@ -188,7 +195,7 @@ describe('judging a Connections answer', () => {
       snapshot,
       CUSTOM_DEFAULT_SETTINGS,
       [together],
-      [revealClue, revealClue, judge(together, true)],
+      logged(revealClue, revealClue, judge(together, true)),
     );
 
     expect(scores(state)).toEqual([['Everyone', 3]]);
@@ -332,7 +339,7 @@ describe('undoing a scoring decision', () => {
 
   it('can be taken only while a decision is left to void', () => {
     const can = (...actions: HostAction[]) =>
-      canTake(snapshot, competitive, play(...actions), undo);
+      canTake(snapshot, competitive, play(...actions), undo, 0);
 
     expect(can()).toBe(false);
     expect(can(revealClue)).toBe(false);
@@ -455,7 +462,7 @@ describe("the session's settings", () => {
       snapshot,
       { ...competitive, scoring: false },
       [owls, larks],
-      [revealClue, judge(owls, true)],
+      logged(revealClue, judge(owls, true)),
     );
 
     expect(scores(state)[0]).toEqual(['Owls', 0]);
@@ -537,7 +544,7 @@ describe('whether an action can be taken now', () => {
   it('follows the same rules as taking it', () => {
     const state = play(revealClue, revealClue, revealClue, revealClue);
     const can = (action: HostAction) =>
-      canTake(snapshot, CUSTOM_DEFAULT_SETTINGS, state, action);
+      canTake(snapshot, CUSTOM_DEFAULT_SETTINGS, state, action, 0);
 
     expect(can(revealClue)).toBe(false);
     expect(can(revealConnection)).toBe(true);
@@ -545,7 +552,7 @@ describe('whether an action can be taken now', () => {
 
   it('offers judging each team until one is right', () => {
     const can = (state: SessionState, action: HostAction) =>
-      canTake(snapshot, competitive, state, action);
+      canTake(snapshot, competitive, state, action, 0);
     const afterAWrongOne = play(revealClue, judge(owls, false));
     const afterARightOne = play(revealClue, judge(owls, true));
 
@@ -586,5 +593,218 @@ describe('what to do next', () => {
         revealConnection,
       ),
     ).toBeNull();
+  });
+});
+
+/** Plays actions at the times given, in seconds after the first. */
+const began = Date.parse('2026-12-16T20:00:00Z');
+const playAt = (...actions: [number, HostAction][]) =>
+  reduce(
+    snapshot,
+    competitive,
+    [owls, larks],
+    actions.map(([seconds, action]) => ({
+      action,
+      at: began + seconds * 1000,
+    })),
+  );
+
+const startTimer: HostAction = { type: 'START_TIMER' };
+const pauseTimer: HostAction = { type: 'PAUSE_TIMER' };
+const resetTimer: HostAction = { type: 'RESET_TIMER' };
+const timeUp: HostAction = { type: 'TIME_UP' };
+const setTimer = (seconds: number): HostAction => ({
+  type: 'SET_TIMER',
+  remainingMs: seconds * 1000,
+});
+
+/** What the timer shows, in seconds, that many after the first action. */
+const leftAt = (state: SessionState, seconds: number) =>
+  timeLeft(state.timer, began + seconds * 1000) / 1000;
+
+describe('the question timer', () => {
+  it('waits at 40 seconds for a Connections question, until the host starts it', () => {
+    const state = playAt([0, revealClue]);
+
+    expect(state.timer).toEqual({
+      durationMs: 40_000,
+      remainingMs: 40_000,
+      startedAt: null,
+    });
+    expect(leftAt(state, 300)).toBe(40);
+  });
+
+  it('counts down from the time it was started, to no less than nothing', () => {
+    const state = playAt([0, revealClue], [10, startTimer]);
+
+    expect(leftAt(state, 10)).toBe(40);
+    expect(leftAt(state, 25.5)).toBe(24.5);
+    expect(leftAt(state, 50)).toBe(0);
+    expect(leftAt(state, 999)).toBe(0);
+  });
+
+  it('holds what was left while paused, and carries on from there', () => {
+    const paused = playAt([0, startTimer], [12.5, pauseTimer]);
+    expect(leftAt(paused, 12.5)).toBe(27.5);
+    expect(leftAt(paused, 100)).toBe(27.5);
+
+    const resumed = playAt(
+      [0, startTimer],
+      [12.5, pauseTimer],
+      [100, startTimer],
+    );
+    expect(leftAt(resumed, 100)).toBe(27.5);
+    expect(leftAt(resumed, 107.5)).toBe(20);
+  });
+
+  it('refuses to start while running, or to pause while not', () => {
+    expect(() => playAt([0, startTimer], [1, startTimer])).toThrow(
+      InvalidActionError,
+    );
+    expect(() => playAt([0, pauseTimer])).toThrow(InvalidActionError);
+    expect(() =>
+      playAt([0, startTimer], [1, pauseTimer], [2, pauseTimer]),
+    ).toThrow(InvalidActionError);
+  });
+
+  it('goes back to its full time when reset, and waits to be started', () => {
+    for (const state of [
+      playAt([0, startTimer], [15, resetTimer]),
+      playAt([0, startTimer], [15, pauseTimer], [20, resetTimer]),
+      playAt([0, startTimer], [40, timeUp], [50, resetTimer]),
+      playAt([0, setTimer(90)], [5, resetTimer]),
+    ]) {
+      expect(leftAt(state, 60)).toBe(40);
+    }
+    expect(() => playAt([0, resetTimer])).toThrow(InvalidActionError);
+  });
+
+  it('counts on from the time it is set to while running', () => {
+    const state = playAt([0, startTimer], [15, setTimer(60)]);
+
+    expect(leftAt(state, 15)).toBe(60);
+    expect(leftAt(state, 25)).toBe(50);
+  });
+
+  it('waits at the time it is set to while stopped, even once time is up', () => {
+    expect(leftAt(playAt([0, setTimer(20)]), 10)).toBe(20);
+    expect(
+      leftAt(playAt([0, startTimer], [5, pauseTimer], [6, setTimer(20)]), 10),
+    ).toBe(20);
+    expect(
+      leftAt(playAt([0, startTimer], [40, timeUp], [45, setTimer(10)]), 60),
+    ).toBe(10);
+    // Setting it doesn't change what it's reset to
+    expect(leftAt(playAt([0, setTimer(20)], [1, resetTimer]), 10)).toBe(40);
+  });
+
+  it('can be set to anything from a second to 10 minutes', () => {
+    const setting = (seconds: number) =>
+      hostActionSchema.safeParse(setTimer(seconds)).success;
+
+    for (const seconds of [1, 12.5, 600]) expect(setting(seconds)).toBe(true);
+    for (const seconds of [-1, 0, 0.5, 601, NaN]) {
+      expect(setting(seconds)).toBe(false);
+    }
+  });
+
+  it("stops with nothing left once time's up", () => {
+    const state = playAt([0, startTimer], [40.25, timeUp]);
+
+    expect(state.timer).toEqual({
+      durationMs: 40_000,
+      remainingMs: 0,
+      startedAt: null,
+    });
+    expect(() => playAt([0, startTimer], [40, timeUp])).not.toThrow();
+  });
+
+  it("refuses time's up before the countdown's end, or while it isn't running", () => {
+    expect(() => playAt([0, startTimer], [39.999, timeUp])).toThrow(
+      InvalidActionError,
+    );
+    expect(() =>
+      playAt([0, startTimer], [30, setTimer(20)], [41, timeUp]),
+    ).toThrow(InvalidActionError);
+    expect(() =>
+      playAt([0, startTimer], [10, pauseTimer], [60, timeUp]),
+    ).toThrow(InvalidActionError);
+    expect(() => playAt([60, timeUp])).toThrow(InvalidActionError);
+    expect(() => playAt([0, startTimer], [40, timeUp], [41, timeUp])).toThrow(
+      InvalidActionError,
+    );
+  });
+
+  it("refuses to pause once it has run out, as only time's up comes next", () => {
+    expect(() => playAt([0, startTimer], [40, pauseTimer])).toThrow(
+      InvalidActionError,
+    );
+  });
+
+  it("refuses to start with nothing left, until it's reset or set", () => {
+    const ranOut: [number, HostAction][] = [
+      [0, startTimer],
+      [40, timeUp],
+    ];
+    expect(() => playAt(...ranOut, [45, startTimer])).toThrow(
+      InvalidActionError,
+    );
+    expect(
+      leftAt(playAt(...ranOut, [45, resetTimer], [50, startTimer]), 60),
+    ).toBe(30);
+  });
+
+  it('never has more left than it started with, if the clock is put back', () => {
+    expect(leftAt(playAt([10, startTimer]), 5)).toBe(40);
+  });
+
+  it('starts afresh, hidden, on the next question, even while running', () => {
+    const state = playAt([0, startTimer], [10, nextQuestion]);
+
+    expect(state).toEqual({ ...initialState([owls, larks]), question: 1 });
+  });
+
+  it('is left alone by judging, and by undoing it', () => {
+    const judged = playAt(
+      [0, revealClue],
+      [0, startTimer],
+      [10, judge(owls, true)],
+      [12, pauseTimer],
+      [13, undo],
+    );
+
+    expect(leftAt(judged, 20)).toBe(28);
+    expect(judged.decisions).toEqual([]);
+    // Undo passes over the timer's actions, to the latest scoring decision
+    expect(() => playAt([0, startTimer], [1, undo])).toThrow(
+      InvalidActionError,
+    );
+  });
+
+  it('is hidden from the audience until started, then shown until the next question', () => {
+    const shown = (...actions: [number, HostAction][]) =>
+      playAt(...actions).timerShown;
+
+    expect(shown([0, setTimer(60)])).toBe(false);
+    expect(shown([0, startTimer])).toBe(true);
+    expect(shown([0, startTimer], [1, pauseTimer])).toBe(true);
+    expect(shown([0, startTimer], [1, resetTimer])).toBe(true);
+    expect(shown([0, startTimer], [40, timeUp])).toBe(true);
+  });
+
+  it('offers its controls as the rules allow at that time', () => {
+    const can = (action: HostAction, seconds: number) =>
+      canTake(
+        snapshot,
+        competitive,
+        playAt([0, startTimer]),
+        action,
+        began + seconds * 1000,
+      );
+
+    expect(can(pauseTimer, 39)).toBe(true);
+    expect(can(timeUp, 39)).toBe(false);
+    expect(can(pauseTimer, 40)).toBe(false);
+    expect(can(timeUp, 40)).toBe(true);
   });
 });

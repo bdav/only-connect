@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { TRPCClientError } from '@trpc/client';
 import {
@@ -24,6 +24,10 @@ import {
   type SessionState,
   type StateAction,
 } from 'game';
+import TimerFace from '@/components/TimerFace';
+import { useSecondsLeft } from '@/hooks/useSecondsLeft';
+import { useServerClock, type ServerClock } from '@/hooks/useServerClock';
+import { useTimeUp } from '@/hooks/useTimeUp';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
 
@@ -80,14 +84,21 @@ function stepLabel(action: HostAction | null, state: SessionState) {
 function Presenter({ session }: { session: PresenterSession }) {
   const utils = trpc.useUtils();
   const act = trpc.sessions.act.useMutation();
+  const [clock, hearServerTime] = useServerClock();
+  // Whether the host's own action is being saved
+  const [saving, setSaving] = useState(false);
+  // Time's up, if it's being saved, else settled
+  const timeUp = useRef<Promise<unknown>>(Promise.resolve());
   // Changes saved elsewhere, as from another of the host's tabs
   trpc.sessions.updates.useSubscription(
     { id: session.id },
     {
-      onData: (update) =>
+      onData: ({ serverTime, ...update }) => {
+        hearServerTime(serverTime);
         utils.sessions.get.setData({ id: session.id }, (cached) =>
           cached ? { ...cached, ...update } : cached,
-        ),
+        );
+      },
     },
   );
   const [covered, setCovered] = useState(true);
@@ -99,21 +110,37 @@ function Presenter({ session }: { session: PresenterSession }) {
   const step = nextAction(snapshot, settings, state);
 
   const can = (action: HostAction) =>
-    !act.isPending && canTake(snapshot, settings, state, action);
+    !saving && canTake(snapshot, settings, state, action, clock.now());
 
   // Only what the server returns is shown: an action counts once it's saved
+  async function save(action: HostAction) {
+    const next = await act.mutateAsync({ id: session.id, action });
+    utils.sessions.get.setData({ id: session.id }, (cached) =>
+      cached ? { ...cached, state: next } : cached,
+    );
+  }
+
   async function take(action: HostAction) {
     setError(null);
+    setSaving(true);
     try {
-      const next = await act.mutateAsync({ id: session.id, action });
-      utils.sessions.get.setData({ id: session.id }, (cached) =>
-        cached ? { ...cached, state: next } : cached,
-      );
+      // After time's up, if it's on its way, so the replies come in order.
+      // The host isn't stopped from acting by what they didn't do
+      await timeUp.current;
+      await save(action);
     } catch (failure) {
       setError(refusal(failure));
       void utils.sessions.get.invalidate({ id: session.id });
+    } finally {
+      setSaving(false);
     }
   }
+
+  useTimeUp(state.timer, clock, saving, () => {
+    const saved = save({ type: 'TIME_UP' });
+    timeUp.current = saved.catch(() => {});
+    return saved;
+  });
 
   /** The press that toggles a clue: only the next one out, or the latest. */
   function clueToggle(index: number): HostAction | null {
@@ -161,7 +188,7 @@ function Presenter({ session }: { session: PresenterSession }) {
           <button
             type="button"
             onClick={() => step && take(step)}
-            disabled={!step || act.isPending}
+            disabled={!step || saving}
             className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
           >
             {stepLabel(step, state)}
@@ -173,6 +200,8 @@ function Presenter({ session }: { session: PresenterSession }) {
           {error}
         </p>
       )}
+
+      <QuestionTimer state={state} clock={clock} can={can} take={take} />
 
       {covered ? (
         <Cover onUncover={() => setCovered(false)} />
@@ -242,7 +271,13 @@ function Presenter({ session }: { session: PresenterSession }) {
           take={take}
           outcome={(action) => {
             try {
-              return applyAction(snapshot, settings, state, action);
+              return applyAction(
+                snapshot,
+                settings,
+                state,
+                action,
+                clock.now(),
+              );
             } catch (error) {
               if (error instanceof InvalidActionError) return null;
               throw error;
@@ -256,6 +291,104 @@ function Presenter({ session }: { session: PresenterSession }) {
         identifier={session.audienceIdentifier}
       />
     </>
+  );
+}
+
+/**
+ * The question's countdown, as the audience sees it once it's started, and
+ * the host's controls for it. Shown even while covered, as it gives nothing
+ * away.
+ */
+function QuestionTimer({
+  state,
+  clock,
+  can,
+  take,
+}: {
+  state: SessionState;
+  clock: ServerClock;
+  can: (action: HostAction) => boolean;
+  take: (action: HostAction) => Promise<void>;
+}) {
+  const { timer, timerShown } = state;
+  const [seconds, setSeconds] = useState('');
+  // Rendering as each second passes also stops Pause at the last
+  const secondsLeft = useSecondsLeft(timer, clock);
+  const setTimer: HostAction = {
+    type: 'SET_TIMER',
+    remainingMs: Number(seconds) * 1000,
+  };
+  const startOrPause: HostAction = {
+    type: timer.startedAt === null ? 'START_TIMER' : 'PAUSE_TIMER',
+  };
+  const partway =
+    timerShown &&
+    timer.remainingMs > 0 &&
+    timer.remainingMs !== timer.durationMs;
+  const buttonClass =
+    'rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40';
+
+  return (
+    <section
+      aria-labelledby="timer"
+      className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-neutral-200 p-3 text-sm"
+    >
+      <div className="w-60">
+        <div className="flex items-baseline gap-2 text-neutral-600">
+          <h2 id="timer">Timer</h2>
+          {/* Beside it, so nothing moves as it starts */}
+          {!timerShown && (
+            <span className="text-neutral-500">
+              · Hidden until you start it
+            </span>
+          )}
+        </div>
+        <TimerFace
+          timer={timer}
+          secondsLeft={secondsLeft}
+          className="text-3xl font-semibold tabular-nums"
+        />
+      </div>
+      <button
+        type="button"
+        onClick={() => void take(startOrPause)}
+        disabled={!can(startOrPause)}
+        className="min-w-24 rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
+      >
+        {timer.startedAt !== null ? 'Pause' : partway ? 'Resume' : 'Start'}
+      </button>
+      <button
+        type="button"
+        onClick={() => void take({ type: 'RESET_TIMER' })}
+        disabled={!can({ type: 'RESET_TIMER' })}
+        className={buttonClass}
+      >
+        Reset
+      </button>
+      <span className="inline-flex items-center gap-1">
+        <input
+          type="number"
+          min={1}
+          max={600}
+          value={seconds}
+          placeholder="secs"
+          onChange={(e) => setSeconds(e.target.value)}
+          aria-label="Seconds left"
+          className="w-16 rounded-md border border-neutral-300 px-2 py-1"
+        />
+        <button
+          type="button"
+          onClick={() => void take(setTimer)}
+          // Seconds the engine takes, as the server checks too
+          disabled={
+            !hostActionSchema.safeParse(setTimer).success || !can(setTimer)
+          }
+          className={buttonClass}
+        >
+          Set
+        </button>
+      </span>
+    </section>
   );
 }
 

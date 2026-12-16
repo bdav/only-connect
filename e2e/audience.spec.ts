@@ -213,3 +213,69 @@ test('undoing a judgement, then a correction, restores the scores on both screen
     'Mercury',
   );
 });
+
+/**
+ * When a screen's timer showed each thing it has, from now on, by this
+ * test's clock, so neither screen's own clock matters.
+ */
+async function timerShownAt(page: Page) {
+  const shownAt = new Map<string, number>();
+  await page.exposeFunction('timerShows', (shown: string) => {
+    if (!shownAt.has(shown)) shownAt.set(shown, Date.now());
+  });
+  await page.getByRole('timer').evaluate((timer) => {
+    const { timerShows } = window as unknown as {
+      timerShows: (shown: string) => void;
+    };
+    new MutationObserver(() => timerShows(timer.textContent ?? '')).observe(
+      timer,
+      { characterData: true, childList: true, subtree: true },
+    );
+  });
+  return shownAt;
+}
+
+test("a 40-second timer counts down in step on both screens, to time's up, though the audience's clock is wrong", async ({
+  browser,
+}) => {
+  const presenter = await startSession(browser);
+  const identifier = await audienceIdentifier(presenter);
+  const audience = await (await browser.newContext()).newPage();
+  // Runs on from there, 7 minutes fast
+  await audience.clock.install({ time: Date.now() + 7 * 60_000 });
+  await audience.goto(`/watch/${identifier}`);
+  await expect(audience.getByText('Question 1 of 2')).toBeVisible();
+  const audienceTimer = audience.getByRole('timer');
+  await expect(audienceTimer).toHaveCount(0);
+
+  const controls = presenter.getByRole('region', { name: 'Timer' });
+  const press = (name: string) =>
+    controls.getByRole('button', { name, exact: true }).click();
+  await expect(controls.getByRole('timer')).toHaveText('0:40');
+  await press('Start');
+  await expect(audienceTimer).toHaveText(/0:(40|39)/, promptly);
+
+  const onPresenter = await timerShownAt(presenter);
+  const onAudience = await timerShownAt(audience);
+  for (const second of ['0:38', '0:37', '0:36']) {
+    for (const shownAt of [onPresenter, onAudience]) {
+      await expect.poll(() => shownAt.has(second)).toBe(true);
+    }
+    const apart = onAudience.get(second)! - onPresenter.get(second)!;
+    expect(Math.abs(apart), `apart at ${second}`).toBeLessThan(500);
+  }
+
+  await press('Pause');
+  await expect(controls.getByRole('button', { name: 'Resume' })).toBeVisible();
+  const paused = await controls.getByRole('timer').textContent();
+  await expect(audienceTimer).toHaveText(paused!, promptly);
+  await press('Reset');
+  await expect(audienceTimer).toHaveText('0:40', promptly);
+  await controls.getByRole('spinbutton', { name: 'Seconds left' }).fill('2');
+  await press('Set');
+  await expect(audienceTimer).toHaveText('0:02', promptly);
+
+  await press('Resume');
+  await expect(controls.getByRole('timer')).toHaveText("Time's up");
+  await expect(audienceTimer).toHaveText("Time's up", promptly);
+});

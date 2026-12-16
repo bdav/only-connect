@@ -1,7 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { StrictMode, useState } from 'react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type PublicView } from 'game';
 import AudiencePage from './AudiencePage';
 
@@ -25,6 +26,7 @@ const view = (shown: Partial<PublicView> = {}): PublicView => ({
     { name: 'Owls', score: 0 },
     { name: 'Larks', score: 0 },
   ],
+  timer: null,
   ...shown,
 });
 
@@ -43,12 +45,14 @@ function Location() {
 
 function renderAudience(path = '/watch/frosty-toucan') {
   render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/watch/:identifier" element={<AudiencePage />} />
-      </Routes>
-      <Location />
-    </MemoryRouter>,
+    <StrictMode>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/watch/:identifier" element={<AudiencePage />} />
+        </Routes>
+        <Location />
+      </MemoryRouter>
+    </StrictMode>,
   );
 }
 
@@ -170,5 +174,99 @@ describe('the audience screen', () => {
     renderAudience();
 
     expect(screen.getByText(/Connecting/)).toBeInTheDocument();
+  });
+
+  describe('the timer', () => {
+    const serverTime = Date.parse('2026-12-16T20:00:00Z');
+    const timer = { durationMs: 40_000, remainingMs: 40_000, startedAt: null };
+    const shownTime = () => screen.getByRole('timer').textContent;
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    type Update = PublicView & { serverTime: number };
+    let receive: (update: Update) => void;
+
+    /** The screen, its clock `fast` ms ahead, as its first view arrives. */
+    function receiving(shown: Partial<PublicView>, fast = 0) {
+      vi.useFakeTimers({ now: serverTime + fast });
+      trpc.sessions.watch.useSubscription.mockImplementation(
+        function useUpdates(_, options: { onData: (update: Update) => void }) {
+          const [data, setData] = useState<Update>();
+          receive = (update) =>
+            act(() => {
+              options.onData(update);
+              setData(update);
+            });
+          return { status: 'pending', data, error: null };
+        },
+      );
+      renderAudience();
+      receive({ ...view(shown), serverTime });
+    }
+
+    const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    it('is not there until the host starts it', () => {
+      receiving({ timer: null });
+
+      expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    });
+
+    it('counts down from when the server started it', () => {
+      receiving({ timer: { ...timer, startedAt: serverTime - 15_000 } });
+
+      expect(shownTime()).toBe('0:25');
+      pass(1_000);
+      expect(shownTime()).toBe('0:24');
+      pass(14_500);
+      expect(shownTime()).toBe('0:10');
+    });
+
+    it("counts down the same when this screen's clock is wrong", () => {
+      for (const fast of [-7 * 60_000, 7 * 60_000]) {
+        receiving(
+          { timer: { ...timer, startedAt: serverTime - 15_000 } },
+          fast,
+        );
+
+        expect(shownTime()).toBe('0:25');
+        pass(5_000);
+        expect(shownTime()).toBe('0:20');
+        cleanup();
+      }
+    });
+
+    it('keeps in step when an update arrives late', () => {
+      receiving({ timer });
+      pass(5_000);
+
+      // Started 3 s in, but the news took 2 s to get here
+      const startedAt = serverTime + 3_000;
+      receive({
+        ...view({ timer: { ...timer, startedAt } }),
+        serverTime: startedAt,
+      });
+
+      expect(shownTime()).toBe('0:38');
+    });
+
+    it('stands still while paused, showing minutes and seconds', () => {
+      receiving({ timer: { ...timer, remainingMs: 95_400 } });
+
+      expect(shownTime()).toBe('1:36');
+      pass(10_000);
+      expect(shownTime()).toBe('1:36');
+    });
+
+    it("waits on nothing, then says time's up once the server has", () => {
+      receiving({ timer: { ...timer, startedAt: serverTime - 41_000 } });
+      expect(shownTime()).toBe('0:00');
+      cleanup();
+
+      receiving({ timer: { ...timer, remainingMs: 0 } });
+      expect(shownTime()).toBe("Time's up");
+    });
   });
 });

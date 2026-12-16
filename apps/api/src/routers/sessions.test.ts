@@ -51,7 +51,15 @@ afterEach(() => {
   screensOpen = new AbortController();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
+
+/** Sets the server's clock, which then stands still. */
+function serverClockAt(time: string | number) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(time);
+  return Date.now();
+}
 
 function callerFor(user: SignedInUser | null) {
   return appRouter.createCaller(
@@ -403,7 +411,12 @@ describe('undoing and correcting', () => {
 
       scores.push(state.teams.map((team) => team.score));
       expect(state).toEqual(
-        reduce(snapshot, settings, begun.teams, log.slice(0, index + 1)),
+        reduce(
+          snapshot,
+          settings,
+          begun.teams,
+          log.slice(0, index + 1).map((action) => ({ action, at: 0 })),
+        ),
       );
       expect((await sessions.get({ id })).state).toEqual(state);
       expect((await nextUpdate()).state).toEqual(state);
@@ -472,21 +485,167 @@ describe('undoing and correcting', () => {
   });
 });
 
-describe('a session saved before its state listed scoring decisions', () => {
-  /** Puts the saved state back as it was before it held them. */
-  async function forgetDecisions(id: string) {
-    const { state } = await prisma.gameSession.findUniqueOrThrow({
-      where: { id },
-      select: { state: true },
-    });
-    const older = { ...(state as Prisma.JsonObject) };
-    delete older.decisions;
-    await prisma.gameSession.update({
-      where: { id },
-      data: { state: older },
-    });
-  }
+describe('the question timer', () => {
+  it('counts from the time the server took each action, which it logs', async () => {
+    const { id, sessions } = await startedSession();
+    const { settings, snapshot, state: begun } = await sessions.get({ id });
+    const [owls] = begun.teams;
+    const began = serverClockAt('2026-12-16T20:00:00.000Z');
+    const act = (seconds: number, action: HostAction) => {
+      vi.setSystemTime(began + seconds * 1000);
+      return sessions.act({ id, action });
+    };
 
+    expect((await act(0, { type: 'START_TIMER' })).timer).toEqual({
+      durationMs: 40_000,
+      remainingMs: 40_000,
+      startedAt: began,
+    });
+    await act(5, revealClue);
+    await act(6, { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true });
+    expect((await act(12.345, { type: 'PAUSE_TIMER' })).timer).toEqual({
+      durationMs: 40_000,
+      remainingMs: 27_655,
+      startedAt: null,
+    });
+    await act(20, { type: 'START_TIMER' });
+    await act(30, { type: 'SET_TIMER', remainingMs: 10_000 });
+    // Replays the whole log, so its times must be the ones first used
+    const undone = await act(35, { type: 'UNDO' });
+    expect(undone.timer).toEqual({
+      durationMs: 40_000,
+      remainingMs: 10_000,
+      startedAt: began + 30_000,
+    });
+    const ranOut = await act(40.25, { type: 'TIME_UP' });
+    expect(ranOut.timer).toMatchObject({ remainingMs: 0, startedAt: null });
+    expect((await sessions.get({ id })).state).toEqual(ranOut);
+
+    const log = await prisma.sessionAction.findMany({
+      where: { sessionId: id },
+      orderBy: { sequence: 'asc' },
+    });
+    expect(
+      log.map(({ type, createdAt }) => [type, createdAt.getTime() - began]),
+    ).toEqual([
+      ['START_TIMER', 0],
+      ['REVEAL_CLUE', 5_000],
+      ['JUDGE_ANSWER', 6_000],
+      ['PAUSE_TIMER', 12_345],
+      ['START_TIMER', 20_000],
+      ['SET_TIMER', 30_000],
+      ['UNDO', 35_000],
+      ['TIME_UP', 40_250],
+    ]);
+    expect(
+      reduce(
+        snapshot,
+        settings,
+        begun.teams,
+        log.map(({ type, payload, createdAt }) => ({
+          action: { type, ...(payload as object) } as HostAction,
+          at: createdAt.getTime(),
+        })),
+      ),
+    ).toEqual(ranOut);
+  });
+
+  it("refuses time's up before the countdown's end by its own clock", async () => {
+    const { id, sessions } = await startedSession();
+    const began = serverClockAt('2026-12-16T20:00:00.000Z');
+    await sessions.act({ id, action: { type: 'START_TIMER' } });
+
+    vi.setSystemTime(began + 39_999);
+    await expect(
+      sessions.act({ id, action: { type: 'TIME_UP' } }),
+    ).rejects.toThrow(
+      expect.objectContaining({
+        code: 'BAD_REQUEST',
+        message: "The time isn't up yet.",
+      }),
+    );
+
+    expect((await sessions.get({ id })).state.timer.startedAt).toBe(began);
+    expect(await prisma.sessionAction.count({ where: { sessionId: id } })).toBe(
+      1,
+    );
+  });
+
+  it("sends both screens the timer, and the server's time to count it down by", async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const began = serverClockAt('2026-12-16T20:00:00.000Z');
+    const nextUpdate = await following(sessions.updates({ id }));
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    expect((await nextUpdate()).serverTime).toBe(began);
+    expect(await nextView()).toMatchObject({ timer: null, serverTime: began });
+
+    vi.setSystemTime(began + 2_000);
+    await sessions.act({ id, action: { type: 'START_TIMER' } });
+
+    const timer = {
+      durationMs: 40_000,
+      remainingMs: 40_000,
+      startedAt: began + 2_000,
+    };
+    expect(await nextUpdate()).toMatchObject({
+      state: { timer },
+      serverTime: began + 2_000,
+    });
+    expect(await nextView()).toMatchObject({
+      timer,
+      serverTime: began + 2_000,
+    });
+
+    // A screen opened partway through gets the time then, not the start's
+    vi.setSystemTime(began + 17_000);
+    const opening = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    expect(await opening()).toMatchObject({
+      timer,
+      serverTime: began + 17_000,
+    });
+  });
+
+  it('plays on in a session saved before it had a timer, on both screens', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({ id, action: revealClue });
+    const state = await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
+    });
+    await forget(id, 'timer', 'timerShown');
+
+    expect((await sessions.get({ id })).state).toEqual(state);
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    expect(await nextView()).toMatchObject({ timer: null, clueCount: 4 });
+    expect(
+      await sessions.act({ id, action: { type: 'START_TIMER' } }),
+    ).toMatchObject({
+      cluesRevealed: 1,
+      timer: { remainingMs: 40_000, startedAt: expect.any(Number) },
+      timerShown: true,
+    });
+  });
+});
+
+/** Puts a saved state back as it was before it held the parts named. */
+async function forget(id: string, ...parts: string[]) {
+  const { state } = await prisma.gameSession.findUniqueOrThrow({
+    where: { id },
+    select: { state: true },
+  });
+  const older = { ...(state as Prisma.JsonObject) };
+  for (const part of parts) delete older[part];
+  await prisma.gameSession.update({ where: { id }, data: { state: older } });
+}
+
+describe('a session saved before its state listed scoring decisions', () => {
   it('lists them from its log, and undoes them', async () => {
     const { id, sessions } = await startedSession();
     const [owls] = (await sessions.get({ id })).state.teams;
@@ -495,7 +654,7 @@ describe('a session saved before its state listed scoring decisions', () => {
       id,
       action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
     });
-    await forgetDecisions(id);
+    await forget(id, 'decisions', 'timer', 'timerShown');
 
     expect((await sessions.get({ id })).state).toEqual(state);
     const nextUpdate = await following(sessions.updates({ id }));
@@ -504,7 +663,7 @@ describe('a session saved before its state listed scoring decisions', () => {
     expect(
       (await sessions.act({ id, action: revealClue })).decisions,
     ).toHaveLength(1);
-    await forgetDecisions(id);
+    await forget(id, 'decisions', 'timer', 'timerShown');
     const undone = await sessions.act({ id, action: { type: 'UNDO' } });
     expect(undone.teams[0]!.score).toBe(0);
   });
@@ -777,6 +936,8 @@ describe('the audience screen', () => {
         { name: 'Owls', score: 0 },
         { name: 'Larks', score: 0 },
       ],
+      timer: null,
+      serverTime: expect.any(Number),
     });
   });
 
@@ -886,6 +1047,7 @@ describe("the presenter's updates", () => {
         connectionRevealed: false,
       }),
       audienceIdentifier,
+      serverTime: expect.any(Number),
     });
     await sessions.act({ id, action: revealClue });
     expect(await nextUpdate()).toEqual({
@@ -895,10 +1057,12 @@ describe("the presenter's updates", () => {
         cluesRevealed: 1,
         connectionRevealed: false,
       }),
+      serverTime: expect.any(Number),
     });
     const made = await sessions.newAudienceIdentifier({ id });
     expect(await nextUpdate()).toEqual({
       audienceIdentifier: made.audienceIdentifier,
+      serverTime: expect.any(Number),
     });
   });
 });

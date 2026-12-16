@@ -133,7 +133,7 @@ The copy of every included question's content, order and rounds that a session t
 _Avoid_: Version, copy
 
 **Action Log**:
-A session's append-only list of host actions. Its state is the reducer applied to the Snapshot and the log.
+A session's append-only list of host actions, and of timers running out, which the presenter reports. Its state is the reducer applied to the Snapshot and the log.
 _Avoid_: Event log, history (that's Play History)
 
 **Scoring Decision**:
@@ -143,6 +143,10 @@ _Avoid_: Score change, verdict (that's a judgement on the current question)
 **Correction**:
 A score put right by hand: points added to a team's score or taken away. Not an award, which gives bonus points.
 _Avoid_: Adjustment, override, penalty
+
+**Timer**:
+The current question's countdown, which the host starts, pauses, resets or sets by hand. The audience sees it once it's started. Running out, "time's up", is in the Action Log but isn't the host's decision, and undo never touches it.
+_Avoid_: Clock (that's a device's), countdown (fine in prose)
 
 **Public View**:
 The part of a session's state the audience may see, worked out on the server. Hidden clues, answers, explanations and upcoming questions are never in it.
