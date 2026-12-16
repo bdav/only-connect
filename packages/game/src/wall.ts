@@ -39,7 +39,7 @@ export type WallTile = { group: number; clue: number };
  * blank. On the wall nobody could tell them apart, so neither could be put
  * in the right group.
  */
-export function sameClue(
+export function matchingClue(
   { groups }: WallContent,
   tile: WallTile,
 ): WallTile | null {
@@ -76,7 +76,7 @@ export const wallPlayableSchema = wallDraftSchema
   .refine(
     (content) =>
       content.groups.every(({ clues }, group) =>
-        clues.every((_, clue) => !sameClue(content, { group, clue })),
+        clues.every((_, clue) => !matchingClue(content, { group, clue })),
       ),
     { message: 'Two clues are the same.' },
   );

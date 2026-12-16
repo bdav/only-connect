@@ -76,7 +76,7 @@ export {
 } from './teams.js';
 export {
   emptyWallContent,
-  sameClue,
+  matchingClue,
   selectedGroup,
   shuffledWall,
   wallDraftSchema,

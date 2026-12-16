@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyWallContent,
+  matchingClue,
   selectedGroup,
   shuffledWall,
   wallDraftSchema,
@@ -119,6 +120,30 @@ describe('a playable Connecting Wall', () => {
     const named = group('Rivers', 'Brie', 'Edam', 'Feta', 'Kings');
 
     expect(isPlayable(wall(rivers, kings, anagrams, named))).toBe(true);
+  });
+});
+
+describe('the clue that matches another', () => {
+  const repeated = wall(
+    rivers,
+    group('Kings', 'John', ' tyne', 'Harold', 'Alfred'),
+    group('', '', '', '', ''),
+  );
+
+  it('is where the same text is, found from either one', () => {
+    expect(matchingClue(repeated, { group: 0, clue: 3 })).toEqual({
+      group: 1,
+      clue: 1,
+    });
+    expect(matchingClue(repeated, { group: 1, clue: 1 })).toEqual({
+      group: 0,
+      clue: 3,
+    });
+  });
+
+  it('is none for a clue of its own, or a blank one among other blanks', () => {
+    expect(matchingClue(repeated, { group: 0, clue: 0 })).toBeNull();
+    expect(matchingClue(repeated, { group: 2, clue: 0 })).toBeNull();
   });
 });
 

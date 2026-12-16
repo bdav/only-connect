@@ -1,5 +1,10 @@
 import { useId } from 'react';
-import { isPlayable, sameClue, type WallContent } from 'game';
+import {
+  isPlayable,
+  matchingClue,
+  type WallContent,
+  type WallTile,
+} from 'game';
 import { WallPreview } from '@/components/WallPreview';
 
 type Group = WallContent['groups'][number];
@@ -58,7 +63,10 @@ export function WallFields({
                   id={`${id}-${index}-clue-${clueIndex}`}
                   number={clueIndex + 1}
                   text={clue.text}
-                  same={sameClue(content, { group: index, clue: clueIndex })}
+                  same={matchingClue(content, {
+                    group: index,
+                    clue: clueIndex,
+                  })}
                   onChange={(text) =>
                     onChange(
                       withGroup(index, (current) => ({
@@ -151,7 +159,7 @@ function ClueField({
   id: string;
   number: number;
   text: string;
-  same: ReturnType<typeof sameClue>;
+  same: WallTile | null;
   onChange: (text: string) => void;
 }) {
   return (
