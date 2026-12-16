@@ -141,6 +141,35 @@ describe('the clue that matches another', () => {
     });
   });
 
+  it.each([
+    ['a doubled space', 'New York', 'New  York'],
+    ['a non-breaking space', 'New York', 'New\u00a0York'],
+    ['a line break', 'New York', 'New\nYork'],
+    ['how an accent is encoded', 'Caf\u00e9', 'Cafe\u0301'],
+    ['an accent and capitals at once', 'CAFE\u0301 noir', 'caf\u00e9  NOIR '],
+  ])('looks past %s, as nobody could see it', (_, one, other) => {
+    const alike = wall(
+      group('Rivers', one, 'Severn', 'Thames', 'Tyne'),
+      kings,
+      anagrams,
+      group('Cheeses', 'Brie', 'Edam', 'Feta', other),
+    );
+
+    expect(matchingClue(alike, { group: 0, clue: 0 })).toEqual({
+      group: 3,
+      clue: 3,
+    });
+    expect(wallPlayableSchema.safeParse(alike).success).toBe(false);
+  });
+
+  it('is none for clues that look different', () => {
+    const unlike = wall(group('Cities', 'New York', 'Newyork', 'Café', 'Cafe'));
+
+    for (const clue of [0, 1, 2, 3]) {
+      expect(matchingClue(unlike, { group: 0, clue })).toBeNull();
+    }
+  });
+
   it('is none for a clue of its own, or a blank one among other blanks', () => {
     expect(matchingClue(repeated, { group: 0, clue: 0 })).toBeNull();
     expect(matchingClue(repeated, { group: 2, clue: 0 })).toBeNull();

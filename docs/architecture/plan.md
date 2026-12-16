@@ -105,14 +105,14 @@ Sessions, their logs and their exposure records are kept forever. Nothing is del
 - A loose **draft** schema that every save passes, so autosave never fails because a question is incomplete.
 - A strict **playable** schema that decides whether the question is ready. A question becomes ready as soon as it passes; there is no publishing step.
 
-Explanations are optional everywhere. An explanation is a note for the host, such as why the answer is right: the presenter always shows it, and it's never revealed to the audience, though the PRD had it revealable. The question editor says so beside the field. A wall has one for each group, and none for the wall as a whole. The minimum to be playable:
+Explanations are optional everywhere. An explanation is a note for the host, such as why the answer is right: the presenter always shows it, and it's never revealed to the audience, though the PRD had it revealable. The question editor says so beside the field. A wall has one for each group, and none for the wall as a whole. Two wall clues are the same when nobody could tell them apart: capitals, surrounding spaces, the number or kind of spaces inside, and how accents are encoded make no difference. The minimum to be playable:
 
-| Round type      | Playable when it has                                                                                                   |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Connections     | 4 clues and a connection                                                                                               |
-| Sequences       | 3 clues, a 4th item and a rule                                                                                         |
-| Connecting Wall | 4 groups of 4 clues, each group with a connection, and no two clues the same, ignoring capitals and surrounding spaces |
-| Missing Vowels  | A category and at least 1 phrase                                                                                       |
+| Round type      | Playable when it has                                                         |
+| --------------- | ---------------------------------------------------------------------------- |
+| Connections     | 4 clues and a connection                                                     |
+| Sequences       | 3 clues, a 4th item and a rule                                               |
+| Connecting Wall | 4 groups of 4 clues, each group with a connection, and no two clues the same |
+| Missing Vowels  | A category and at least 1 phrase                                             |
 
 A clue in Connections or Sequences, and a Sequence's 4th item, is text, a picture or audio. Wall clues and Missing Vowels are text only in Phase 1. Where there's no explanation, the presenter shows "No explanation".
 

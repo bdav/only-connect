@@ -34,17 +34,24 @@ export function emptyWallContent(): WallContent {
 export type WallTile = { group: number; clue: number };
 
 /**
- * The first other clue on the wall with the same text as this one, ignoring
- * capitals and the spaces around it, or null when it's the only one or
- * blank. On the wall nobody could tell them apart, so neither could be put
- * in the right group.
+ * A clue's text as players tell clues apart: capitals, the spaces around it,
+ * how many spaces or which kind are inside it, and how its accents are
+ * encoded make no difference.
+ */
+const asSeen = (text: string) =>
+  text.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The first other clue on the wall that reads the same as this one, or null
+ * when it's the only one or blank. Nobody could tell the two apart, so
+ * neither could be put in the right group.
  */
 export function matchingClue(
   { groups }: WallContent,
   tile: WallTile,
 ): WallTile | null {
   const textOf = (group: number, clue: number) =>
-    groups[group]?.clues[clue]?.text.trim().toLowerCase();
+    asSeen(groups[group]?.clues[clue]?.text ?? '');
   const text = textOf(tile.group, tile.clue);
   if (!text) return null;
   for (const [group, { clues }] of groups.entries()) {
