@@ -201,6 +201,128 @@ describe('saving a question', () => {
   });
 });
 
+describe('a Missing Vowels question', () => {
+  const boardGames = {
+    category: 'Board games',
+    phrases: [
+      { text: 'Snakes and ladders', puzzle: 'SNK SNDL DDRS' },
+      { text: 'Monopoly', puzzle: 'MN PLY' },
+    ],
+    explanation: '',
+  };
+
+  async function createMissingVowels() {
+    const author = await makeAuthor();
+    const created = await callerFor(author).questions.create({
+      roundType: 'MISSING_VOWELS',
+    });
+    return { caller: callerFor(author).questions, ...created };
+  }
+
+  it('starts with an empty category and one empty phrase', async () => {
+    const { caller, id, codename } = await createMissingVowels();
+
+    expect(await caller.get({ id })).toMatchObject({
+      codename,
+      roundType: 'MISSING_VOWELS',
+      playable: false,
+      content: {
+        category: '',
+        phrases: [{ text: '', puzzle: '' }],
+        explanation: '',
+      },
+    });
+  });
+
+  it('saves as a draft until it has a category and a phrase with its puzzle', async () => {
+    const { caller, id } = await createMissingVowels();
+    const halfWritten = {
+      ...boardGames,
+      phrases: [{ text: 'Monopoly', puzzle: '' }],
+    };
+
+    const draft = await caller.save({
+      id,
+      difficulty: null,
+      content: halfWritten,
+    });
+    expect(draft.playable).toBe(false);
+    expect(await caller.get({ id })).toMatchObject({ content: halfWritten });
+
+    const ready = await caller.save({
+      id,
+      difficulty: 'MEDIUM',
+      content: boardGames,
+    });
+    expect(ready.playable).toBe(true);
+    expect(await caller.get({ id })).toMatchObject({
+      difficulty: 'MEDIUM',
+      content: boardGames,
+      playable: true,
+    });
+  });
+
+  it('saves a puzzle that does not fit its phrase, as a draft', async () => {
+    const { caller, id } = await createMissingVowels();
+    const mistyped = {
+      ...boardGames,
+      phrases: [{ text: 'Monopoly', puzzle: 'MN PL' }],
+    };
+
+    const saved = await caller.save({
+      id,
+      difficulty: null,
+      content: mistyped,
+    });
+
+    expect(saved.playable).toBe(false);
+    expect(await caller.get({ id })).toMatchObject({ content: mistyped });
+  });
+
+  it('is titled by its category', async () => {
+    const { caller, id } = await createMissingVowels();
+    const titleOf = async () =>
+      (await caller.list()).find((question) => question.id === id)?.title;
+
+    expect(await titleOf()).toBeNull();
+    await caller.save({ id, difficulty: null, content: boardGames });
+    expect(await titleOf()).toBe('Board games');
+  });
+
+  it("refuses another round type's content", async () => {
+    const { caller, id } = await createMissingVowels();
+    const connections = {
+      clues: [text('Mercury'), text('Venus'), text('Earth'), text('Mars')],
+      connection: 'Rocky planets',
+      explanation: '',
+    };
+
+    await expect(
+      caller.save({ id, difficulty: null, content: connections }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(await caller.get({ id })).toMatchObject({
+      content: { category: '' },
+    });
+  });
+});
+
+describe('a Connections question', () => {
+  it('refuses Missing Vowels content', async () => {
+    const author = await makeAuthor();
+    const { id } = await callerFor(author).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    await expect(
+      callerFor(author).questions.save({
+        id,
+        difficulty: null,
+        content: { category: 'Board games', phrases: [], explanation: '' },
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
 describe('My Question Bank', () => {
   it("lists the author's own questions, last edited first", async () => {
     const author = await makeAuthor();

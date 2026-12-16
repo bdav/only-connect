@@ -1,5 +1,6 @@
 export {
   ROUND_TYPES,
+  SESSION_ROUND_TYPES,
   SUPPORTED_ROUND_TYPES,
   type RoundType,
   type SupportedRoundType,
@@ -15,7 +16,25 @@ export {
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
 } from './audienceIdentifier.js';
-export { questionTitle } from './titles.js';
+export {
+  MAX_PHRASES,
+  emptyMissingVowelsContent,
+  missingVowelsDraftSchema,
+  missingVowelsPlayableSchema,
+  proposePuzzle,
+  puzzleLetters,
+  puzzleProblem,
+  type MissingVowelsContent,
+} from './missingVowels.js';
+export {
+  emptyContent,
+  isPlayable,
+  parseDraft,
+  questionContentInput,
+  questionTitle,
+  type QuestionContent,
+  type TypedContent,
+} from './roundContent.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
   gameReadiness,

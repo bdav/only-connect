@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
+import { SUPPORTED_ROUND_TYPES } from 'game';
 import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { trpc } from '@/lib/trpc';
@@ -20,14 +21,21 @@ export default function QuestionBankPage() {
     <>
       <div className="flex flex-wrap items-center gap-4">
         <h1 className="text-2xl font-semibold">My Question Bank</h1>
-        <button
-          type="button"
-          onClick={() => create.mutate({ roundType: 'CONNECTIONS' })}
-          disabled={create.isPending}
-          className="ml-auto rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50"
-        >
-          {create.isPending ? 'Creating…' : 'New Connections question'}
-        </button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {SUPPORTED_ROUND_TYPES.map((roundType) => (
+            <button
+              key={roundType}
+              type="button"
+              onClick={() => create.mutate({ roundType })}
+              disabled={create.isPending}
+              className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50"
+            >
+              {create.isPending && create.variables?.roundType === roundType
+                ? 'Creating…'
+                : `New ${ROUND_TYPE_LABELS[roundType]} question`}
+            </button>
+          ))}
+        </div>
       </div>
       {create.isError && (
         <p className="mt-2 text-sm text-red-700">
