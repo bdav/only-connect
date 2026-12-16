@@ -39,7 +39,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [ ] #14 Write and play a Sequences question
    - [x] #15 Write a Missing Vowels question with generated spacing
    - [ ] #16 Play a Missing Vowels category
-   - [ ] #17 Write a Connecting Wall
+   - [x] #17 Write a Connecting Wall
    - [ ] #18 Play a Connecting Wall
 4. Game builder and rulesets
    - [ ] Break milestone 4 into tickets, confirming `plan.md` §7.2's tie-break and Missing Vowels count details (with the maintainer; stop and ask)
