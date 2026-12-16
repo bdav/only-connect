@@ -40,6 +40,12 @@ const snapshot = {
   ],
 };
 
+const teams = [
+  { id: 't-owls', name: 'Owls' },
+  { id: 't-larks', name: 'Larks' },
+];
+const start = () => initialState(teams);
+
 const act = vi.fn();
 const newAudienceIdentifier = vi.fn();
 const setData = vi.fn();
@@ -55,7 +61,7 @@ function showing(state: Partial<SessionState>) {
       gameName: 'Friday night',
       settings: CUSTOM_DEFAULT_SETTINGS,
       snapshot,
-      state: { ...initialState(), ...state },
+      state: { ...start(), ...state },
     },
   });
 }
@@ -181,7 +187,7 @@ describe('PresenterPage', () => {
   });
 
   it('sends the main step, and shows the state the server returns', async () => {
-    const revealed = { ...initialState(), cluesRevealed: 1 };
+    const revealed = { ...start(), cluesRevealed: 1 };
     act.mockResolvedValue(revealed);
     const user = await renderPresenter();
 
@@ -192,11 +198,11 @@ describe('PresenterPage', () => {
       action: { type: 'REVEAL_CLUE' },
     });
     const update = setData.mock.calls[0]![1];
-    expect(update({ state: initialState() })).toEqual({ state: revealed });
+    expect(update({ state: start() })).toEqual({ state: revealed });
   });
 
   it('shows the next clue, or hides the latest, from the clues themselves', async () => {
-    act.mockResolvedValue(initialState());
+    act.mockResolvedValue(start());
     showing({ cluesRevealed: 2 });
     const user = await renderPresenter();
 
@@ -226,7 +232,7 @@ describe('PresenterPage', () => {
   });
 
   it('shows or hides the connection from the connection itself', async () => {
-    act.mockResolvedValue(initialState());
+    act.mockResolvedValue(start());
     const user = await renderPresenter();
 
     await user.click(
@@ -242,7 +248,7 @@ describe('PresenterPage', () => {
   });
 
   it('hides the connection again', async () => {
-    act.mockResolvedValue(initialState());
+    act.mockResolvedValue(start());
     showing({ connectionRevealed: true });
     const user = await renderPresenter();
 
@@ -352,10 +358,10 @@ describe('PresenterPage', () => {
     const { onData } =
       trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
     const before = {
-      state: initialState(),
+      state: start(),
       audienceIdentifier: 'frosty-toucan',
     };
-    const revealed = { ...initialState(), cluesRevealed: 1 };
+    const revealed = { ...start(), cluesRevealed: 1 };
 
     onData({ state: revealed });
     expect(setData.mock.calls.at(-1)![1](before)).toEqual({
@@ -364,8 +370,119 @@ describe('PresenterPage', () => {
     });
     onData({ audienceIdentifier: 'brave-narwhal' });
     expect(setData.mock.calls.at(-1)![1](before)).toEqual({
-      state: initialState(),
+      state: start(),
       audienceIdentifier: 'brave-narwhal',
+    });
+  });
+
+  describe('scores', () => {
+    const team = (name: string) =>
+      within(screen.getByRole('region', { name: 'Scores' })).getByRole(
+        'group',
+        { name },
+      );
+    const button = (teamName: string, name: string | RegExp) =>
+      within(team(teamName)).getByRole('button', { name });
+
+    it("shows each team's score, even while covered", async () => {
+      showing({
+        teams: [
+          { ...teams[0]!, score: 5 },
+          { ...teams[1]!, score: 2 },
+        ],
+      });
+      await renderPresenter({ uncover: false });
+
+      expect(team('Owls')).toHaveTextContent('5');
+      expect(team('Larks')).toHaveTextContent('2');
+    });
+
+    it("judges a team's answer right, for the points the clues showing give", async () => {
+      act.mockResolvedValue(start());
+      showing({ cluesRevealed: 2 });
+      const user = await renderPresenter();
+
+      await user.click(button('Larks', /Right/));
+
+      expect(button('Larks', /Right/)).toHaveTextContent('+3');
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'JUDGE_ANSWER', teamId: 't-larks', correct: true },
+      });
+    });
+
+    it("judges a team's answer wrong", async () => {
+      act.mockResolvedValue(start());
+      showing({ cluesRevealed: 1 });
+      const user = await renderPresenter();
+
+      await user.click(button('Owls', 'Wrong'));
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'JUDGE_ANSWER', teamId: 't-owls', correct: false },
+      });
+    });
+
+    it('offers judging only as the rules allow', async () => {
+      showing({});
+      await renderPresenter();
+      expect(button('Owls', /Right/)).toBeDisabled();
+      expect(button('Owls', 'Wrong')).toBeDisabled();
+      cleanup();
+
+      showing({
+        cluesRevealed: 2,
+        verdicts: [{ teamId: 't-owls', correct: false, points: 0 }],
+      });
+      await renderPresenter();
+      expect(button('Owls', /Right/)).toBeDisabled();
+      expect(button('Larks', /Right/)).toBeEnabled();
+      expect(team('Owls')).toHaveTextContent(/Wrong this question/);
+      cleanup();
+
+      showing({
+        cluesRevealed: 2,
+        verdicts: [{ teamId: 't-larks', correct: true, points: 3 }],
+      });
+      await renderPresenter();
+      expect(button('Owls', /Right/)).toBeDisabled();
+      expect(button('Owls', 'Wrong')).toBeDisabled();
+      expect(team('Larks')).toHaveTextContent(/Right this question, \+3/);
+      expect(button('Owls', 'Award')).toBeEnabled();
+    });
+
+    it('awards points by hand', async () => {
+      act.mockResolvedValue(start());
+      const user = await renderPresenter();
+      const points = within(team('Larks')).getByRole('spinbutton', {
+        name: 'Points for Larks',
+      });
+
+      await user.clear(points);
+      await user.type(points, '2');
+      await user.click(button('Larks', 'Award'));
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'AWARD_POINTS', teamId: 't-larks', points: 2 },
+      });
+    });
+
+    it('works the same for one cooperative team', async () => {
+      act.mockResolvedValue(start());
+      showing({
+        cluesRevealed: 4,
+        teams: [{ id: 't-all', name: 'Everyone', score: 0 }],
+      });
+      const user = await renderPresenter();
+
+      await user.click(button('Everyone', /Right/));
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'JUDGE_ANSWER', teamId: 't-all', correct: true },
+      });
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
   publicView,
+  sessionTeamsSchema,
   takeSnapshot,
   type SessionState,
   type Snapshot,
@@ -54,12 +55,13 @@ function stored(session: {
  */
 export const sessionsRouter = router({
   /**
-   * Starts a session of one of the author's games, taking a Snapshot of its
-   * playable questions. Incomplete ones are left out, until Pre-flight
-   * lists them first (milestone 4).
+   * Starts a session of one of the author's games with the teams the host
+   * named, taking a Snapshot of its playable questions. Incomplete ones are
+   * left out, until Pre-flight lists them first (milestone 4). The host's
+   * choice of competition overrides the game's.
    */
   start: protectedProcedure
-    .input(z.object({ gameId: z.string() }))
+    .input(z.object({ gameId: z.string() }).and(sessionTeamsSchema))
     .mutation(async ({ ctx, input }) => {
       const game = await ctx.prisma.game.findFirst({
         where: { id: input.gameId, ownerId: ctx.user.id },
@@ -103,17 +105,42 @@ export const sessionsRouter = router({
         });
       }
 
+      const settings = {
+        ...gameSettingsSchema.parse(game.settings),
+        competition: input.competition,
+      };
       const session = await withFreshName(() =>
-        ctx.prisma.gameSession.create({
-          data: {
-            ownerId: ctx.user.id,
-            gameId: game.id,
-            ruleset: game.ruleset,
-            settings: gameSettingsSchema.parse(game.settings),
-            snapshot,
-            state: initialState(),
-            audienceIdentifier: makeAudienceIdentifier(Math.random),
-          },
+        ctx.prisma.$transaction(async (tx) => {
+          // The teams' ids are made with them, so the state follows
+          const created = await tx.gameSession.create({
+            data: {
+              ownerId: ctx.user.id,
+              gameId: game.id,
+              ruleset: game.ruleset,
+              settings,
+              snapshot,
+              state: {},
+              audienceIdentifier: makeAudienceIdentifier(Math.random),
+              teams: {
+                create: input.teamNames.map((name, position) => ({
+                  name,
+                  position,
+                })),
+              },
+            },
+            select: {
+              id: true,
+              teams: {
+                orderBy: { position: 'asc' },
+                select: { id: true, name: true },
+              },
+            },
+          });
+          await tx.gameSession.update({
+            where: { id: created.id },
+            data: { state: initialState(created.teams) },
+          });
+          return created;
         }),
       );
       return { id: session.id };

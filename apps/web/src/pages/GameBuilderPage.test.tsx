@@ -349,14 +349,46 @@ describe('GameBuilderPage', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Start session' }));
+    const teams = screen.getByRole('form', { name: 'Teams' });
+    await user.click(within(teams).getByRole('radio', { name: /two teams/ }));
+    expect(startSession).not.toHaveBeenCalled();
+    await user.click(within(teams).getByRole('button', { name: 'Start' }));
 
     expect(saveGame).toHaveBeenLastCalledWith(
       expect.objectContaining({
         rounds: [{ type: 'CONNECTIONS', questionIds: ['q-otter'] }],
       }),
     );
-    expect(startSession).toHaveBeenCalledWith({ gameId: 'game-1' });
+    expect(startSession).toHaveBeenCalledWith({
+      gameId: 'game-1',
+      competition: 'COMPETITIVE',
+      teamNames: ['Team 1', 'Team 2'],
+    });
     expect(await screen.findByText('Presenting a session')).toBeInTheDocument();
+  });
+
+  it('starts one session however often Start is pressed while it saves', async () => {
+    let saved = () => {};
+    saveGame.mockReturnValue(
+      new Promise<void>((resolve) => {
+        saved = resolve;
+      }),
+    );
+    startSession.mockResolvedValue({ id: 'session-1' });
+    const user = renderBuilder();
+
+    await user.click(screen.getByRole('button', { name: 'Start session' }));
+    const teams = screen.getByRole('form', { name: 'Teams' });
+    await user.click(within(teams).getByRole('button', { name: 'Start' }));
+    await user.click(within(teams).getByRole('button', { name: /Start/ }));
+    // Nor can the form be closed under it
+    expect(
+      screen.getByRole('button', { name: 'Start session' }),
+    ).toBeDisabled();
+    await act(async () => saved());
+
+    expect(await screen.findByText('Presenting a session')).toBeInTheDocument();
+    expect(startSession).toHaveBeenCalledTimes(1);
   });
 
   it('says a session leaves out the questions not yet Ready', () => {

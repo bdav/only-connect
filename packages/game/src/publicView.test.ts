@@ -41,8 +41,21 @@ const snapshot: Snapshot = {
   ],
 };
 
+const teams = [
+  { id: 't-owls', name: 'Owls' },
+  { id: 't-larks', name: 'Larks' },
+];
+
 const viewAfter = (...actions: HostAction[]) =>
-  publicView(snapshot, reduce(snapshot, CUSTOM_DEFAULT_SETTINGS, actions));
+  publicView(
+    snapshot,
+    reduce(
+      snapshot,
+      { ...CUSTOM_DEFAULT_SETTINGS, competition: 'COMPETITIVE' },
+      teams,
+      actions,
+    ),
+  );
 
 /** Everything the view holds, however deep, as one string to search. */
 const everything = (value: unknown) => JSON.stringify(value);
@@ -62,6 +75,10 @@ describe('publicView', () => {
       clueCount: 4,
       clues: [],
       connection: null,
+      scoreboard: [
+        { name: 'Owls', score: 0 },
+        { name: 'Larks', score: 0 },
+      ],
     });
     for (const hidden of ['Mercury', 'Venus', 'Earth', 'Mars', 'Rocky']) {
       expect(everything(view)).not.toContain(hidden);
@@ -126,5 +143,22 @@ describe('publicView', () => {
     expect(view).toMatchObject({ question: 1, clues: [], connection: null });
     expect(everything(view)).not.toContain('Mercury');
     expect(everything(view)).not.toContain('Red');
+  });
+
+  it("shows each team's score, in order, and nothing else of judging", () => {
+    const view = viewAfter(
+      revealClue,
+      { type: 'JUDGE_ANSWER', teamId: 't-owls', correct: false },
+      revealClue,
+      { type: 'JUDGE_ANSWER', teamId: 't-larks', correct: true },
+    );
+
+    expect(view.scoreboard).toEqual([
+      { name: 'Owls', score: 0 },
+      { name: 'Larks', score: 3 },
+    ]);
+    for (const internal of ['t-owls', 't-larks', 'verdict', 'correct']) {
+      expect(everything(view)).not.toContain(internal);
+    }
   });
 });

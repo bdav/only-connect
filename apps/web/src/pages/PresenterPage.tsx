@@ -12,11 +12,15 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  InvalidActionError,
+  applyAction,
   canTake,
   currentQuestion,
+  hostActionSchema,
   nextAction,
   type HostAction,
   type SessionState,
+  type Team,
 } from 'game';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
@@ -229,11 +233,150 @@ function Presenter({ session }: { session: PresenterSession }) {
         </>
       )}
 
+      {state.teams.length > 0 && (
+        <Scores
+          state={state}
+          can={can}
+          take={take}
+          outcome={(action) => {
+            try {
+              return applyAction(snapshot, settings, state, action);
+            } catch (error) {
+              if (error instanceof InvalidActionError) return null;
+              throw error;
+            }
+          }}
+        />
+      )}
+
       <AudienceLink
         sessionId={session.id}
         identifier={session.audienceIdentifier}
       />
     </>
+  );
+}
+
+/**
+ * Each team's score, and the host's controls for it: judging its answer to
+ * this question right or wrong, as the rules allow now, and awarding
+ * points by hand. Shown even while covered, as it gives nothing away.
+ */
+function Scores({
+  state,
+  can,
+  take,
+  outcome,
+}: {
+  state: SessionState;
+  can: (action: HostAction) => boolean;
+  take: (action: HostAction) => Promise<void>;
+  /** The state an action would lead to, or null if it can't be taken now */
+  outcome: (action: HostAction) => SessionState | null;
+}) {
+  return (
+    <section aria-labelledby="scores" className="mt-8">
+      <h2 id="scores" className="text-sm text-neutral-600">
+        Scores
+      </h2>
+      <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+        {state.teams.map((team) => {
+          const verdict = state.verdicts.find((v) => v.teamId === team.id);
+          const judge = (correct: boolean): HostAction => ({
+            type: 'JUDGE_ANSWER',
+            teamId: team.id,
+            correct,
+          });
+          // What the engine would score it, so the rules live in one place
+          const points = outcome(judge(true))?.verdicts.at(-1)?.points;
+          return (
+            <li key={team.id}>
+              <div
+                role="group"
+                aria-label={team.name}
+                className="rounded-md border border-neutral-200 p-3"
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-lg font-medium break-all">
+                    {team.name}
+                  </span>
+                  <span className="text-3xl font-semibold tabular-nums">
+                    {team.score}
+                  </span>
+                </div>
+                <p className="min-h-5 text-sm text-neutral-600">
+                  {verdict &&
+                    (verdict.correct
+                      ? `Right this question, +${verdict.points}`
+                      : 'Wrong this question')}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => void take(judge(true))}
+                    disabled={!can(judge(true))}
+                    className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
+                  >
+                    Right{points !== undefined && ` +${points}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void take(judge(false))}
+                    disabled={!can(judge(false))}
+                    className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800 disabled:opacity-40 disabled:hover:bg-red-700"
+                  >
+                    Wrong
+                  </button>
+                  <AwardPoints team={team} can={can} take={take} />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Points the host gives a team by hand, whatever has been judged. */
+function AwardPoints({
+  team,
+  can,
+  take,
+}: {
+  team: Team;
+  can: (action: HostAction) => boolean;
+  take: (action: HostAction) => Promise<void>;
+}) {
+  const [points, setPoints] = useState('1');
+  const award: HostAction = {
+    type: 'AWARD_POINTS',
+    teamId: team.id,
+    points: Number(points),
+  };
+  // A whole number of points the engine takes, as the server checks too
+  const valid = hostActionSchema.safeParse(award).success;
+
+  return (
+    <span className="ml-auto inline-flex items-center gap-1">
+      <input
+        type="number"
+        min={1}
+        max={100}
+        value={points}
+        onChange={(e) => setPoints(e.target.value)}
+        aria-label={`Points for ${team.name}`}
+        className="w-16 rounded-md border border-neutral-300 px-2 py-1"
+      />
+      <button
+        type="button"
+        onClick={() => void take(award)}
+        disabled={!valid || !can(award)}
+        className="rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
+      >
+        Award
+      </button>
+    </span>
   );
 }
 
