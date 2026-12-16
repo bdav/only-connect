@@ -49,3 +49,32 @@ export function createTestPrisma() {
     },
   };
 }
+
+/** For `readWhileWriting`'s tests, with room for CI's slower machines. */
+export const RACE_TIMEOUT_MS = 30_000;
+
+/**
+ * Runs `read` time after time while `write` runs over and over beside it, so
+ * that reads fall at every point of a write, and returns what each read. For
+ * races between requests: callers that each write and then read fall into
+ * step and miss them. Give
+ * the test `RACE_TIMEOUT_MS`.
+ */
+export async function readWhileWriting<T>(
+  write: () => Promise<unknown>,
+  read: () => Promise<T>,
+  times = 100,
+): Promise<T[]> {
+  let reading = true;
+  const writing = (async () => {
+    while (reading) await write();
+  })();
+  const reads: T[] = [];
+  try {
+    for (let time = 0; time < times; time++) reads.push(await read());
+  } finally {
+    reading = false;
+    await writing;
+  }
+  return reads;
+}

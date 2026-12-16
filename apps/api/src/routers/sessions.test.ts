@@ -14,11 +14,16 @@ import {
   reduce,
   type HostAction,
 } from 'game';
-import { createTestPrisma } from '../test-helpers.js';
+import {
+  RACE_TIMEOUT_MS,
+  createTestPrisma,
+  readWhileWriting,
+} from '../test-helpers.js';
 import { type SignedInUser } from '../context.js';
 import { appRouter } from './index.js';
 
-// The real generator, which a test can make draw given identifiers
+// The real generator, which a test can make draw given identifiers: a frog's
+// or a toad's, which it never draws itself, so no other session has them
 vi.mock('game', async (importOriginal) => {
   const game = await importOriginal<typeof import('game')>();
   return {
@@ -785,6 +790,39 @@ describe("a session's snapshot", () => {
     ).toEqual([[finished.codename]]);
   });
 
+  it(
+    'holds the whole game, however its start falls among saves of it',
+    async () => {
+      const author = await makeAuthor();
+      const questions = [
+        await makeQuestion(author),
+        await makeQuestion(author),
+      ];
+      const questionIds = questions.map((question) => question.id);
+      const gameId = await makeGame(author, [questionIds]);
+
+      const started = await readWhileWriting(
+        () =>
+          callerFor(author).games.save({
+            id: gameId,
+            name: 'Friday night',
+            rounds: [{ type: 'CONNECTIONS', questionIds }],
+          }),
+        () => callerFor(author).sessions.start({ gameId, ...twoTeams }),
+      );
+
+      for (const { id } of started) {
+        const { snapshot } = await callerFor(author).sessions.get({ id });
+        expect(
+          snapshot.rounds.map((round) =>
+            round.questions.map((question) => question.id),
+          ),
+        ).toEqual([questionIds]);
+      }
+    },
+    RACE_TIMEOUT_MS,
+  );
+
   it('refuses to start a game with nothing ready to play', async () => {
     const author = await makeAuthor();
     const unfinished = await makeQuestion(author, {
@@ -977,10 +1015,10 @@ describe('the audience screen', () => {
     const { id, sessions, audienceIdentifier } = await startedSession();
     vi.mocked(makeAudienceIdentifier)
       .mockReturnValueOnce(audienceIdentifier)
-      .mockReturnValueOnce('brave-narwhal');
+      .mockReturnValueOnce('brave-toad');
 
     expect(await sessions.newAudienceIdentifier({ id })).toEqual({
-      audienceIdentifier: 'brave-narwhal',
+      audienceIdentifier: 'brave-toad',
     });
   });
 
@@ -988,11 +1026,11 @@ describe('the audience screen', () => {
     const first = await startedSession();
     vi.mocked(makeAudienceIdentifier)
       .mockReturnValueOnce(first.audienceIdentifier)
-      .mockReturnValueOnce('calm-yak');
+      .mockReturnValueOnce('calm-frog');
 
     const second = await startedSession();
 
-    expect(second.audienceIdentifier).toBe('calm-yak');
+    expect(second.audienceIdentifier).toBe('calm-frog');
   });
 });
 
