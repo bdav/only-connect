@@ -28,7 +28,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #23 Make adding questions from the bank clearer in the game builder
    - [x] #25 Send the web app's crash reports through its own domain, so blockers don't drop them
 2. Engine core
-   - [ ] #8 Score Connections answers for teams on both screens
+   - [x] #8 Score Connections answers for teams on both screens
    - [ ] #9 Undo a scoring decision and correct a score by hand
    - [ ] #10 Run a question timer the audience can see
    - [ ] #11 Move between questions and rounds, skip, finish, and play a game again
