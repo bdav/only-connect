@@ -3,10 +3,11 @@ import { z } from 'zod';
 import {
   DIFFICULTIES,
   SUPPORTED_ROUND_TYPES,
-  connectionsDraftSchema,
-  connectionsPlayableSchema,
-  emptyConnectionsContent,
+  emptyContent,
+  isPlayable,
   makeCodename,
+  parseDraft,
+  questionDraftSchema,
   questionTitle,
 } from 'game';
 import { withFreshName } from './freshNames.js';
@@ -32,7 +33,7 @@ export const questionsRouter = router({
             ownerId: ctx.user.id,
             roundType: input.roundType,
             codename: makeCodename(Math.random),
-            content: emptyConnectionsContent(),
+            content: emptyContent(input.roundType),
           },
         }),
       );
@@ -54,11 +55,13 @@ export const questionsRouter = router({
         },
       });
       if (!question) notFound();
-      // Every save passed the draft schema, so this types it for the editor
-      return {
-        ...question,
-        content: connectionsDraftSchema.parse(question.content),
-      };
+      // Every save passed its round type's draft schema, so this types it
+      // for the editor, narrowing on the round type
+      const typed = parseDraft(question.roundType, question.content);
+      if (!typed) {
+        throw new Error(`Question ${question.id} isn't a draft of its type.`);
+      }
+      return { ...question, ...typed };
     }),
 
   /** The author's questions for My Question Bank, last edited first. */
@@ -81,26 +84,38 @@ export const questionsRouter = router({
   /**
    * Saves the whole draft, as autosave sends it. Any draft saves; whether
    * it's Ready, and its title, are worked out here, so there's no
-   * publishing step and nothing else to type. The latest save wins.
+   * publishing step and nothing else to type. The content must be a draft
+   * of the question's own round type. The latest save wins.
    */
   save: protectedProcedure
     .input(
       z.object({
         id: z.string(),
         difficulty: z.enum(DIFFICULTIES).nullable(),
-        content: connectionsDraftSchema,
+        content: questionDraftSchema,
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const playable = connectionsPlayableSchema.safeParse(
-        input.content,
-      ).success;
+      // A question's round type never changes, so it can be read first
+      const question = await ctx.prisma.question.findFirst({
+        where: { id: input.id, ownerId: ctx.user.id },
+        select: { roundType: true },
+      });
+      if (!question) notFound();
+      const typed = parseDraft(question.roundType, input.content);
+      if (!typed) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: "That isn't content for this question's round type.",
+        });
+      }
+      const playable = isPlayable(typed);
       const saved = await ctx.prisma.question.updateMany({
         where: { id: input.id, ownerId: ctx.user.id },
         data: {
-          title: questionTitle('CONNECTIONS', input.content),
+          title: questionTitle(typed.roundType, typed.content),
           difficulty: input.difficulty,
-          content: input.content,
+          content: typed.content,
           playable,
         },
       });
