@@ -31,7 +31,7 @@ ADR-0002. A Session is an append-only log of host actions, each with a sequence 
 - **Server**: applies each action through the reducer, appends it to the log and caches the resulting state on the session row, in one transaction. An action is accepted only if it's valid in the current state.
 - **Presenter**: renders from the state the server returns. It never applies actions itself.
 - **Preview**: runs the same reducer in memory in the browser. It never calls the server, so it never saves history or records exposure.
-- **Undo**: an `undo` action voids the latest scoring decision that isn't already voided (a judgement, an award or a score correction). The reducer replays the log without voided actions. Undo can be repeated.
+- **Undo**: an `undo` action voids the latest scoring decision that isn't already voided (a judgement, an award or a score correction). The reducer replays the log without voided actions. Undo can be repeated, reaches back to earlier questions, and leaves reveals and navigation alone. A correction is an action apart from an award, adding or taking away 1 to 100 points, so statistics can tell fixes from bonus points; a score may go below zero.
 - **Statistics**: worked out from the log afterwards (clues revealed, time to answer, points). Their definitions can change without migrating data.
 - **Testing**: the reducer is where TDD pays off most, with a test for each rule.
 
@@ -83,7 +83,7 @@ Planned Prisma models; the schema in `prisma/schema.prisma` becomes the truth on
 - **`Round`**: game, position, `type` (one of the four round types, or `MIXED` in Custom games), optional display name.
 - **`RoundEntry`**: round, position, and the question it refers to. Deleting a question leaves the entry with no question: a visible "removed question" slot (§7.4).
 - **`GameSession`**: owner, the game it was started from (none for a casual list made in the bank, or once the game is deleted), the game's name as it started (so History keeps it after the game is deleted, §7.4), `audienceIdentifier`, `ruleset`, `settings`, `snapshot` (JSON, §5.1), cached `state` (JSON), `soundSource`, status (`UNFINISHED` or `FINISHED`, and whether it was completed or ended early), `startedAt`, `finishedAt`.
-- **`SessionAction`**: session, sequence number, type, payload (JSON), timestamp, `voidedBy`.
+- **`SessionAction`**: session, sequence number, type, payload (JSON), timestamp. Which actions an undo voids isn't stored: replaying the log works it out.
 - **`SessionTeam`** and **`SessionParticipant`**: a session's teams by name and order, and the tracked players on each.
 - **`PlayerProfile`**: a name, who created it, and `mergedIntoId` after a merge (§11).
 - **`Exposure`**: player, question, session (none for a manual correction), when first seen, and whether it's automatic or a manual correction (§11).

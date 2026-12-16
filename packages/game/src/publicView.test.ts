@@ -161,4 +161,25 @@ describe('publicView', () => {
       expect(everything(view)).not.toContain(internal);
     }
   });
+
+  it('follows an undo and a correction, without listing what was decided', () => {
+    const decided: HostAction[] = [
+      revealClue,
+      { type: 'JUDGE_ANSWER', teamId: 't-owls', correct: true },
+      { type: 'CORRECT_SCORE', teamId: 't-larks', points: -2 },
+    ];
+
+    const corrected = viewAfter(...decided);
+    expect(corrected.scoreboard).toEqual([
+      { name: 'Owls', score: 5 },
+      { name: 'Larks', score: -2 },
+    ]);
+    expect(viewAfter(...decided, { type: 'UNDO' }).scoreboard).toEqual([
+      { name: 'Owls', score: 5 },
+      { name: 'Larks', score: 0 },
+    ]);
+    for (const internal of ['decisions', 'CORRECT_SCORE', 'JUDGE_ANSWER']) {
+      expect(everything(corrected)).not.toContain(internal);
+    }
+  });
 });

@@ -8,6 +8,15 @@ export type Team = { id: string; name: string };
 /** What a team was judged on the current question, and scored for it. */
 export type Verdict = { teamId: string; correct: boolean; points: number };
 
+/** What the host decided by judging, awarding or correcting a score. */
+type Decided = { teamId: string; points: number } & (
+  | { type: 'JUDGE_ANSWER'; correct: boolean }
+  | { type: 'AWARD_POINTS' | 'CORRECT_SCORE' }
+);
+
+/** A scoring decision, with the round and question it was made on, from 0. */
+export type ScoringDecision = Decided & { round: number; question: number };
+
 /**
  * Where play is, what of the current question is revealed, and the score.
  * The explanation never is revealed: it's a note for the host.
@@ -22,6 +31,11 @@ export type SessionState = {
   teams: (Team & { score: number })[];
   /** The teams judged on the current question, in the order they were */
   verdicts: Verdict[];
+  /**
+   * The whole session's scoring decisions, oldest first, without those
+   * undo has voided: the last is the one it would void next
+   */
+  decisions: ScoringDecision[];
 };
 
 /** Everything the host can do, checked where it arrives from outside. */
@@ -43,9 +57,28 @@ export const hostActionSchema = z.discriminatedUnion('type', [
     teamId: z.string().max(100),
     points: z.number().int().min(1).max(100),
   }),
+  /** A score put right by hand: points added, or taken away if negative */
+  z.object({
+    type: z.literal('CORRECT_SCORE'),
+    teamId: z.string().max(100),
+    points: z
+      .number()
+      .int()
+      .min(-100)
+      .max(100)
+      .refine((points) => points !== 0),
+  }),
+  /** Voids the latest scoring decision not already voided */
+  z.object({ type: z.literal('UNDO') }),
 ]);
 
 export type HostAction = z.infer<typeof hostActionSchema>;
+
+/**
+ * An action whose effect follows from the state alone. Undo's doesn't: it
+ * takes the Action Log, replayed by `reduce`.
+ */
+export type StateAction = Exclude<HostAction, { type: 'UNDO' }>;
 
 /** An action that can't be taken in the state it was sent in. */
 export class InvalidActionError extends Error {
@@ -65,6 +98,7 @@ export function initialState(teams: Team[]): SessionState {
     connectionRevealed: false,
     teams: teams.map(({ id, name }) => ({ id, name, score: 0 })),
     verdicts: [],
+    decisions: [],
   };
 }
 
@@ -94,7 +128,7 @@ export function applyAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
-  action: HostAction,
+  action: StateAction,
 ): SessionState {
   const question = currentQuestion(snapshot, state);
   switch (action.type) {
@@ -145,7 +179,12 @@ export function applyAction(
           : 0;
       return {
         ...state,
-        teams: withPoints(state, action.teamId, points),
+        ...withDecision(state, {
+          type: 'JUDGE_ANSWER',
+          teamId: action.teamId,
+          correct: action.correct,
+          points,
+        }),
         verdicts: [
           ...state.verdicts,
           { teamId: action.teamId, correct: action.correct, points },
@@ -153,11 +192,9 @@ export function applyAction(
       };
     }
     case 'AWARD_POINTS':
+    case 'CORRECT_SCORE':
       checkTeam(state, action.teamId);
-      return {
-        ...state,
-        teams: withPoints(state, action.teamId, action.points),
-      };
+      return { ...state, ...withDecision(state, action) };
   }
 }
 
@@ -167,11 +204,20 @@ function checkTeam(state: SessionState, teamId: string) {
   }
 }
 
-/** The teams, with `points` added to one of them. */
-function withPoints(state: SessionState, teamId: string, points: number) {
-  return state.teams.map((team) =>
-    team.id === teamId ? { ...team, score: team.score + points } : team,
-  );
+/** What a scoring decision on the current question changes. */
+function withDecision(
+  state: SessionState,
+  decision: Decided,
+): Pick<SessionState, 'teams' | 'decisions'> {
+  const { round, question } = state;
+  return {
+    teams: state.teams.map((team) =>
+      team.id === decision.teamId
+        ? { ...team, score: team.score + decision.points }
+        : team,
+    ),
+    decisions: [...state.decisions, { ...decision, round, question }],
+  };
 }
 
 /** Whether `action` can be taken now, as the presenter's controls show. */
@@ -181,6 +227,7 @@ export function canTake(
   state: SessionState,
   action: HostAction,
 ): boolean {
+  if (action.type === 'UNDO') return state.decisions.length > 0;
   try {
     applyAction(snapshot, settings, state, action);
     return true;
@@ -210,14 +257,50 @@ export function nextAction(
   );
 }
 
-/** A session's state: its Action Log replayed over its Snapshot. */
+/** Every kind of scoring decision, which are the actions undo can void. */
+const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
+  JUDGE_ANSWER: true,
+  AWARD_POINTS: true,
+  CORRECT_SCORE: true,
+};
+
+/**
+ * The log's actions that still count: each undo voids the latest scoring
+ * decision before it not already voided, even from an earlier question.
+ */
+function withoutVoided(actions: HostAction[]): StateAction[] {
+  const counting: StateAction[] = [];
+  for (const action of actions) {
+    if (action.type === 'UNDO') {
+      const latest = counting.findLastIndex(
+        (made) => made.type in SCORING_DECISIONS,
+      );
+      if (latest === -1) refuse('There is no scoring decision to undo.');
+      counting.splice(latest, 1);
+    } else {
+      counting.push(action);
+    }
+  }
+  return counting;
+}
+
+/**
+ * A session's state: its Action Log replayed over its Snapshot, without
+ * the actions undo has voided (ADR-0002).
+ *
+ * Leaving those out never makes a later action invalid: undo voids the
+ * latest decision first, so no later one that counts was made with it in
+ * force, and reveals and navigation don't depend on scores or verdicts.
+ * Anything that comes to depend on them, such as milestone 4's steals,
+ * must keep this true.
+ */
 export function reduce(
   snapshot: Snapshot,
   settings: GameSettings,
   teams: Team[],
   actions: HostAction[],
 ): SessionState {
-  return actions.reduce(
+  return withoutVoided(actions).reduce(
     (state, action) => applyAction(snapshot, settings, state, action),
     initialState(teams),
   );

@@ -65,6 +65,7 @@ describe('a session', () => {
         { id: 't-larks', name: 'Larks', score: 0 },
       ],
       verdicts: [],
+      decisions: [],
     });
     expect(play()).toEqual(initialState([owls, larks]));
   });
@@ -240,6 +241,211 @@ describe('awarding points by hand', () => {
     for (const points of [0, -1, 1.5]) {
       expect(awarding(points)).toBe(false);
     }
+  });
+});
+
+const undo: HostAction = { type: 'UNDO' };
+
+describe('undoing a scoring decision', () => {
+  it('voids a judgement: its points go, and the team can be judged again', () => {
+    expect(play(revealClue, judge(owls, true), undo)).toEqual(play(revealClue));
+    expect(
+      scores(play(revealClue, judge(owls, true), undo, judge(larks, true))),
+    ).toEqual([
+      ['Owls', 0],
+      ['Larks', 5],
+    ]);
+  });
+
+  it('voids the two latest decisions when taken twice, in order', () => {
+    const decided = [
+      revealClue,
+      judge(owls, false),
+      judge(larks, true),
+      award(owls, 2),
+    ];
+
+    expect(scores(play(...decided, undo))).toEqual([
+      ['Owls', 0],
+      ['Larks', 5],
+    ]);
+    const twice = play(...decided, undo, undo);
+    expect(scores(twice)).toEqual([
+      ['Owls', 0],
+      ['Larks', 0],
+    ]);
+    expect(twice.verdicts).toEqual([
+      { teamId: 't-owls', correct: false, points: 0 },
+    ]);
+  });
+
+  it('passes over what is already voided, to the latest that still counts', () => {
+    const state = play(
+      award(owls, 1),
+      award(owls, 2),
+      undo,
+      award(owls, 4),
+      undo,
+      undo,
+    );
+
+    expect(scores(state)[0]).toEqual(['Owls', 0]);
+  });
+
+  it('leaves reveals and navigation alone, reaching back to an earlier question', () => {
+    const state = play(
+      revealClue,
+      revealClue,
+      judge(owls, true),
+      revealConnection,
+      nextQuestion,
+      revealClue,
+      undo,
+    );
+
+    expect(state).toEqual(
+      play(revealClue, revealClue, revealConnection, nextQuestion, revealClue),
+    );
+    expect(state).toMatchObject({ question: 1, cluesRevealed: 1 });
+  });
+
+  it('keeps the points of a judgement made after an undone one', () => {
+    const state = play(
+      revealClue,
+      judge(owls, true),
+      undo,
+      revealClue,
+      judge(owls, true),
+      hideClue,
+    );
+
+    expect(scores(state)[0]).toEqual(['Owls', 3]);
+  });
+
+  it('is refused with nothing left to void', () => {
+    expect(() => play(undo)).toThrow(InvalidActionError);
+    expect(() => play(revealClue, revealConnection, undo)).toThrow(
+      InvalidActionError,
+    );
+    expect(() => play(award(owls, 1), undo, undo)).toThrow(InvalidActionError);
+  });
+
+  it('can be taken only while a decision is left to void', () => {
+    const can = (...actions: HostAction[]) =>
+      canTake(snapshot, competitive, play(...actions), undo);
+
+    expect(can()).toBe(false);
+    expect(can(revealClue)).toBe(false);
+    expect(can(revealClue, judge(owls, false))).toBe(true);
+    expect(can(award(owls, 1), nextQuestion)).toBe(true);
+    expect(can(award(owls, 1), award(owls, 1), undo)).toBe(true);
+    expect(can(award(owls, 1), undo)).toBe(false);
+  });
+});
+
+const correctScore = (team: { id: string }, points: number): HostAction => ({
+  type: 'CORRECT_SCORE',
+  teamId: team.id,
+  points,
+});
+
+describe('correcting a score by hand', () => {
+  it('adds or takes away points, below zero too, leaving judging as it was', () => {
+    const state = play(
+      revealClue,
+      judge(owls, true),
+      correctScore(owls, -2),
+      correctScore(larks, -3),
+      correctScore(larks, 1),
+    );
+
+    expect(scores(state)).toEqual([
+      ['Owls', 3],
+      ['Larks', -2],
+    ]);
+    expect(state.verdicts).toEqual([
+      { teamId: 't-owls', correct: true, points: 5 },
+    ]);
+  });
+
+  it('can be undone, listed as what it was', () => {
+    const corrected = play(award(owls, 1), correctScore(owls, -4));
+
+    expect(corrected.decisions.at(-1)).toEqual({
+      type: 'CORRECT_SCORE',
+      teamId: 't-owls',
+      points: -4,
+      round: 0,
+      question: 0,
+    });
+    expect(play(award(owls, 1), correctScore(owls, -4), undo)).toEqual(
+      play(award(owls, 1)),
+    );
+  });
+
+  it('refuses a team not in the session', () => {
+    expect(() => play(correctScore({ id: 't-wrens' }, 1))).toThrow(
+      InvalidActionError,
+    );
+  });
+
+  it('takes only a whole number of points from -100 to 100, and not 0', () => {
+    const correcting = (points: number) =>
+      hostActionSchema.safeParse(correctScore(owls, points)).success;
+
+    for (const points of [-100, -1, 1, 100]) {
+      expect(correcting(points)).toBe(true);
+    }
+    for (const points of [-101, -1.5, 0, 0.5, 101]) {
+      expect(correcting(points)).toBe(false);
+    }
+  });
+});
+
+describe('the scoring decisions', () => {
+  it('lists what was decided, for which team, its points and its question, oldest first', () => {
+    const state = play(
+      revealClue,
+      judge(owls, false),
+      revealClue,
+      judge(larks, true),
+      nextQuestion,
+      award(owls, 2),
+    );
+
+    expect(state.decisions).toEqual([
+      {
+        type: 'JUDGE_ANSWER',
+        correct: false,
+        teamId: 't-owls',
+        points: 0,
+        round: 0,
+        question: 0,
+      },
+      {
+        type: 'JUDGE_ANSWER',
+        correct: true,
+        teamId: 't-larks',
+        points: 3,
+        round: 0,
+        question: 0,
+      },
+      {
+        type: 'AWARD_POINTS',
+        teamId: 't-owls',
+        points: 2,
+        round: 0,
+        question: 1,
+      },
+    ]);
+  });
+
+  it('leaves out the voided ones', () => {
+    const state = play(award(owls, 1), award(larks, 2), undo);
+
+    expect(state.decisions).toEqual([
+      expect.objectContaining({ teamId: 't-owls', points: 1 }),
+    ]);
   });
 });
 

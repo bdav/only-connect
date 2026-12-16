@@ -469,6 +469,101 @@ describe('PresenterPage', () => {
       });
     });
 
+    it('corrects a score by hand, taking points away too', async () => {
+      act.mockResolvedValue(start());
+      const user = await renderPresenter();
+      const points = within(team('Larks')).getByRole('spinbutton', {
+        name: 'Correction for Larks',
+      });
+      expect(button('Larks', 'Make correction')).toBeDisabled();
+
+      await user.type(points, '0');
+      expect(button('Larks', 'Make correction')).toBeDisabled();
+      await user.clear(points);
+      await user.type(points, '-2');
+      await user.click(button('Larks', 'Make correction'));
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'CORRECT_SCORE', teamId: 't-larks', points: -2 },
+      });
+    });
+
+    const decisions = () =>
+      within(
+        screen.getByRole('list', { name: 'Recent scoring decisions' }),
+      ).getAllByRole('listitem');
+
+    it('undoes the latest decision, listed beside it', async () => {
+      act.mockResolvedValue(start());
+      showing({
+        decisions: [
+          {
+            type: 'JUDGE_ANSWER',
+            correct: true,
+            teamId: 't-larks',
+            points: 3,
+            round: 0,
+            question: 0,
+          },
+        ],
+      });
+      const user = await renderPresenter({ uncover: false });
+
+      expect(decisions()).toHaveLength(1);
+      await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'UNDO' },
+      });
+    });
+
+    it('offers no undo while there is nothing to void', async () => {
+      await renderPresenter();
+
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+      expect(
+        screen.queryByRole('list', { name: 'Recent scoring decisions' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('lists the last 5 decisions, newest first, each with its team, points and question', async () => {
+      const on = (question: number) => ({ round: 0, question });
+      showing({
+        question: 1,
+        decisions: [
+          { type: 'AWARD_POINTS', teamId: 't-owls', points: 9, ...on(0) },
+          {
+            type: 'JUDGE_ANSWER',
+            correct: false,
+            teamId: 't-owls',
+            points: 0,
+            ...on(0),
+          },
+          {
+            type: 'JUDGE_ANSWER',
+            correct: true,
+            teamId: 't-larks',
+            points: 3,
+            ...on(0),
+          },
+          { type: 'AWARD_POINTS', teamId: 't-owls', points: 2, ...on(1) },
+          { type: 'CORRECT_SCORE', teamId: 't-larks', points: -1, ...on(1) },
+          { type: 'CORRECT_SCORE', teamId: 't-owls', points: 4, ...on(1) },
+        ],
+      });
+      await renderPresenter();
+
+      expect(decisions().map((decision) => decision.textContent)).toEqual([
+        'Owls: correction, +4 · Round 1, question 2',
+        'Larks: correction, −1 · Round 1, question 2',
+        'Owls: award, +2 · Round 1, question 2',
+        'Larks: right, +3 · Round 1, question 1',
+        'Owls: wrong, 0 · Round 1, question 1',
+      ]);
+    });
+
     it('works the same for one cooperative team', async () => {
       act.mockResolvedValue(start());
       showing({

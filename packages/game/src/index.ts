@@ -62,7 +62,9 @@ export {
   nextAction,
   reduce,
   type HostAction,
+  type ScoringDecision,
   type SessionState,
+  type StateAction,
   type Team,
   type Verdict,
 } from './session.js';

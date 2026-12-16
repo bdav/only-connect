@@ -7,9 +7,9 @@ import { type SupportedRoundType } from './roundTypes.js';
  * What the audience may see of a session: where play is, what of the
  * current question the host has revealed, and the scores. The server works
  * it out and sends only this, so hidden clues, the connection before it's
- * out, every explanation and upcoming questions never reach the audience's
- * browser (ADR-0001). Built field by field, never by copying and removing, so
- * nothing new reaches it by accident.
+ * out, every explanation, the scoring decisions and upcoming questions
+ * never reach the audience's browser (ADR-0001). Built field by field,
+ * never by copying and removing, so nothing new reaches it by accident.
  */
 export type PublicView = {
   /** The current round and question, from 0 */
