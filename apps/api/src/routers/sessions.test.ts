@@ -459,6 +459,46 @@ describe("a session's snapshot", () => {
     ).toEqual([[finished.codename]]);
   });
 
+  it('holds the whole game, however its start falls among saves of it', async () => {
+    const author = await makeAuthor();
+    const questions = [await makeQuestion(author), await makeQuestion(author)];
+    const questionIds = questions.map((question) => question.id);
+    const gameId = await makeGame(author, [questionIds]);
+
+    // Saved over and over until every start is done, so starts fall at every
+    // point of a save
+    let starting = true;
+    const saving = (async () => {
+      while (starting) {
+        await callerFor(author).games.save({
+          id: gameId,
+          name: 'Friday night',
+          rounds: [{ type: 'CONNECTIONS', questionIds }],
+        });
+      }
+    })();
+    const started: { id: string }[] = [];
+    try {
+      for (let time = 0; time < 200; time++) {
+        started.push(
+          await callerFor(author).sessions.start({ gameId, ...twoTeams }),
+        );
+      }
+    } finally {
+      starting = false;
+      await saving;
+    }
+
+    for (const { id } of started) {
+      const { snapshot } = await callerFor(author).sessions.get({ id });
+      expect(
+        snapshot.rounds.map((round) =>
+          round.questions.map((question) => question.id),
+        ),
+      ).toEqual([questionIds]);
+    }
+  });
+
   it('refuses to start a game with nothing ready to play', async () => {
     const author = await makeAuthor();
     const unfinished = await makeQuestion(author, {
