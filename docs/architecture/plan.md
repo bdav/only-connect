@@ -82,7 +82,7 @@ Planned Prisma models; the schema in `prisma/schema.prisma` becomes the truth on
 - **`Game`**: owner, name, `ruleset` (`CLASSIC` or `CUSTOM`), default `settings` (JSON), `archivedAt`.
 - **`Round`**: game, position, `type` (one of the four round types, or `MIXED` in Custom games), optional display name.
 - **`RoundEntry`**: round, position, and the question it refers to. Deleting a question leaves the entry with no question: a visible "removed question" slot (§7.4).
-- **`GameSession`**: owner, the game it was started from (none for a casual list made in the bank), `audienceIdentifier`, `ruleset`, `settings`, `snapshot` (JSON, §5.1), cached `state` (JSON), `soundSource`, status (`UNFINISHED` or `FINISHED`, and whether it was completed or ended early), `startedAt`, `finishedAt`.
+- **`GameSession`**: owner, the game it was started from (none for a casual list made in the bank, or once the game is deleted), the game's name as it started (so History keeps it after the game is deleted, §7.4), `audienceIdentifier`, `ruleset`, `settings`, `snapshot` (JSON, §5.1), cached `state` (JSON), `soundSource`, status (`UNFINISHED` or `FINISHED`, and whether it was completed or ended early), `startedAt`, `finishedAt`.
 - **`SessionAction`**: session, sequence number, type, payload (JSON), timestamp, `voidedBy`.
 - **`SessionTeam`** and **`SessionParticipant`**: a session's teams by name and order, and the tracked players on each.
 - **`PlayerProfile`**: a name, who created it, and `mergedIntoId` after a merge (§11).
@@ -199,11 +199,15 @@ Custom starts at casual defaults and can be started without opening **Advanced**
 
 Each question type keeps its traditional points whatever the game's structure: Connections 5/3/2/1, Sequences 5/3/2, walls by groups, connections and bonus, Missing Vowels +1. A cooperative team builds up one total. Switching between cooperative and competitive only changes the number of teams. Classic requires 2 teams and its required structure; cooperative play is Custom only.
 
-### 7.4 Incomplete, archived, deleted and duplicated questions
+### 7.4 Incomplete, archived, deleted and duplicated questions and games
+
+Questions and games are put away the same way. Archiving is the everyday action: one click, no confirmation, and an undo notice, since it can be undone. Deleting is permanent, so it asks first.
 
 - **Pre-flight**: starting a session from a game with incomplete or removed questions lists them by codename. The host can fix them or **start anyway**; those questions are left out of the snapshot. Classic warns about the shortfall but still allows the start.
-- **Archiving**: hides a question from the bank and from adding to games. It stays in the games that already use it, and its history is kept. Archiving can be undone.
-- **Deleting**: needs confirmation, and says which games use the question. Afterwards each of those games shows a "removed question" slot, which counts as incomplete. Sessions that already happened keep their snapshot. Cancelling changes nothing.
+- **Archiving a question**: hides it from the bank and from adding to games. It stays in the games that already use it, and its history is kept. Archiving can be undone.
+- **Deleting a question**: needs confirmation, and says which games use it. Afterwards each of those games shows a "removed question" slot, which counts as incomplete. Sessions that already happened keep their snapshot. Cancelling changes nothing.
+- **Archiving a game**: moves it from My Games to its Archived view, which restores it. History still links to it, and it can still be played again.
+- **Deleting a game**: from the Archived view, with confirmation; a draft that was never played can also be deleted from My Games, as Create Game makes one straight away. Its sessions keep their snapshot and the game's name, so History still lists them; playing one again replays its snapshot.
 - **Duplicating a game**: the copy refers to the same questions; nothing is forked.
 - **Duplicating a question**: an independent copy with a new codename.
 
@@ -215,7 +219,7 @@ Each question type keeps its traditional points whatever the game's structure: C
 
 ## 9. Navigation
 
-Home is **My Games**, with Create Game and Play actions and each game's draft or ready status, plus links to My Question Bank and Play History. The admin area is separate, at `/admin`. History lists unfinished and finished sessions; an unfinished one can be resumed, and any game can be played again as a new session.
+Home is **My Games**, with Create Game and Play actions, each game's draft or ready status and an Archived view, plus links to My Question Bank and Play History. The admin area is separate, at `/admin`. History lists unfinished and finished sessions; an unfinished one can be resumed, and any game can be played again as a new session.
 
 ## 10. Access and the admin area
 
@@ -256,8 +260,7 @@ The Implementation Order in `CLAUDE.md` lists the tickets. Milestones 1–3 have
 1. **Walking skeleton**: the scaffold, CI and deploy, sign-in with invite links, a text-only Connections question, a game of ordered rounds (each of one type), a session with the action log, presenter and audience over SSE with the Audience Identifier.
 2. **Engine core**: teams, scoring, undo, the timer, overrides, and pausing on reopen (the PRD's recovery check, minus the wall).
 3. **The other rounds**: Sequences, then Missing Vowels (with its spacing tools), then the Connecting Wall. Each is a full slice from authoring through play.
-4. **Game builder and rulesets**: the Classic template and its validation; renaming, duplicating and reordering rounds; mixed rounds and casual lists; the settings and their UI, with automatic timers; Selection Symbols, steals and ties; pre-flight; preview; and duplicating games.
-
+4. **Game builder and rulesets**: the Classic template and its validation; renaming, duplicating and reordering rounds; mixed rounds and casual lists; the settings and their UI, with automatic timers; Selection Symbols, steals and ties; pre-flight; preview; duplicating games; and archiving, restoring and deleting games.
 5. **Bank**: search, filters, tags, codenames throughout, archiving, deleting and duplicating questions.
 6. **Media**: the design session on limits first, then images (crop) and audio (trim) through to audience playback, and the Sound Source.
 7. **Hosting modes**: single-screen with Peek, and opening an audience window from the presenter.

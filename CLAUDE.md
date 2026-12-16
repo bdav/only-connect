@@ -44,7 +44,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [ ] #18 Play a Connecting Wall
 4. Game builder and rulesets
    - [ ] Break milestone 4 into tickets, confirming `plan.md` §7.2's tie-break and Missing Vowels count details (with the maintainer; stop and ask)
-   - Tentative: the Classic template and its validation; renaming, duplicating and reordering rounds; mixed rounds and casual lists; settings and automatic timers; Selection Symbols, steals and ties; Pre-flight; preview; duplicating games
+   - Tentative: the Classic template and its validation; renaming, duplicating and reordering rounds; mixed rounds and casual lists; settings and automatic timers; Selection Symbols, steals and ties; Pre-flight; preview; duplicating games; archiving, restoring and deleting games
 5. Bank
    - [ ] Break milestone 5 into tickets (with the maintainer; stop and ask)
    - Tentative: search, filters and tags; codenames throughout; archiving, deleting and duplicating questions; playing questions from the bank
