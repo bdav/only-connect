@@ -29,6 +29,7 @@ type Places = Map<string, { x: number; y: number }>;
 export class SlidingTiles extends Component<Props> {
   private container = createRef<HTMLDivElement>();
   private slides: Animation[] = [];
+  private starting = 0;
 
   private tiles() {
     return [
@@ -47,8 +48,8 @@ export class SlidingTiles extends Component<Props> {
 
   componentDidUpdate(_: Props, __: unknown, places: Places | null) {
     if (!places) return;
+    cancelAnimationFrame(this.starting);
     this.slides.forEach((slide) => slide.cancel());
-    // Measured before any starts, as a slide moves what it's measuring
     const moves = this.tiles().flatMap(({ key, element }) => {
       const from = places.get(key);
       if (!from) return [];
@@ -56,16 +57,24 @@ export class SlidingTiles extends Component<Props> {
       const [x, y] = [from.x - to.x, from.y - to.y];
       return x || y ? [{ element, x, y }] : [];
     });
-    this.slides = moves.map(({ element, x, y }) =>
-      element.animate(
-        [
-          { transform: `translate(${x}px, ${y}px)`, boxShadow: LIFTED },
-          { boxShadow: LIFTED, offset: 0.8 },
-          { transform: 'none', boxShadow: 'none' },
-        ],
-        { duration: SLIDE_MS, easing: 'ease-in-out' },
-      ),
-    );
+    // Before the next paint, but after focus moves with this change, so the
+    // page scrolls to where the focused tile ends up, not where it starts
+    this.starting = requestAnimationFrame(() => {
+      this.slides = moves.map(({ element, x, y }) =>
+        element.animate(
+          [
+            { transform: `translate(${x}px, ${y}px)`, boxShadow: LIFTED },
+            { boxShadow: LIFTED, offset: 0.8 },
+            { transform: 'none', boxShadow: 'none' },
+          ],
+          { duration: SLIDE_MS, easing: 'ease-in-out' },
+        ),
+      );
+    });
+  }
+
+  componentWillUnmount() {
+    cancelAnimationFrame(this.starting);
   }
 
   render() {

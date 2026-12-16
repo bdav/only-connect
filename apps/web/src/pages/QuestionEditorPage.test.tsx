@@ -569,11 +569,16 @@ describe("a wall's preview", () => {
   describe('as tiles move', () => {
     /** Each slide started: the tile's text, and where it starts from. */
     let slides: { text: string | null; from: unknown }[];
+    /** What had focus as the first of them started. */
+    let focusedAsTheyStart: string | null;
+    /** Waits out the moment before tiles start to slide. */
+    const nextFrame = () => act(() => vi.advanceTimersByTimeAsync(20));
 
     // jsdom lays nothing out, so tiles are 100px squares, 4 to a row, in the
     // order they come on the page
     beforeEach(() => {
       slides = [];
+      focusedAsTheyStart = null;
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
         function (this: Element) {
           const at = [...document.querySelectorAll('[data-tile]')].indexOf(
@@ -588,6 +593,9 @@ describe("a wall's preview", () => {
         },
       );
       Element.prototype.animate = function (this: Element, keyframes) {
+        if (slides.length === 0) {
+          focusedAsTheyStart = document.activeElement!.textContent;
+        }
         slides.push({
           text: this.textContent,
           from: (keyframes as Keyframe[])[0]!.transform,
@@ -603,8 +611,10 @@ describe("a wall's preview", () => {
       const user = openWall(completeWall);
 
       await pick(user, 'John', 'Stephen', 'Harold');
+      await nextFrame();
       expect(slides).toEqual([]);
       await pick(user, 'Alfred');
+      await nextFrame();
 
       // The second row and the first change places; the others stay put
       expect(slides).toEqual([
@@ -619,6 +629,15 @@ describe("a wall's preview", () => {
       ]);
     });
 
+    it('moves focus first, so the page scrolls to where the clue ends up', async () => {
+      const user = openWall(completeWall);
+
+      await pick(user, 'John', 'Stephen', 'Harold', 'Alfred');
+      await nextFrame();
+
+      expect(focusedAsTheyStart).toBe('Trent');
+    });
+
     it('slides them for the solution too, but not as a connection is revealed', async () => {
       randomDraws(0);
       const user = openWall(completeWall);
@@ -626,6 +645,7 @@ describe("a wall's preview", () => {
       await user.click(
         preview().getByRole('button', { name: 'Show solution' }),
       );
+      await nextFrame();
       // Written first but shuffled last, it crosses the whole wall
       expect(slides).toContainEqual({
         text: 'Trent',
@@ -634,6 +654,7 @@ describe("a wall's preview", () => {
 
       slides = [];
       await user.click(reveal(1));
+      await nextFrame();
       expect(slides).toEqual([]);
     });
 
@@ -642,6 +663,7 @@ describe("a wall's preview", () => {
       const user = openWall(completeWall);
 
       await pick(user, 'John', 'Stephen', 'Harold', 'Alfred');
+      await nextFrame();
 
       expect(slides).toEqual([]);
       expect(cluesFound(1)).toEqual(['John', 'Stephen', 'Harold', 'Alfred']);
