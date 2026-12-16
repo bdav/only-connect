@@ -104,6 +104,7 @@ When grilling, writing a spec or breaking work into tickets, think in a dependen
 - `pnpm --filter game test`, `pnpm --filter api test`, `pnpm --filter web test`: one package's; add `test:watch` instead of `test` to watch
 - One file: `pnpm --filter api exec vitest run src/app.test.ts`
 - `pnpm e2e`: the Playwright journeys (`e2e/`, `playwright.config.ts`), presenter and audience in two browser contexts, playing the seed's game, so run `pnpm db:seed` first. They use a running `pnpm dev`, or start the API and web app themselves, on the ports in `.env` (`PORT`, `WEB_PORT`). Install Chromium once per machine: `pnpm exec playwright install chromium`
+- Hunting a journey that only sometimes fails: `pnpm e2e --retries=0 --repeat-each=10 --trace=on`, or the same on CI's machines with `gh workflow run ci.yml --ref <branch> -f diagnose=true`, for a pushed branch, which only the maintainer runs. It uploads Playwright's report with every trace, passes included
 
 ### Checks
 
@@ -166,7 +167,7 @@ The plan for what's still to come is in `docs/architecture/plan.md`.
 - **Playwright** (`e2e/`): the `setup` project signs the seed's dev user in once and stores it (`e2e/.auth/`, ignored), as signing in is rate limited; a presenter's context loads it, and an audience's is a fresh one, signed out. `e2e/audience.spec.ts` reads what the audience receives over Server-Sent Events through the Chrome DevTools Protocol (`Network.eventSourceMessageReceived`), so it runs in Chromium only.
 - **Engine tests** sit beside the code in `packages/game/src`, with no mocks: it's pure. Pass randomness in as values to make it predictable (`drawing` in `codenames.test.ts`); API tests that need given codenames mock `makeCodename` with `vi.mock('game')`, as `questions.test.ts` does, not `Math.random`, which Prisma's ids also draw on.
 - **Hooks with timers**: `renderHook` under `StrictMode`, as the app runs, with fake timers, as `useAutosave.test.ts` does.
-- **CI** (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request: typecheck, lint with a Prettier check, the game, web and API tests, and the Playwright journeys, each a job of its own sharing `.github/actions/setup`, the API tests and the journeys with a Postgres service (the journeys migrate and seed it, and upload Playwright's report when they fail). Keep it free of secrets; the repository is public.
+- **CI** (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request: typecheck, lint with a Prettier check, the game, web and API tests, and the Playwright journeys, each a job of its own sharing `.github/actions/setup`, the API tests and the journeys with a Postgres service (the journeys migrate and seed it, and upload Playwright's report when they fail). A failed journey is retried once, so a flaky one can pass: a run started by hand with `diagnose` changes only the journeys' job, to 10 runs of each with no retries. Keep it free of secrets; the repository is public.
 
 ## TDD Workflow
 

@@ -9,6 +9,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand: `diagnose` hunts for journeys that only sometimes fail
+  # (CLAUDE.md's Commands)
+  workflow_dispatch:
+    inputs:
+      diagnose:
+        description: Run each journey 10 times with no retries, and keep every trace
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -111,9 +119,11 @@ jobs:
       - run: pnpm db:deploy
       - run: pnpm db:seed
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm e2e
+      # Diagnosing, a journey that fails even once fails the job, and the
+      # passes' traces are kept too, to compare with it
+      - run: pnpm e2e ${{ inputs.diagnose && '--retries=0 --repeat-each=10 --trace=on' || '' }}
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() || inputs.diagnose
         with:
           name: playwright-report
           path: playwright-report
