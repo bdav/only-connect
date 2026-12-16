@@ -175,11 +175,12 @@ Classic follows the TV show's mechanics, though not its look. Every Classic sett
 - **Sequences**: 6 questions. Teams see up to 3 clues and name the 4th, scoring 5, 3 or 2 for 1, 2 or 3 clues showing. Steals as in Connections.
 - **Connecting Wall**: 2 walls, one per team, each 16 clues with a 2:30 timer. Once 2 groups are solved the team has 3 lives. Each group found scores 1, each connection named scores 1, and finding all four groups adds a 2-point bonus, for a maximum of 10. The host adjudicates alternative valid groupings by hand.
 - **Missing Vowels**: 4 categories of 4 phrases and a 2-minute round timer. Teams answer when they like and the host clicks the team that answered. A correct answer scores +1. A wrong one scores −1, and the other team can then steal for +1.
+- **Buzzing and the clock**: in Phase 1 teams buzz by speaking up. The host records a buzz by pressing that team's **Buzz**, a "team answered" action, which phone buzzers will report the same way in Phase 2 (§15). In Connections and Sequences the 40-second clock starts by itself as the first clue is revealed; a buzz stops it and fixes the points at the clues showing, and the host then judges Right or Wrong. Judging without a recorded buzz counts as one. A steal isn't timed. The wall's 2:30 starts as the wall appears and stops when it's solved or the lives run out; its connections are asked afterwards, untimed. Missing Vowels' 2-minute clock runs for the whole round; the host clicks the team that answered, as above. The host can still start, pause, reset or set any clock by hand.
 - **Skipping**: only by host override.
 - **Ties**: one extra Missing Vowels phrase; the first team to answer it correctly wins, and a wrong answer loses.
 - The host can correct any score by hand and undo any scoring decision.
 
-To confirm when milestone 4 is broken into tickets: where the tie-break phrase comes from (proposed: an optional tie-break slot in the Classic template's Missing Vowels round, and a declared draw if it's empty), and whether a Missing Vowels category with other than 4 phrases is a Classic validation warning (proposed: yes).
+To confirm when milestone 4 is broken into tickets: whether recording a buzz is its own step before judging (proposed: yes, so the clock stops as the team speaks, not as the host decides), whether a buzz pauses Missing Vowels' round clock (proposed: no, as on the show), where the tie-break phrase comes from (proposed: an optional tie-break slot in the Classic template's Missing Vowels round, and a declared draw if it's empty), and whether a Missing Vowels category with other than 4 phrases is a Classic validation warning (proposed: yes).
 
 ### 7.3 Custom settings
 
@@ -196,6 +197,8 @@ Custom starts at casual defaults and can be started without opening **Advanced**
 | Wall mistakes            | Unlimited or 3 lives                           | Unlimited   |
 | Missing Vowels penalties | On or off                                      | Off         |
 | Skipping                 | Allowed, or by host override only              | Allowed     |
+
+Traditional timers start and stop as Classic's do (§7.2), as do timers of a set number of seconds; with timers off, the host can still run a question's timer by hand, as since #10. Recording a buzz works whatever the timer setting.
 
 Each question type keeps its traditional points whatever the game's structure: Connections 5/3/2/1, Sequences 5/3/2, walls by groups, connections and bonus, Missing Vowels +1. A cooperative team builds up one total. Switching between cooperative and competitive only changes the number of teams, 1 or 2: there's no game of 3 or 4 teams. The host chooses at session start, naming the team or teams. Classic requires 2 teams and its required structure; cooperative play is Custom only.
 
