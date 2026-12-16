@@ -36,23 +36,9 @@ function noSessionAtLink(): never {
   });
 }
 
-/** The parts of a stored session the reducer needs. */
-function stored(session: {
-  settings: Prisma.JsonValue;
-  snapshot: Prisma.JsonValue;
-  state: Prisma.JsonValue;
-}) {
-  return {
-    settings: gameSettingsSchema.parse(session.settings),
-    // Written only by `start` and `act`, from the engine's own types
-    snapshot: session.snapshot as unknown as Snapshot,
-    state: session.state as unknown as SessionState,
-  };
-}
-
 /** A session's Action Log, in the order the host took its actions. */
-async function actionLog(tx: Prisma.TransactionClient, sessionId: string) {
-  const logged = await tx.sessionAction.findMany({
+async function actionLog(db: Prisma.TransactionClient, sessionId: string) {
+  const logged = await db.sessionAction.findMany({
     where: { sessionId },
     orderBy: { sequence: 'asc' },
     select: { type: true, payload: true },
@@ -60,6 +46,38 @@ async function actionLog(tx: Prisma.TransactionClient, sessionId: string) {
   return logged.map(({ type, payload }) =>
     hostActionSchema.parse({ type, ...(payload as Prisma.JsonObject) }),
   );
+}
+
+/** The parts of a stored session the reducer needs. */
+async function stored(
+  db: Prisma.TransactionClient,
+  session: {
+    id: string;
+    settings: Prisma.JsonValue;
+    snapshot: Prisma.JsonValue;
+    state: Prisma.JsonValue;
+  },
+) {
+  const settings = gameSettingsSchema.parse(session.settings);
+  // Written only by `start` and `act`, from the engine's own types
+  const snapshot = session.snapshot as unknown as Snapshot;
+  let state = session.state as unknown as SessionState;
+  // Saved before undo (#9), it doesn't list its scoring decisions, so it's
+  // replayed from the log. One from before teams never had any, and its log
+  // may hold actions since dropped
+  if (!('decisions' in state)) {
+    const older: Omit<SessionState, 'decisions'> = state;
+    state =
+      older.teams.length === 0
+        ? { ...older, decisions: [] }
+        : reduce(
+            snapshot,
+            settings,
+            older.teams,
+            await actionLog(db, session.id),
+          );
+  }
+  return { settings, snapshot, state };
 }
 
 /**
@@ -175,7 +193,7 @@ export const sessionsRouter = router({
         },
       });
       if (!session) notFound('session');
-      const { settings, snapshot, state } = stored(session);
+      const { settings, snapshot, state } = await stored(ctx.prisma, session);
       return {
         id: session.id,
         audienceIdentifier: session.audienceIdentifier,
@@ -206,13 +224,14 @@ export const sessionsRouter = router({
         const session = await tx.gameSession.findUniqueOrThrow({
           where: { id: input.id },
           select: {
+            id: true,
             settings: true,
             snapshot: true,
             state: true,
             lastSequence: true,
           },
         });
-        const { settings, snapshot, state } = stored(session);
+        const { settings, snapshot, state } = await stored(tx, session);
 
         let next: SessionState;
         try {
@@ -287,12 +306,19 @@ export const sessionsRouter = router({
       try {
         const session = await ctx.prisma.gameSession.findFirst({
           where: { id: input.id, ownerId: ctx.user.id },
-          select: { state: true, audienceIdentifier: true, lastSequence: true },
+          select: {
+            id: true,
+            settings: true,
+            snapshot: true,
+            state: true,
+            audienceIdentifier: true,
+            lastSequence: true,
+          },
         });
         if (!session) notFound('session');
         let sequence = session.lastSequence;
         yield {
-          state: session.state as unknown as SessionState,
+          state: (await stored(ctx.prisma, session)).state,
           audienceIdentifier: session.audienceIdentifier,
         };
         for await (const update of updates) {

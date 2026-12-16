@@ -7,7 +7,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { type PrismaClient } from '@prisma/client';
+import { type Prisma, type PrismaClient } from '@prisma/client';
 import {
   CUSTOM_DEFAULT_SETTINGS,
   makeAudienceIdentifier,
@@ -464,6 +464,71 @@ describe('undoing and correcting', () => {
     ]);
 
     expect((await sessions.get({ id })).state.teams[0]!.score).toBe(1);
+  });
+});
+
+describe('a session saved before its state listed scoring decisions', () => {
+  /** Puts the saved state back as it was before it held them. */
+  async function forgetDecisions(id: string) {
+    const { state } = await prisma.gameSession.findUniqueOrThrow({
+      where: { id },
+      select: { state: true },
+    });
+    const older = { ...(state as Prisma.JsonObject) };
+    delete older.decisions;
+    await prisma.gameSession.update({
+      where: { id },
+      data: { state: older },
+    });
+  }
+
+  it('lists them from its log, and undoes them', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({ id, action: revealClue });
+    const state = await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
+    });
+    await forgetDecisions(id);
+
+    expect((await sessions.get({ id })).state).toEqual(state);
+    const nextUpdate = await following(sessions.updates({ id }));
+    expect((await nextUpdate()).state).toEqual(state);
+    // Whatever is done next, the earlier decision can still be undone
+    expect(
+      (await sessions.act({ id, action: revealClue })).decisions,
+    ).toHaveLength(1);
+    await forgetDecisions(id);
+    const undone = await sessions.act({ id, action: { type: 'UNDO' } });
+    expect(undone.teams[0]!.score).toBe(0);
+  });
+
+  it('still opens one from before teams, whose log may hold actions since dropped', async () => {
+    const { id, sessions } = await startedSession();
+    await prisma.gameSession.update({
+      where: { id },
+      data: {
+        lastSequence: 1,
+        state: {
+          round: 0,
+          question: 0,
+          cluesRevealed: 0,
+          connectionRevealed: false,
+          teams: [],
+          verdicts: [],
+        },
+      },
+    });
+    await prisma.sessionAction.create({
+      data: { sessionId: id, sequence: 1, type: 'REVEAL_EXPLANATION' },
+    });
+
+    expect((await sessions.get({ id })).state.decisions).toEqual([]);
+    expect(await sessions.act({ id, action: revealClue })).toMatchObject({
+      cluesRevealed: 1,
+      decisions: [],
+    });
   });
 });
 

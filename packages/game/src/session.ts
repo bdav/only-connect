@@ -257,14 +257,12 @@ export function nextAction(
   );
 }
 
-/** Whether the action is a scoring decision, so one undo can void. */
-function isScoringDecision(action: StateAction) {
-  return (
-    action.type === 'JUDGE_ANSWER' ||
-    action.type === 'AWARD_POINTS' ||
-    action.type === 'CORRECT_SCORE'
-  );
-}
+/** Every kind of scoring decision, which are the actions undo can void. */
+const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
+  JUDGE_ANSWER: true,
+  AWARD_POINTS: true,
+  CORRECT_SCORE: true,
+};
 
 /**
  * The log's actions that still count: each undo voids the latest scoring
@@ -274,7 +272,9 @@ function withoutVoided(actions: HostAction[]): StateAction[] {
   const counting: StateAction[] = [];
   for (const action of actions) {
     if (action.type === 'UNDO') {
-      const latest = counting.findLastIndex(isScoringDecision);
+      const latest = counting.findLastIndex(
+        (made) => made.type in SCORING_DECISIONS,
+      );
       if (latest === -1) refuse('There is no scoring decision to undo.');
       counting.splice(latest, 1);
     } else {

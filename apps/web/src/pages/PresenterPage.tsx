@@ -332,8 +332,8 @@ function Scores({
                   </button>
                   <PointsByHand
                     label={`Points for ${team.name}`}
-                    button="Award"
-                    start="1"
+                    buttonLabel="Award"
+                    initialPoints="1"
                     min={1}
                     action={(points) => ({
                       type: 'AWARD_POINTS',
@@ -348,8 +348,8 @@ function Scores({
                   <PointsByHand
                     label={`Correction for ${team.name}`}
                     // Not "Correct", which reads as judging the answer right
-                    button="Make correction"
-                    start=""
+                    buttonLabel="Make correction"
+                    initialPoints=""
                     placeholder="±"
                     min={-100}
                     action={(points) => ({
@@ -441,8 +441,8 @@ function RecentDecisions({
  */
 function PointsByHand({
   label,
-  button,
-  start,
+  buttonLabel,
+  initialPoints,
   placeholder,
   min,
   action,
@@ -450,9 +450,8 @@ function PointsByHand({
   take,
 }: {
   label: string;
-  button: string;
-  /** What the field holds at first */
-  start: string;
+  buttonLabel: string;
+  initialPoints: string;
   placeholder?: string;
   min: number;
   /** The action that many points make */
@@ -460,7 +459,7 @@ function PointsByHand({
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
 }) {
-  const [points, setPoints] = useState(start);
+  const [points, setPoints] = useState(initialPoints);
   const given = action(Number(points));
   // A whole number of points the engine takes, as the server checks too
   const valid = hostActionSchema.safeParse(given).success;
@@ -483,7 +482,7 @@ function PointsByHand({
         disabled={!valid || !can(given)}
         className="rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
       >
-        {button}
+        {buttonLabel}
       </button>
     </span>
   );
