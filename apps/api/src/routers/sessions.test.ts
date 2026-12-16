@@ -18,7 +18,8 @@ import { createTestPrisma } from '../test-helpers.js';
 import { type SignedInUser } from '../context.js';
 import { appRouter } from './index.js';
 
-// The real generator, which a test can make draw given identifiers
+// The real generator, which a test can make draw given identifiers: a frog's
+// or a toad's, which it never draws itself, so no other session has them
 vi.mock('game', async (importOriginal) => {
   const game = await importOriginal<typeof import('game')>();
   return {
@@ -856,10 +857,10 @@ describe('the audience screen', () => {
     const { id, sessions, audienceIdentifier } = await startedSession();
     vi.mocked(makeAudienceIdentifier)
       .mockReturnValueOnce(audienceIdentifier)
-      .mockReturnValueOnce('brave-narwhal');
+      .mockReturnValueOnce('brave-toad');
 
     expect(await sessions.newAudienceIdentifier({ id })).toEqual({
-      audienceIdentifier: 'brave-narwhal',
+      audienceIdentifier: 'brave-toad',
     });
   });
 
@@ -867,11 +868,11 @@ describe('the audience screen', () => {
     const first = await startedSession();
     vi.mocked(makeAudienceIdentifier)
       .mockReturnValueOnce(first.audienceIdentifier)
-      .mockReturnValueOnce('calm-yak');
+      .mockReturnValueOnce('calm-frog');
 
     const second = await startedSession();
 
-    expect(second.audienceIdentifier).toBe('calm-yak');
+    expect(second.audienceIdentifier).toBe('calm-frog');
   });
 });
 
