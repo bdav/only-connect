@@ -112,18 +112,23 @@ function refuse(message: string): never {
   throw new InvalidActionError(message);
 }
 
+/** What starts afresh with each question. */
+const freshQuestion = () => ({
+  cluesRevealed: 0,
+  connectionRevealed: false,
+  verdicts: [],
+  timer: newTimer(),
+  timerShown: false,
+});
+
 /** The first question, with nothing revealed, and every team on 0. */
 export function initialState(teams: Team[]): SessionState {
   return {
     round: 0,
     question: 0,
-    cluesRevealed: 0,
-    connectionRevealed: false,
+    ...freshQuestion(),
     teams: teams.map(({ id, name }) => ({ id, name, score: 0 })),
-    verdicts: [],
     decisions: [],
-    timer: newTimer(),
-    timerShown: false,
   };
 }
 
@@ -183,11 +188,7 @@ export function applyAction(
       return {
         ...state,
         question: state.question + 1,
-        cluesRevealed: 0,
-        connectionRevealed: false,
-        verdicts: [],
-        timer: newTimer(),
-        timerShown: false,
+        ...freshQuestion(),
       };
     }
     // Each team answers a question at most once, until one is right. The
@@ -235,7 +236,8 @@ export function applyAction(
     case 'PAUSE_TIMER': {
       if (timer.startedAt === null) refuse("The timer isn't running.");
       const remainingMs = timeLeft(timer, at);
-      // So running out is always in the log as time's up
+      // Nothing is left to pause: time's up is on its way. Resetting, setting
+      // or moving on at that moment is taken, and leaves no time's up
       if (remainingMs === 0) refuse('The time is up.');
       return { ...state, timer: { ...timer, remainingMs, startedAt: null } };
     }

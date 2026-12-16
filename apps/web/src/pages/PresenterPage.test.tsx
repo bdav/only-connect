@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import {
   act as settle,
   cleanup,
@@ -610,11 +611,13 @@ describe('PresenterPage', () => {
       vi.useFakeTimers({ now: serverTime + fast });
       showing(state);
       render(
-        <MemoryRouter initialEntries={['/sessions/session-1']}>
-          <Routes>
-            <Route path="/sessions/:sessionId" element={<PresenterPage />} />
-          </Routes>
-        </MemoryRouter>,
+        <StrictMode>
+          <MemoryRouter initialEntries={['/sessions/session-1']}>
+            <Routes>
+              <Route path="/sessions/:sessionId" element={<PresenterPage />} />
+            </Routes>
+          </MemoryRouter>
+        </StrictMode>,
       );
       const { onData } =
         trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
@@ -714,6 +717,7 @@ describe('PresenterPage', () => {
 
     it("sends time's up again if it didn't get through, without a fuss", async () => {
       act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      act.mockRejectedValueOnce(new Error('Failed to fetch'));
       act.mockResolvedValue(start());
       timing({ timer: running, timerShown: true });
 
@@ -721,37 +725,69 @@ describe('PresenterPage', () => {
       expect(act).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       await pass(1_000);
-
       expect(act).toHaveBeenCalledTimes(2);
+      await pass(1_999);
+      expect(act).toHaveBeenCalledTimes(2);
+      await pass(1);
+
+      expect(act).toHaveBeenCalledTimes(3);
       expect(act).toHaveBeenLastCalledWith(timeUp);
       const update = setData.mock.calls.at(-1)![1];
       expect(update({ state: {} })).toEqual({ state: start() });
     });
 
-    it("holds time's up until the host's own action is saved", async () => {
-      trpc.sessions.act.useMutation.mockReturnValue({
-        mutateAsync: act,
-        isPending: true,
-      });
-      timing({ timer: running, timerShown: true });
-
-      await pass(45_000);
-      expect(act).not.toHaveBeenCalled();
-
-      trpc.sessions.act.useMutation.mockReturnValue({
-        mutateAsync: act,
-        isPending: false,
-      });
-      const { onData } =
-        trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
-      settle(() =>
-        onData({
-          audienceIdentifier: 'brave-narwhal',
-          serverTime: serverTime + 45_001,
+    /** Keeps the next action being saved until it's told to finish. */
+    function savingSlowly() {
+      let finish: () => Promise<void>;
+      act.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = async () => {
+            resolve(start());
+            await pass(0);
+          };
         }),
       );
-      await pass(500);
-      expect(act).toHaveBeenCalledWith(timeUp);
+      return () => finish();
+    }
+    const right = () => screen.getAllByRole('button', { name: /^Right/ })[0]!;
+
+    it("holds time's up until the host's own action is saved", async () => {
+      const finish = savingSlowly();
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true, cluesRevealed: 1 });
+      await pass(40_000);
+      fireEvent.click(right());
+      await pass(5_000);
+      expect(act).toHaveBeenCalledTimes(1);
+
+      await finish();
+      await pass(100);
+
+      expect(act).toHaveBeenCalledTimes(2);
+      expect(act).toHaveBeenLastCalledWith(timeUp);
+    });
+
+    it("takes what the host presses while time's up is being saved, after it", async () => {
+      const finish = savingSlowly();
+      act.mockResolvedValue(start());
+      timing({ timer: running, timerShown: true, cluesRevealed: 1 });
+      await pass(40_250);
+      expect(act).toHaveBeenCalledExactlyOnceWith(timeUp);
+
+      expect(right()).toBeEnabled();
+      fireEvent.click(right());
+      await pass(0);
+      // Once is enough: it's on its way
+      expect(right()).toBeDisabled();
+      expect(act).toHaveBeenCalledTimes(1);
+      await finish();
+
+      expect(act).toHaveBeenCalledTimes(2);
+      expect(act.mock.lastCall![0].action).toEqual({
+        type: 'JUDGE_ANSWER',
+        teamId: 't-owls',
+        correct: true,
+      });
     });
   });
 });

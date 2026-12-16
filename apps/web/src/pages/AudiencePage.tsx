@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { normalizeAudienceIdentifier, type PublicView, type Timer } from 'game';
 import TimerFace from '@/components/TimerFace';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
+import { useServerClock, type ServerClock } from '@/hooks/useServerClock';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { trpc } from '@/lib/trpc';
 
@@ -16,13 +17,12 @@ export default function AudiencePage() {
   const { identifier: typed = '' } = useParams();
   const identifier = normalizeAudienceIdentifier(typed);
   const navigate = useNavigate();
-  // How far the server's clock is ahead of this screen's, in ms
-  const [clockOffset, setClockOffset] = useState(0);
+  const [clock, hearServerTime] = useServerClock();
   const watch = trpc.sessions.watch.useSubscription(
     { identifier },
     {
       enabled: identifier !== '',
-      onData: ({ serverTime }) => setClockOffset(serverTime - Date.now()),
+      onData: ({ serverTime }) => hearServerTime(serverTime),
     },
   );
 
@@ -44,7 +44,7 @@ export default function AudiencePage() {
   } else if (!watch.data) {
     content = <Message>Connecting…</Message>;
   } else {
-    content = <Question view={watch.data} clockOffset={clockOffset} />;
+    content = <Question view={watch.data} clock={clock} />;
   }
   return <main className="min-h-screen bg-white p-6 sm:p-10">{content}</main>;
 }
@@ -57,13 +57,7 @@ function Message({ children }: { children: ReactNode }) {
   );
 }
 
-function Question({
-  view,
-  clockOffset,
-}: {
-  view: PublicView;
-  clockOffset: number;
-}) {
+function Question({ view, clock }: { view: PublicView; clock: ServerClock }) {
   return (
     <div className="mx-auto max-w-6xl">
       {/* As tall with the timer as without, so nothing moves as it starts */}
@@ -72,9 +66,7 @@ function Question({
           Round {view.round + 1}: {ROUND_TYPE_LABELS[view.roundType]} · Question{' '}
           {view.question + 1} of {view.questionsInRound}
         </p>
-        {view.timer && (
-          <Countdown timer={view.timer} clockOffset={clockOffset} />
-        )}
+        {view.timer && <QuestionTimer timer={view.timer} clock={clock} />}
       </div>
       <ol
         aria-label="Clues"
@@ -111,17 +103,11 @@ function Question({
   );
 }
 
-function Countdown({
-  timer,
-  clockOffset,
-}: {
-  timer: Timer;
-  clockOffset: number;
-}) {
+function QuestionTimer({ timer, clock }: { timer: Timer; clock: ServerClock }) {
   return (
     <TimerFace
       timer={timer}
-      secondsLeft={useSecondsLeft(timer, clockOffset)}
+      secondsLeft={useSecondsLeft(timer, clock)}
       className="text-6xl font-bold tabular-nums"
     />
   );

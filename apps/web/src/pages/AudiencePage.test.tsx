@@ -1,3 +1,4 @@
+import { StrictMode, useState } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -44,12 +45,14 @@ function Location() {
 
 function renderAudience(path = '/watch/frosty-toucan') {
   render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/watch/:identifier" element={<AudiencePage />} />
-      </Routes>
-      <Location />
-    </MemoryRouter>,
+    <StrictMode>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/watch/:identifier" element={<AudiencePage />} />
+        </Routes>
+        <Location />
+      </MemoryRouter>
+    </StrictMode>,
   );
 }
 
@@ -182,19 +185,25 @@ describe('the audience screen', () => {
       vi.useRealTimers();
     });
 
-    /** A view arriving when this screen's clock is `fast` ms ahead. */
+    type Update = PublicView & { serverTime: number };
+    let receive: (update: Update) => void;
+
+    /** The screen, its clock `fast` ms ahead, as its first view arrives. */
     function receiving(shown: Partial<PublicView>, fast = 0) {
       vi.useFakeTimers({ now: serverTime + fast });
-      const data = { ...view(shown), serverTime };
-      trpc.sessions.watch.useSubscription.mockReturnValue({
-        status: 'pending',
-        data,
-        error: null,
-      });
+      trpc.sessions.watch.useSubscription.mockImplementation(
+        function useUpdates(_, options: { onData: (update: Update) => void }) {
+          const [data, setData] = useState<Update>();
+          receive = (update) =>
+            act(() => {
+              options.onData(update);
+              setData(update);
+            });
+          return { status: 'pending', data, error: null };
+        },
+      );
       renderAudience();
-      const { onData } =
-        trpc.sessions.watch.useSubscription.mock.calls.at(-1)![1];
-      act(() => onData(data));
+      receive({ ...view(shown), serverTime });
     }
 
     const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -227,6 +236,20 @@ describe('the audience screen', () => {
         expect(shownTime()).toBe('0:20');
         cleanup();
       }
+    });
+
+    it('keeps in step when an update arrives late', () => {
+      receiving({ timer });
+      pass(5_000);
+
+      // Started 3 s in, but the news took 2 s to get here
+      const startedAt = serverTime + 3_000;
+      receive({
+        ...view({ timer: { ...timer, startedAt } }),
+        serverTime: startedAt,
+      });
+
+      expect(shownTime()).toBe('0:38');
     });
 
     it('stands still while paused, showing minutes and seconds', () => {

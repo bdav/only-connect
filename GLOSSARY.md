@@ -133,7 +133,7 @@ The copy of every included question's content, order and rounds that a session t
 _Avoid_: Version, copy
 
 **Action Log**:
-A session's append-only list of host actions. Its state is the reducer applied to the Snapshot and the log.
+A session's append-only list of host actions, and of timers running out, which the presenter reports. Its state is the reducer applied to the Snapshot and the log.
 _Avoid_: Event log, history (that's Play History)
 
 **Scoring Decision**:

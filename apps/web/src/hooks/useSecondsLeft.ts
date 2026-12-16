@@ -1,12 +1,12 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { timeLeft, type Timer } from 'game';
+import { type ServerClock } from './useServerClock';
 
 /**
  * The whole seconds a timer shows, counted down here from when the server
- * started it (ADR-0001). `clockOffset` is how far the server's clock is
- * ahead of this screen's, in ms, so a wrong clock counts down the same.
+ * started it (ADR-0001). Renders again as each second passes.
  */
-export function useSecondsLeft(timer: Timer, clockOffset: number) {
+export function useSecondsLeft(timer: Timer, clock: ServerClock) {
   const running = timer.startedAt !== null;
   const subscribe = useCallback(
     (onChange: () => void) => {
@@ -18,6 +18,6 @@ export function useSecondsLeft(timer: Timer, clockOffset: number) {
     [running],
   );
   return useSyncExternalStore(subscribe, () =>
-    Math.ceil(timeLeft(timer, Date.now() + clockOffset) / 1000),
+    Math.ceil(timeLeft(timer, clock.now()) / 1000),
   );
 }

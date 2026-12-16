@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { TRPCClientError } from '@trpc/client';
 import {
@@ -26,6 +26,7 @@ import {
 } from 'game';
 import TimerFace from '@/components/TimerFace';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
+import { useServerClock, type ServerClock } from '@/hooks/useServerClock';
 import { useTimeUp } from '@/hooks/useTimeUp';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
@@ -83,15 +84,17 @@ function stepLabel(action: HostAction | null, state: SessionState) {
 function Presenter({ session }: { session: PresenterSession }) {
   const utils = trpc.useUtils();
   const act = trpc.sessions.act.useMutation();
-  // How far the server's clock is ahead of this screen's, in ms: null until
-  // the first update says, moments after opening
-  const [clockOffset, setClockOffset] = useState<number | null>(null);
+  const [clock, hearServerTime] = useServerClock();
+  // Whether the host's own action is being saved
+  const [saving, setSaving] = useState(false);
+  // Time's up, if it's being saved, else settled
+  const timeUp = useRef<Promise<unknown>>(Promise.resolve());
   // Changes saved elsewhere, as from another of the host's tabs
   trpc.sessions.updates.useSubscription(
     { id: session.id },
     {
       onData: ({ serverTime, ...update }) => {
-        setClockOffset(serverTime - Date.now());
+        hearServerTime(serverTime);
         utils.sessions.get.setData({ id: session.id }, (cached) =>
           cached ? { ...cached, ...update } : cached,
         );
@@ -106,9 +109,8 @@ function Presenter({ session }: { session: PresenterSession }) {
   const { clues, connection, explanation } = question.content;
   const step = nextAction(snapshot, settings, state);
 
-  const serverNow = () => Date.now() + (clockOffset ?? 0);
   const can = (action: HostAction) =>
-    !act.isPending && canTake(snapshot, settings, state, action, serverNow());
+    !saving && canTake(snapshot, settings, state, action, clock.now());
 
   // Only what the server returns is shown: an action counts once it's saved
   async function save(action: HostAction) {
@@ -120,19 +122,25 @@ function Presenter({ session }: { session: PresenterSession }) {
 
   async function take(action: HostAction) {
     setError(null);
+    setSaving(true);
     try {
+      // After time's up, if it's on its way, so the replies come in order.
+      // The host isn't stopped from acting by what they didn't do
+      await timeUp.current;
       await save(action);
     } catch (failure) {
       setError(refusal(failure));
       void utils.sessions.get.invalidate({ id: session.id });
+    } finally {
+      setSaving(false);
     }
   }
 
-  // Held while the host's own action is being saved, as the replies could
-  // arrive out of order
-  useTimeUp(state.timer, clockOffset, act.isPending, () =>
-    save({ type: 'TIME_UP' }),
-  );
+  useTimeUp(state.timer, clock, saving, () => {
+    const saved = save({ type: 'TIME_UP' });
+    timeUp.current = saved.catch(() => {});
+    return saved;
+  });
 
   /** The press that toggles a clue: only the next one out, or the latest. */
   function clueToggle(index: number): HostAction | null {
@@ -180,7 +188,7 @@ function Presenter({ session }: { session: PresenterSession }) {
           <button
             type="button"
             onClick={() => step && take(step)}
-            disabled={!step || act.isPending}
+            disabled={!step || saving}
             className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
           >
             {stepLabel(step, state)}
@@ -193,12 +201,7 @@ function Presenter({ session }: { session: PresenterSession }) {
         </p>
       )}
 
-      <QuestionTimer
-        state={state}
-        clockOffset={clockOffset ?? 0}
-        can={can}
-        take={take}
-      />
+      <QuestionTimer state={state} clock={clock} can={can} take={take} />
 
       {covered ? (
         <Cover onUncover={() => setCovered(false)} />
@@ -273,7 +276,7 @@ function Presenter({ session }: { session: PresenterSession }) {
                 settings,
                 state,
                 action,
-                serverNow(),
+                clock.now(),
               );
             } catch (error) {
               if (error instanceof InvalidActionError) return null;
@@ -298,19 +301,20 @@ function Presenter({ session }: { session: PresenterSession }) {
  */
 function QuestionTimer({
   state,
-  clockOffset,
+  clock,
   can,
   take,
 }: {
   state: SessionState;
-  clockOffset: number;
+  clock: ServerClock;
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
 }) {
   const { timer, timerShown } = state;
   const [seconds, setSeconds] = useState('');
-  const secondsLeft = useSecondsLeft(timer, clockOffset);
-  const set: HostAction = {
+  // Rendering as each second passes also stops Pause at the last
+  const secondsLeft = useSecondsLeft(timer, clock);
+  const setTimer: HostAction = {
     type: 'SET_TIMER',
     remainingMs: Number(seconds) * 1000,
   };
@@ -321,7 +325,7 @@ function QuestionTimer({
     timerShown &&
     timer.remainingMs > 0 &&
     timer.remainingMs !== timer.durationMs;
-  const button =
+  const buttonClass =
     'rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40';
 
   return (
@@ -357,7 +361,7 @@ function QuestionTimer({
         type="button"
         onClick={() => void take({ type: 'RESET_TIMER' })}
         disabled={!can({ type: 'RESET_TIMER' })}
-        className={button}
+        className={buttonClass}
       >
         Reset
       </button>
@@ -374,10 +378,12 @@ function QuestionTimer({
         />
         <button
           type="button"
-          onClick={() => void take(set)}
+          onClick={() => void take(setTimer)}
           // Seconds the engine takes, as the server checks too
-          disabled={!hostActionSchema.safeParse(set).success || !can(set)}
-          className={button}
+          disabled={
+            !hostActionSchema.safeParse(setTimer).success || !can(setTimer)
+          }
+          className={buttonClass}
         >
           Set
         </button>
