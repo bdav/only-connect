@@ -22,3 +22,11 @@ export const SUPPORTED_ROUND_TYPES = [
 ] as const satisfies readonly RoundType[];
 
 export type SupportedRoundType = (typeof SUPPORTED_ROUND_TYPES)[number];
+
+/**
+ * The round types a session can play so far: starting one leaves rounds of
+ * the others out (`takeSnapshot`). Missing Vowels joins with #16.
+ */
+export const SESSION_ROUND_TYPES = [
+  'CONNECTIONS',
+] as const satisfies readonly SupportedRoundType[];

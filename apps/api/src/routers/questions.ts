@@ -7,7 +7,7 @@ import {
   isPlayable,
   makeCodename,
   parseDraft,
-  questionDraftSchema,
+  questionContentInput,
   questionTitle,
 } from 'game';
 import { withFreshName } from './freshNames.js';
@@ -57,11 +57,11 @@ export const questionsRouter = router({
       if (!question) notFound();
       // Every save passed its round type's draft schema, so this types it
       // for the editor, narrowing on the round type
-      const typed = parseDraft(question.roundType, question.content);
-      if (!typed) {
+      const draft = parseDraft(question.roundType, question.content);
+      if (!draft) {
         throw new Error(`Question ${question.id} isn't a draft of its type.`);
       }
-      return { ...question, ...typed };
+      return { ...question, ...draft };
     }),
 
   /** The author's questions for My Question Bank, last edited first. */
@@ -92,7 +92,7 @@ export const questionsRouter = router({
       z.object({
         id: z.string(),
         difficulty: z.enum(DIFFICULTIES).nullable(),
-        content: questionDraftSchema,
+        content: questionContentInput,
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -102,20 +102,20 @@ export const questionsRouter = router({
         select: { roundType: true },
       });
       if (!question) notFound();
-      const typed = parseDraft(question.roundType, input.content);
-      if (!typed) {
+      const draft = parseDraft(question.roundType, input.content);
+      if (!draft) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: "That isn't content for this question's round type.",
         });
       }
-      const playable = isPlayable(typed);
+      const playable = isPlayable(draft);
       const saved = await ctx.prisma.question.updateMany({
         where: { id: input.id, ownerId: ctx.user.id },
         data: {
-          title: questionTitle(typed.roundType, typed.content),
+          title: questionTitle(draft.roundType, draft.content),
           difficulty: input.difficulty,
-          content: typed.content,
+          content: draft.content,
           playable,
         },
       });

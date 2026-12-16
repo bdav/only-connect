@@ -54,16 +54,16 @@ function isDropped(part: string, whole: string): boolean {
 const sorted = (letters: string) => [...letters].sort().join('');
 
 /**
- * Why a puzzle, as written or edited by hand, doesn't fit its answer, or
+ * Why a puzzle, as written or edited by hand, doesn't fit its phrase, or
  * null when it does: with its spaces taken out, it must have exactly the
- * answer's puzzle letters, in the same order. Spacing is the author's.
+ * phrase's puzzle letters, in the same order. Spacing is the author's.
  */
-export function puzzleProblem(answer: string, puzzle: string): string | null {
-  const expected = puzzleLetters(answer);
+export function puzzleProblem(phrase: string, puzzle: string): string | null {
+  const expected = puzzleLetters(phrase);
   const actual = puzzle.replace(/\s/g, '');
   if (actual === expected) return null;
   if (expected === '') {
-    return "The answer has no letters left once its vowels are out, so it can't have a puzzle.";
+    return "The phrase has no letters left once its vowels are out, so it can't have a puzzle.";
   }
   const why =
     sorted(actual) === sorted(expected)
@@ -71,16 +71,22 @@ export function puzzleProblem(answer: string, puzzle: string): string | null {
       : isDropped(actual, expected)
         ? "It's missing letters"
         : isDropped(expected, actual)
-          ? "It has letters the answer doesn't have"
-          : "Those are not the letters of the answer's puzzle";
+          ? "It has letters the phrase doesn't have"
+          : "Those aren't the phrase's letters";
   return `${why}: without spaces, it must read ${expected}.`;
 }
 
-/** One answer and the puzzle the audience sees for it. */
+/**
+ * A Phrase, its text and the puzzle the audience sees for it. A puzzle can
+ * have twice the text's letters (ß reads as SS), each spaced apart.
+ */
 const phrase = z.object({
-  answer: z.string().max(200),
-  puzzle: z.string().max(400),
+  text: z.string().max(200),
+  puzzle: z.string().max(1000),
 });
+
+/** The most phrases a Missing Vowels question can have. */
+export const MAX_PHRASES = 20;
 
 /**
  * Any Missing Vowels question as it's being written, which every save
@@ -89,7 +95,7 @@ const phrase = z.object({
  */
 export const missingVowelsDraftSchema = z.object({
   category: z.string().max(500),
-  phrases: z.array(phrase).max(20),
+  phrases: z.array(phrase).max(MAX_PHRASES),
   explanation: z.string().max(2000),
 });
 
@@ -99,7 +105,7 @@ export type MissingVowelsContent = z.infer<typeof missingVowelsDraftSchema>;
 export function emptyMissingVowelsContent(): MissingVowelsContent {
   return {
     category: '',
-    phrases: [{ answer: '', puzzle: '' }],
+    phrases: [{ text: '', puzzle: '' }],
     explanation: '',
   };
 }
@@ -108,7 +114,7 @@ const filledIn = z.string().trim().min(1);
 
 /**
  * A Missing Vowels question ready to play: a category and at least 1
- * phrase, each with an answer and a puzzle that fits it. The explanation
+ * phrase, each with its text and a puzzle that fits it. The explanation
  * is optional.
  */
 export const missingVowelsPlayableSchema = missingVowelsDraftSchema.extend({
@@ -116,9 +122,9 @@ export const missingVowelsPlayableSchema = missingVowelsDraftSchema.extend({
   phrases: z
     .array(
       phrase
-        .extend({ answer: filledIn, puzzle: filledIn })
-        .refine(({ answer, puzzle }) => !puzzleProblem(answer, puzzle), {
-          message: "The puzzle doesn't fit its answer.",
+        .extend({ text: filledIn, puzzle: filledIn })
+        .refine(({ text, puzzle }) => !puzzleProblem(text, puzzle), {
+          message: "The puzzle doesn't fit its phrase.",
         }),
     )
     .min(1),

@@ -59,14 +59,15 @@ export type TypedContent = {
 }[SupportedRoundType];
 
 /**
- * The content of any supported round type, as it's being written, for a
- * save to send before it's checked against its question's own round type.
- * A round type joining `ROUND_CONTENT` joins it too.
+ * The content of any supported round type, as a save sends it: typed for
+ * the client, and only checked to be an object, as what it must hold
+ * depends on its question's round type, which `parseDraft` checks it
+ * against once the question is found.
  */
-export const questionDraftSchema = z.union([
-  connectionsDraftSchema,
-  missingVowelsDraftSchema,
-]);
+export const questionContentInput = z.custom<QuestionContent>(
+  (value) => typeof value === 'object' && value !== null,
+  { message: 'Content must be an object.' },
+);
 
 function contentOf(roundType: SupportedRoundType) {
   // Each entry's functions take its own content, so one taking any of them

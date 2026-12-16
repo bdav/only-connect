@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, RefreshCw, X } from 'lucide-react';
 import {
+  MAX_PHRASES,
   proposePuzzle,
   puzzleLetters,
   puzzleProblem,
@@ -9,9 +10,6 @@ import {
 
 type Phrase = MissingVowelsContent['phrases'][number];
 type Update = (content: MissingVowelsContent) => MissingVowelsContent;
-
-/** As many as the draft schema takes. */
-const MAX_PHRASES = 20;
 
 let nextKey = 0;
 /** Ids for the phrases, so each keeps its row as others are removed. Never saved. */
@@ -29,9 +27,9 @@ const withPhrase =
 
 /**
  * A Missing Vowels question's category and phrases, as its editor shows
- * them. Each answer gets a puzzle, its letters spaced at random, as it's
+ * them. Each phrase gets a puzzle, its letters spaced at random, as it's
  * typed; the author can regenerate the spacing, or edit it by hand, and is
- * told when an edit no longer fits the answer. A preview shows the category
+ * told when an edit no longer fits the phrase. A preview shows the category
  * and each puzzle as the audience will see them.
  */
 export function MissingVowelsFields({
@@ -48,36 +46,50 @@ export function MissingVowelsFields({
   const [previewing, setPreviewing] = useState(0);
   const shown = Math.min(previewing, phrases.length - 1);
 
-  const answerInputs = useRef(new Map<string, HTMLInputElement>());
+  const textInputs = useRef(new Map<string, HTMLInputElement>());
   const addButton = useRef<HTMLButtonElement>(null);
-  // Where focus goes once a phrase is added or removed
-  const [focusNext, setFocusNext] = useState<{ key: string } | 'add' | null>(
-    null,
-  );
+  // Where focus goes once a phrase is added or removed. A new object each
+  // time, so focus moves even to the same place as before
+  const [focusNext, setFocusNext] = useState<
+    { to: 'phrase'; key: string } | { to: 'add' } | null
+  >(null);
   useEffect(() => {
     if (!focusNext) return;
-    if (focusNext === 'add') addButton.current?.focus();
-    else answerInputs.current.get(focusNext.key)?.focus();
+    if (focusNext.to === 'add') addButton.current?.focus();
+    else textInputs.current.get(focusNext.key)?.focus();
   }, [focusNext]);
 
-  function setAnswer(index: number, answer: string) {
+  function setText(index: number, text: string) {
     // Drawn here, as an update must give the same result each time it runs
-    const proposed = proposePuzzle(answer, Math.random);
+    const proposed = proposePuzzle(text, Math.random);
     onChange(
       withPhrase(index, (phrase) => ({
-        answer,
+        text,
         // Typing a vowel, a space or a stop leaves the letters, so the
-        // spacing, whether generated or edited by hand, stays
+        // spacing, whether generated or edited by hand, stays. Changing a
+        // letter starts again, as the old puzzle no longer fits
         puzzle:
-          puzzleLetters(answer) === puzzleLetters(phrase.answer)
+          puzzleLetters(text) === puzzleLetters(phrase.text)
             ? phrase.puzzle
             : proposed,
       })),
     );
   }
 
+  function setPuzzle(index: number, input: HTMLInputElement) {
+    // Capitals as typed, with the caret left where it was, as React would
+    // move it to the end once the value it's given differs from the input's
+    const { selectionStart, selectionEnd } = input;
+    const puzzle = input.value.toUpperCase();
+    if (puzzle !== input.value) {
+      input.value = puzzle;
+      input.setSelectionRange(selectionStart, selectionEnd);
+    }
+    onChange(withPhrase(index, (phrase) => ({ ...phrase, puzzle })));
+  }
+
   function regenerate(index: number) {
-    const proposed = proposePuzzle(phrases[index]!.answer, Math.random);
+    const proposed = proposePuzzle(phrases[index]!.text, Math.random);
     onChange(withPhrase(index, (phrase) => ({ ...phrase, puzzle: proposed })));
   }
 
@@ -85,16 +97,16 @@ export function MissingVowelsFields({
     const [key] = freshKeys(1);
     setKeys([...keys, key!]);
     setPreviewing(phrases.length);
-    setFocusNext({ key: key! });
+    setFocusNext({ to: 'phrase', key: key! });
     onChange((current) => ({
       ...current,
-      phrases: [...current.phrases, { answer: '', puzzle: '' }],
+      phrases: [...current.phrases, { text: '', puzzle: '' }],
     }));
   }
 
   function removePhrase(index: number) {
     setKeys(keys.filter((_, at) => at !== index));
-    setFocusNext('add');
+    setFocusNext({ to: 'add' });
     onChange((current) => ({
       ...current,
       phrases: current.phrases.filter((_, at) => at !== index),
@@ -122,7 +134,7 @@ export function MissingVowelsFields({
       <fieldset className="space-y-3">
         <legend className="font-medium">Phrases</legend>
         <p className="text-sm text-neutral-600">
-          Each answer&apos;s puzzle is its letters without vowels, spaces or
+          Each phrase&apos;s puzzle is its letters without vowels, spaces or
           punctuation, spaced again at random. Regenerate the spacing, or edit
           it by hand, keeping the letters as they are.
         </p>
@@ -133,7 +145,11 @@ export function MissingVowelsFields({
           {phrases.map((phrase, index) => {
             const key = keys[index]!;
             const number = index + 1;
-            const problem = puzzleProblem(phrase.answer, phrase.puzzle);
+            const problem = puzzleProblem(phrase.text, phrase.puzzle);
+            // A phrase of vowels leaves nothing to play, and its puzzle
+            // nothing to get wrong, so it's the phrase that says so
+            const noLetters =
+              phrase.text.trim() !== '' && !puzzleLetters(phrase.text);
             return (
               <li
                 key={key}
@@ -142,22 +158,34 @@ export function MissingVowelsFields({
               >
                 <div>
                   <label
-                    htmlFor={`${key}-answer`}
+                    htmlFor={`${key}-text`}
                     className="block text-sm font-medium"
                   >
-                    <span className="sr-only">Phrase {number}</span> Answer
+                    Phrase {number}
                   </label>
                   <input
                     ref={(input) => {
-                      if (input) answerInputs.current.set(key, input);
-                      else answerInputs.current.delete(key);
+                      if (input) textInputs.current.set(key, input);
+                      else textInputs.current.delete(key);
                     }}
-                    id={`${key}-answer`}
-                    value={phrase.answer}
-                    onChange={(e) => setAnswer(index, e.target.value)}
+                    id={`${key}-text`}
+                    value={phrase.text}
+                    onChange={(e) => setText(index, e.target.value)}
+                    aria-describedby={
+                      noLetters ? `${key}-no-letters` : undefined
+                    }
                     maxLength={200}
                     className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2"
                   />
+                  {noLetters && (
+                    <p
+                      id={`${key}-no-letters`}
+                      className="mt-1 text-sm text-red-700"
+                    >
+                      No letters are left once its vowels are out, so it
+                      can&apos;t be played.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label
@@ -170,18 +198,10 @@ export function MissingVowelsFields({
                     <input
                       id={`${key}-puzzle`}
                       value={phrase.puzzle}
-                      onChange={(e) => {
-                        const puzzle = e.target.value.toUpperCase();
-                        onChange(
-                          withPhrase(index, (current) => ({
-                            ...current,
-                            puzzle,
-                          })),
-                        );
-                      }}
+                      onChange={(e) => setPuzzle(index, e.target)}
                       aria-invalid={problem ? true : undefined}
                       aria-describedby={problem ? `${key}-problem` : undefined}
-                      maxLength={400}
+                      maxLength={1000}
                       spellCheck={false}
                       autoComplete="off"
                       className="min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2 font-mono tracking-wider aria-invalid:border-red-600"
@@ -189,7 +209,7 @@ export function MissingVowelsFields({
                     <button
                       type="button"
                       onClick={() => regenerate(index)}
-                      disabled={!puzzleLetters(phrase.answer)}
+                      disabled={!puzzleLetters(phrase.text)}
                       aria-label={`Regenerate phrase ${number} puzzle`}
                       title="Regenerate the spacing"
                       className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-2 text-sm hover:bg-neutral-50 disabled:opacity-50"
@@ -242,7 +262,7 @@ export function MissingVowelsFields({
   );
 }
 
-/** The category and one puzzle, as the audience screen shows them, never the answer. */
+/** The category and one puzzle, as the audience screen shows them, never the phrase. */
 function Preview({
   category,
   phrases,

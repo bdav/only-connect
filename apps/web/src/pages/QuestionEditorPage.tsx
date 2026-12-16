@@ -29,7 +29,7 @@ type QuestionFields = { difficulty: Difficulty | null } & TypedContent;
 const READY_WHEN: Record<SupportedRoundType, string> = {
   CONNECTIONS: 'Connections · Ready once it has 4 clues and a connection',
   MISSING_VOWELS:
-    'Missing Vowels · Ready once it has a category and a phrase, and every phrase has an answer and a puzzle that fits it',
+    'Missing Vowels · Ready once it has a category and a phrase, and every phrase has a puzzle that fits it',
 };
 
 /** Edits one of the author's questions, of any round type, saving as they type. */
@@ -54,21 +54,16 @@ export default function QuestionEditorPage() {
     );
   }
 
+  const { id, codename, playable, ...initialFields } = question.data;
   // Keyed by question, so opening another starts from its own fields
   return (
     <Editor
-      key={question.data.id}
-      id={question.data.id}
+      key={id}
+      id={id}
       backTo={backTo}
-      codename={question.data.codename}
-      initialPlayable={question.data.playable}
-      initialFields={
-        {
-          difficulty: question.data.difficulty,
-          roundType: question.data.roundType,
-          content: question.data.content,
-        } as QuestionFields
-      }
+      codename={codename}
+      initialPlayable={playable}
+      initialFields={initialFields}
     />
   );
 }
@@ -129,6 +124,36 @@ function Editor({
     );
   }
 
+  /** The fields of the question's own round type. */
+  function contentFields() {
+    switch (fields.roundType) {
+      case 'CONNECTIONS':
+        return (
+          <ConnectionsFields
+            content={fields.content}
+            onChange={(change) =>
+              updateContent<ConnectionsContent>((content) => ({
+                ...content,
+                ...change,
+              }))
+            }
+          />
+        );
+      case 'MISSING_VOWELS':
+        return (
+          <MissingVowelsFields
+            content={fields.content}
+            onChange={(update) => updateContent<MissingVowelsContent>(update)}
+          />
+        );
+      default: {
+        // A round type joining SUPPORTED_ROUND_TYPES needs its fields here
+        const unhandled: never = fields;
+        return unhandled;
+      }
+    }
+  }
+
   return (
     <>
       <p className="text-sm">
@@ -150,22 +175,7 @@ function Editor({
       </p>
 
       <form className="mt-6 space-y-6" onSubmit={(e) => e.preventDefault()}>
-        {fields.roundType === 'CONNECTIONS' ? (
-          <ConnectionsFields
-            content={fields.content}
-            onChange={(change) =>
-              updateContent<ConnectionsContent>((content) => ({
-                ...content,
-                ...change,
-              }))
-            }
-          />
-        ) : (
-          <MissingVowelsFields
-            content={fields.content}
-            onChange={(update) => updateContent<MissingVowelsContent>(update)}
-          />
-        )}
+        {contentFields()}
 
         <div>
           <label htmlFor="explanation" className="block font-medium">

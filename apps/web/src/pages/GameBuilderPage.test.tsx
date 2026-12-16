@@ -415,6 +415,26 @@ describe('a Missing Vowels round', () => {
     ).not.toHaveTextContent("Can't be played");
   });
 
+  it("can't start a session when only its rounds have Ready questions", () => {
+    trpc.games.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        id: 'game-1',
+        name: 'Friday night',
+        rounds: [
+          { type: 'CONNECTIONS', questions: [yak] },
+          { type: 'MISSING_VOWELS', questions: [heron] },
+        ],
+      },
+    });
+    renderBuilder();
+
+    expect(
+      screen.getByRole('button', { name: 'Start session' }),
+    ).toBeDisabled();
+  });
+
   it('takes Missing Vowels questions from the bank, and saves with them', async () => {
     const user = renderBuilder();
 

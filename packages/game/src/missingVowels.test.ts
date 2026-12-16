@@ -83,35 +83,35 @@ describe('an edited puzzle', () => {
     ['all in one group', 'Only connect', 'NLYCNNCT'],
     ['with extra spaces', 'Only connect', ' NL  YCNNCT '],
     ['keeping Y and digits', 'Catch 22', 'CT CH2 2'],
-    ['for an answer with no letters left, and no puzzle', 'A I', ''],
-  ])('is fine %s', (_, answer, puzzle) => {
-    expect(puzzleProblem(answer, puzzle)).toBeNull();
+    ['for a phrase with no letters left, and no puzzle', 'A I', ''],
+  ])('is fine %s', (_, text, puzzle) => {
+    expect(puzzleProblem(text, puzzle)).toBeNull();
   });
 
   it.each([
-    ['changes a letter', 'NLY CNN CP', 'not the letters of the answer'],
+    ['changes a letter', 'NLY CNN CP', "aren't the phrase's letters"],
     ['drops a letter', 'NLY CNN C', 'missing letters'],
     ['is left empty', '  ', 'missing letters'],
-    ['adds a letter', 'NLY CNN CTS', "letters the answer doesn't have"],
-    ['puts back a vowel', 'NLY CNN ECT', "letters the answer doesn't have"],
+    ['adds a letter', 'NLY CNN CTS', "letters the phrase doesn't have"],
+    ['puts back a vowel', 'NLY CNN ECT', "letters the phrase doesn't have"],
     ['reorders letters', 'LNY CNN CT', 'out of order'],
-    ['is in lower case', 'nly cnn ct', 'not the letters of the answer'],
+    ['is in lower case', 'nly cnn ct', "aren't the phrase's letters"],
   ])('is refused when it %s, saying why', (_, puzzle, why) => {
     const problem = puzzleProblem('Only connect', puzzle);
     expect(problem).toContain(why);
     expect(problem).toContain('it must read NLYCNNCT');
   });
 
-  it('is refused for an answer with no letters left, saying so', () => {
-    expect(puzzleProblem('A I', 'X')).toMatch(/answer has no letters/);
+  it('is refused for a phrase with no letters left, saying so', () => {
+    expect(puzzleProblem('A I', 'X')).toMatch(/phrase has no letters/);
   });
 });
 
 const complete = {
   category: 'Board games',
   phrases: [
-    { answer: 'Snakes and ladders', puzzle: 'SNK SNDL DDRS' },
-    { answer: 'Monopoly', puzzle: 'MN PLY' },
+    { text: 'Snakes and ladders', puzzle: 'SNK SNDL DDRS' },
+    { text: 'Monopoly', puzzle: 'MN PLY' },
   ],
   explanation: '',
 };
@@ -123,16 +123,16 @@ describe('a Missing Vowels draft', () => {
     ).toBe(true);
   });
 
-  it('accepts a puzzle that does not fit its answer yet', () => {
+  it('accepts a puzzle that does not fit its phrase yet', () => {
     const mistyped = {
       ...complete,
-      phrases: [{ answer: 'Monopoly', puzzle: 'MNP' }],
+      phrases: [{ text: 'Monopoly', puzzle: 'MNP' }],
     };
     expect(missingVowelsDraftSchema.safeParse(mistyped).success).toBe(true);
   });
 
   it('refuses a phrase with no puzzle, or more than 20 phrases', () => {
-    const noPuzzle = { ...complete, phrases: [{ answer: 'Monopoly' }] };
+    const noPuzzle = { ...complete, phrases: [{ text: 'Monopoly' }] };
     const tooMany = {
       ...complete,
       phrases: Array.from({ length: 21 }, () => complete.phrases[1]),
@@ -141,18 +141,29 @@ describe('a Missing Vowels draft', () => {
     expect(missingVowelsDraftSchema.safeParse(noPuzzle).success).toBe(false);
     expect(missingVowelsDraftSchema.safeParse(tooMany).success).toBe(false);
   });
+
+  it('takes the longest phrase with its longest generated puzzle', () => {
+    // ß reads as SS, so the puzzle has twice the letters, all spaced apart
+    const text = 'ß'.repeat(200);
+    const longest = {
+      ...complete,
+      phrases: [{ text, puzzle: proposePuzzle(text, () => 0) }],
+    };
+
+    expect(missingVowelsDraftSchema.safeParse(longest).success).toBe(true);
+  });
 });
 
 describe('a playable Missing Vowels question', () => {
   function isPlayable(content: unknown) {
     return missingVowelsPlayableSchema.safeParse(content).success;
   }
-  const withPhrases = (...phrases: { answer: string; puzzle: string }[]) => ({
+  const withPhrases = (...phrases: { text: string; puzzle: string }[]) => ({
     ...complete,
     phrases,
   });
 
-  it('has a category and phrases, each with an answer and its puzzle', () => {
+  it('has a category and phrases, each with its text and puzzle', () => {
     expect(isPlayable(complete)).toBe(true);
     expect(isPlayable({ ...complete, explanation: 'All by Hasbro' })).toBe(
       true,
@@ -168,22 +179,20 @@ describe('a playable Missing Vowels question', () => {
     expect(isPlayable(withPhrases())).toBe(false);
   });
 
-  it('is not playable with a blank answer or a blank puzzle', () => {
-    expect(isPlayable(withPhrases({ answer: ' ', puzzle: '' }))).toBe(false);
-    expect(isPlayable(withPhrases({ answer: 'Monopoly', puzzle: ' ' }))).toBe(
+  it('is not playable with a blank phrase or a blank puzzle', () => {
+    expect(isPlayable(withPhrases({ text: ' ', puzzle: '' }))).toBe(false);
+    expect(isPlayable(withPhrases({ text: 'Monopoly', puzzle: ' ' }))).toBe(
       false,
     );
   });
 
-  it('is not playable while a puzzle does not fit its answer', () => {
-    expect(
-      isPlayable(withPhrases({ answer: 'Monopoly', puzzle: 'MN PL' })),
-    ).toBe(false);
-  });
-
-  it('is not playable with an answer that leaves no puzzle', () => {
-    expect(isPlayable(withPhrases({ answer: 'Aeiou', puzzle: '' }))).toBe(
+  it('is not playable while a puzzle does not fit its phrase', () => {
+    expect(isPlayable(withPhrases({ text: 'Monopoly', puzzle: 'MN PL' }))).toBe(
       false,
     );
+  });
+
+  it('is not playable with a phrase that leaves no puzzle', () => {
+    expect(isPlayable(withPhrases({ text: 'Aeiou', puzzle: '' }))).toBe(false);
   });
 });

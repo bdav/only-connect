@@ -28,7 +28,7 @@ const missingVowels = (content: object) => ({
     playable: false,
     content: {
       category: '',
-      phrases: [{ answer: '', puzzle: '' }],
+      phrases: [{ text: '', puzzle: '' }],
       explanation: '',
       ...content,
     },
@@ -88,13 +88,13 @@ function spacingDraws(...numbers: number[]) {
   );
 }
 
-const answer = (phrase: number) =>
-  screen.getByRole('textbox', { name: `Phrase ${phrase} Answer` });
-const puzzle = (phrase: number) =>
-  screen.getByRole('textbox', { name: `Phrase ${phrase} Puzzle` });
+const phrase = (number: number) =>
+  screen.getByRole('textbox', { name: `Phrase ${number}` });
+const puzzle = (number: number) =>
+  screen.getByRole('textbox', { name: `Phrase ${number} Puzzle` });
 
 describe('writing a Missing Vowels question', () => {
-  it('generates a puzzle for each answer as it is typed, and saves both', async () => {
+  it('generates a puzzle for each phrase as it is typed, and saves both', async () => {
     spacingDraws(0.999);
     const user = renderEditor();
 
@@ -102,7 +102,7 @@ describe('writing a Missing Vowels question', () => {
       screen.getByRole('textbox', { name: 'Category' }),
       'Board games',
     );
-    await user.type(answer(1), 'Snakes and ladders');
+    await user.type(phrase(1), 'Snakes and ladders');
     await autosave();
 
     expect(puzzle(1)).toHaveValue('SNKSN DLDDR S');
@@ -111,7 +111,7 @@ describe('writing a Missing Vowels question', () => {
       difficulty: null,
       content: {
         category: 'Board games',
-        phrases: [{ answer: 'Snakes and ladders', puzzle: 'SNKSN DLDDR S' }],
+        phrases: [{ text: 'Snakes and ladders', puzzle: 'SNKSN DLDDR S' }],
         explanation: '',
       },
     });
@@ -121,11 +121,11 @@ describe('writing a Missing Vowels question', () => {
     spacingDraws(0);
     const user = renderEditor();
 
-    await user.type(answer(1), 'Mnply');
+    await user.type(phrase(1), 'Mnply');
     spacingDraws(0.999);
     await user.keyboard('{Home}{ArrowRight}o{ArrowRight}o{End} ');
 
-    expect(answer(1)).toHaveValue('Monoply ');
+    expect(phrase(1)).toHaveValue('Monoply ');
     expect(puzzle(1)).toHaveValue('M N P L Y');
   });
 
@@ -133,8 +133,8 @@ describe('writing a Missing Vowels question', () => {
     trpc.questions.get.useQuery.mockReturnValue(
       missingVowels({
         phrases: [
-          { answer: 'Monopoly', puzzle: 'MNPLY' },
-          { answer: 'Cluedo', puzzle: 'CLD' },
+          { text: 'Monopoly', puzzle: 'MNPLY' },
+          { text: 'Cluedo', puzzle: 'CLD' },
         ],
       }),
     );
@@ -151,7 +151,7 @@ describe('writing a Missing Vowels question', () => {
 
   it('takes a puzzle edited by hand, in capitals', async () => {
     trpc.questions.get.useQuery.mockReturnValue(
-      missingVowels({ phrases: [{ answer: 'Monopoly', puzzle: 'MNPLY' }] }),
+      missingVowels({ phrases: [{ text: 'Monopoly', puzzle: 'MNPLY' }] }),
     );
     const user = renderEditor();
 
@@ -164,21 +164,43 @@ describe('writing a Missing Vowels question', () => {
     expect(saveQuestion).toHaveBeenLastCalledWith(
       expect.objectContaining({
         content: expect.objectContaining({
-          phrases: [{ answer: 'Monopoly', puzzle: 'MNP LY' }],
+          phrases: [{ text: 'Monopoly', puzzle: 'MNP LY' }],
         }),
       }),
     );
   });
 
+  it('keeps the caret where a hand edit is typed', async () => {
+    trpc.questions.get.useQuery.mockReturnValue(
+      missingVowels({ phrases: [{ text: 'Monopoly', puzzle: 'MN PLY' }] }),
+    );
+    const user = renderEditor();
+
+    await user.click(puzzle(1));
+    await user.keyboard('{Home}ab');
+
+    expect(puzzle(1)).toHaveValue('ABMN PLY');
+  });
+
+  it('says when a phrase has no letters left for a puzzle', async () => {
+    const user = renderEditor();
+
+    await user.type(phrase(1), 'Aeiou');
+
+    expect(phrase(1)).toHaveAccessibleDescription(
+      expect.stringContaining('No letters are left once its vowels are out'),
+    );
+  });
+
   it.each([
-    ['changes', 'MNPLX', "not the letters of the answer's puzzle"],
+    ['changes', 'MNPLX', "Those aren't the phrase's letters"],
     ['drops', 'MNP L', "It's missing letters"],
     ['reorders', 'NMP LY', 'Its letters are out of order'],
   ])(
     'explains why a hand edit that %s letters is wrong',
     async (_, edited, why) => {
       trpc.questions.get.useQuery.mockReturnValue(
-        missingVowels({ phrases: [{ answer: 'Monopoly', puzzle: 'MNPLY' }] }),
+        missingVowels({ phrases: [{ text: 'Monopoly', puzzle: 'MNPLY' }] }),
       );
       const user = renderEditor();
 
@@ -199,32 +221,52 @@ describe('writing a Missing Vowels question', () => {
     spacingDraws(0.999);
     const user = renderEditor();
 
-    await user.type(answer(1), 'Monopoly');
+    await user.type(phrase(1), 'Monopoly');
     await user.click(screen.getByRole('button', { name: 'Add a phrase' }));
-    await user.type(answer(2), 'Cluedo');
+    await user.type(phrase(2), 'Cluedo');
     await user.click(screen.getByRole('button', { name: 'Remove phrase 1' }));
     await autosave();
 
-    expect(answer(1)).toHaveValue('Cluedo');
+    expect(phrase(1)).toHaveValue('Cluedo');
     expect(
-      screen.queryByRole('textbox', { name: 'Phrase 2 Answer' }),
+      screen.queryByRole('textbox', { name: 'Phrase 2' }),
     ).not.toBeInTheDocument();
     expect(saveQuestion).toHaveBeenLastCalledWith(
       expect.objectContaining({
         content: expect.objectContaining({
-          phrases: [{ answer: 'Cluedo', puzzle: 'CLD' }],
+          phrases: [{ text: 'Cluedo', puzzle: 'CLD' }],
         }),
       }),
     );
   });
 
-  it('previews the category and each puzzle as the audience will see them, never the answer', async () => {
+  it('moves focus to Add a phrase after each removal', async () => {
+    trpc.questions.get.useQuery.mockReturnValue(
+      missingVowels({
+        phrases: [
+          { text: 'Monopoly', puzzle: 'MNPLY' },
+          { text: 'Cluedo', puzzle: 'CLD' },
+          { text: 'Risk', puzzle: 'RSK' },
+        ],
+      }),
+    );
+    const user = renderEditor();
+    const add = screen.getByRole('button', { name: 'Add a phrase' });
+
+    await user.click(screen.getByRole('button', { name: 'Remove phrase 3' }));
+    expect(add).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Remove phrase 2' }));
+    expect(add).toHaveFocus();
+  });
+
+  it('previews the category and each puzzle as the audience will see them, never the phrase', async () => {
     trpc.questions.get.useQuery.mockReturnValue(
       missingVowels({
         category: 'Board games',
         phrases: [
-          { answer: 'Monopoly', puzzle: 'MN PLY' },
-          { answer: 'Cluedo', puzzle: 'C LD' },
+          { text: 'Monopoly', puzzle: 'MN PLY' },
+          { text: 'Cluedo', puzzle: 'C LD' },
         ],
       }),
     );

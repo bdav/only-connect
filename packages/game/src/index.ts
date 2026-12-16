@@ -1,5 +1,6 @@
 export {
   ROUND_TYPES,
+  SESSION_ROUND_TYPES,
   SUPPORTED_ROUND_TYPES,
   type RoundType,
   type SupportedRoundType,
@@ -16,6 +17,7 @@ export {
   normalizeAudienceIdentifier,
 } from './audienceIdentifier.js';
 export {
+  MAX_PHRASES,
   emptyMissingVowelsContent,
   missingVowelsDraftSchema,
   missingVowelsPlayableSchema,
@@ -28,7 +30,7 @@ export {
   emptyContent,
   isPlayable,
   parseDraft,
-  questionDraftSchema,
+  questionContentInput,
   questionTitle,
   type QuestionContent,
   type TypedContent,

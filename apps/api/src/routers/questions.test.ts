@@ -205,8 +205,8 @@ describe('a Missing Vowels question', () => {
   const boardGames = {
     category: 'Board games',
     phrases: [
-      { answer: 'Snakes and ladders', puzzle: 'SNK SNDL DDRS' },
-      { answer: 'Monopoly', puzzle: 'MN PLY' },
+      { text: 'Snakes and ladders', puzzle: 'SNK SNDL DDRS' },
+      { text: 'Monopoly', puzzle: 'MN PLY' },
     ],
     explanation: '',
   };
@@ -228,7 +228,7 @@ describe('a Missing Vowels question', () => {
       playable: false,
       content: {
         category: '',
-        phrases: [{ answer: '', puzzle: '' }],
+        phrases: [{ text: '', puzzle: '' }],
         explanation: '',
       },
     });
@@ -238,7 +238,7 @@ describe('a Missing Vowels question', () => {
     const { caller, id } = await createMissingVowels();
     const halfWritten = {
       ...boardGames,
-      phrases: [{ answer: 'Monopoly', puzzle: '' }],
+      phrases: [{ text: 'Monopoly', puzzle: '' }],
     };
 
     const draft = await caller.save({
@@ -262,11 +262,11 @@ describe('a Missing Vowels question', () => {
     });
   });
 
-  it('saves a puzzle that does not fit its answer, as a draft', async () => {
+  it('saves a puzzle that does not fit its phrase, as a draft', async () => {
     const { caller, id } = await createMissingVowels();
     const mistyped = {
       ...boardGames,
-      phrases: [{ answer: 'Monopoly', puzzle: 'MN PL' }],
+      phrases: [{ text: 'Monopoly', puzzle: 'MN PL' }],
     };
 
     const saved = await caller.save({
