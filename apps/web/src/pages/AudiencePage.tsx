@@ -21,7 +21,7 @@ export default function AudiencePage() {
   const {
     latest: view,
     clock,
-    connection,
+    connectionStatus,
   } = useLiveSession(
     trpc.sessions.watch,
     { identifier },
@@ -36,7 +36,8 @@ export default function AudiencePage() {
   }, [typed, identifier, navigate]);
 
   let content;
-  if (connection === 'closed') {
+  // Including when the link has no identifier, so there's none to watch
+  if (connectionStatus === 'closed') {
     content = (
       <Message>
         No quiz is showing at {identifier || 'this link'}. Check the link with

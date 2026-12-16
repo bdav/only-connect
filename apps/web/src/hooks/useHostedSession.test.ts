@@ -208,6 +208,20 @@ describe("the host's actions", () => {
     expect(result.current.failure).toMatch(/Couldn't reach the server/);
   });
 
+  it('takes one at a time, ignoring another while one is being saved', async () => {
+    const { result } = hosting();
+
+    await act(async () => {
+      void result.current.take(revealClue);
+      void result.current.take(revealClue);
+    });
+    expect(sent).toHaveLength(1);
+
+    await sent[0]!.reply(after(1));
+    await act(async () => void result.current.take(revealClue));
+    expect(sent).toHaveLength(2);
+  });
+
   const timer = {
     durationMs: 40_000,
     remainingMs: 40_000,
@@ -275,6 +289,17 @@ describe('the audience identifier', () => {
     expect(result.current.audienceIdentifier).toBe('brave-narwhal');
   });
 
+  it('is a newer one read again, as when updates have stopped', () => {
+    const { result, rerender } = hosting();
+    hear({ ...after(0), audienceIdentifier: 'frosty-toucan' });
+
+    // Made in another tab, which this one's lost connection never heard of
+    status = 'error';
+    rerender({ ...read(0), audienceIdentifier: 'brave-narwhal' });
+
+    expect(result.current.audienceIdentifier).toBe('brave-narwhal');
+  });
+
   it('can be heard from making a new one, even while disconnected', () => {
     status = 'connecting';
     const { result } = hosting();
@@ -285,13 +310,13 @@ describe('the audience identifier', () => {
   });
 });
 
-describe('the connection', () => {
+describe('the connection status', () => {
   it('is connected only while updates can arrive', () => {
     const { result, rerender } = hosting();
     const reported = [];
     for (status of ['connecting', 'pending', 'connecting', 'error'] as const) {
       rerender(read(0));
-      reported.push(result.current.connection);
+      reported.push(result.current.connectionStatus);
     }
 
     expect(reported).toEqual([
