@@ -8,7 +8,7 @@ const seconds = z.number().int().min(5).max(600);
  * milestone 4; until then every game has the Custom defaults.
  */
 export const gameSettingsSchema = z.object({
-  /** One team working together, or 2 to 4 competing */
+  /** One team working together, or 2 competing */
   competition: z.enum(['COOPERATIVE', 'COMPETITIVE']),
   scoring: z.boolean(),
   timers: z.discriminatedUnion('mode', [

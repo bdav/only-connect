@@ -185,19 +185,19 @@ To confirm when milestone 4 is broken into tickets: where the tie-break phrase c
 
 Custom starts at casual defaults and can be started without opening **Advanced**. A game stores default settings, the host can change them at session start, and the session keeps what was chosen.
 
-| Setting                  | Options                                         | Default     |
-| ------------------------ | ----------------------------------------------- | ----------- |
-| Competition              | Cooperative (1 team) or competitive (2–4 teams) | Cooperative |
-| Scoring                  | On or off                                       | On          |
-| Timers                   | Off, traditional, or seconds per round type     | Off         |
-| Choosing questions       | In order, or Selection Symbols                  | In order    |
-| Turn-taking              | Flexible (host awards any team) or alternating  | Flexible    |
-| Steals                   | On or off                                       | Off         |
-| Wall mistakes            | Unlimited or 3 lives                            | Unlimited   |
-| Missing Vowels penalties | On or off                                       | Off         |
-| Skipping                 | Allowed, or by host override only               | Allowed     |
+| Setting                  | Options                                        | Default     |
+| ------------------------ | ---------------------------------------------- | ----------- |
+| Competition              | Cooperative (1 team) or competitive (2 teams)  | Cooperative |
+| Scoring                  | On or off                                      | On          |
+| Timers                   | Off, traditional, or seconds per round type    | Off         |
+| Choosing questions       | In order, or Selection Symbols                 | In order    |
+| Turn-taking              | Flexible (host awards any team) or alternating | Flexible    |
+| Steals                   | On or off                                      | Off         |
+| Wall mistakes            | Unlimited or 3 lives                           | Unlimited   |
+| Missing Vowels penalties | On or off                                      | Off         |
+| Skipping                 | Allowed, or by host override only              | Allowed     |
 
-Each question type keeps its traditional points whatever the game's structure: Connections 5/3/2/1, Sequences 5/3/2, walls by groups, connections and bonus, Missing Vowels +1. A cooperative team builds up one total. Switching between cooperative and competitive only changes the number of teams. Classic requires 2 teams and its required structure; cooperative play is Custom only.
+Each question type keeps its traditional points whatever the game's structure: Connections 5/3/2/1, Sequences 5/3/2, walls by groups, connections and bonus, Missing Vowels +1. A cooperative team builds up one total. Switching between cooperative and competitive only changes the number of teams, 1 or 2: there's no game of 3 or 4 teams. The host chooses at session start, naming the team or teams. Classic requires 2 teams and its required structure; cooperative play is Custom only.
 
 ### 7.4 Incomplete, archived, deleted and duplicated questions and games
 
