@@ -26,7 +26,7 @@ Study Hall's stack and hosting, so its tooling, CI, auth code and habits carry o
 
 ## 3. Sessions: an action log and a pure reducer
 
-ADR-0002. A Session is an append-only log of host actions, each with a sequence number and a timestamp. The session's state is `reduce(snapshot, settings, teams, log)`, using a pure reducer in `packages/game`, where the log holds each action with the time the server took it, the only time the reducer sees. The cached state carries a version number: one saved at an older version is replayed from the log as it's read, and saved at the current version by the next action.
+ADR-0002. A Session is an append-only log of host actions, each with a sequence number and a timestamp. The session's state is `reduce(snapshot, settings, teams, log)`, using a pure reducer in `packages/game`, where the log holds each action with the time the server took it, the only time the reducer sees. The cached state carries a version number: one saved at an older version is replayed from the log as it's read (except one from before teams, which keeps what it has, as its log may hold actions since dropped), and saved at the current version by the next action.
 
 - **Server**: takes each action, undo included, through one engine function, `takeAction`, passing it the session as stored with its whole log; then appends it to the log and caches the resulting state on the session row, in one transaction. An action is accepted only if it's valid in the current state.
 - **Presenter**: renders from the state the server returns. It never applies actions itself.

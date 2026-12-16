@@ -1,5 +1,6 @@
 import {
   applyAction,
+  canTake,
   hostActionSchema,
   initialState,
   reduce,
@@ -16,6 +17,10 @@ import { type Snapshot } from './snapshot.js';
  * a state saved at another version is replayed from its Action Log, the
  * record of what happened (ADR-0002). States saved before they carried a
  * version have none.
+ *
+ * One from before teams is never replayed, at any version: `readState` lays
+ * what it has over a fresh state. So a change that moves or renames a part,
+ * rather than adding one, must carry that part over there too.
  */
 const STATE_VERSION = 1;
 
@@ -52,11 +57,13 @@ export function storeState(state: SessionState): StoredState {
  */
 export function readState(session: StoredSession): SessionState {
   const { snapshot, settings, log } = session;
-  const { version, ...state } = session.state as StoredState;
-  if (version === STATE_VERSION) return state;
+  // Its version and teams are all that a state saved at another is sure to have
+  const { version, ...older } = session.state as { version?: number } & Pick<
+    SessionState,
+    'teams'
+  >;
+  if (version === STATE_VERSION) return older as SessionState;
 
-  // All that an older one is sure to have
-  const older: Pick<SessionState, 'teams'> = state;
   // From before teams, its log may hold actions since dropped, so it's never
   // replayed: it plays on from where it was, as nothing can have been scored
   if (older.teams.length === 0) return { ...initialState([]), ...older };
@@ -78,7 +85,7 @@ export function takeAction(
     return applyAction(snapshot, settings, state, action, at);
   }
   // Refused without the log, which may be from before teams
-  if (state.decisions.length === 0) refuseUndo();
+  if (!canTake(snapshot, settings, state, action, at)) refuseUndo();
   // What it voids is in the log, not the state
   return reduce(snapshot, settings, state.teams, [
     ...loggedActions(log),
