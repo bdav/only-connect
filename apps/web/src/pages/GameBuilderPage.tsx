@@ -113,6 +113,8 @@ function Builder({
   const startSession = trpc.sessions.start.useMutation();
   const [startFailure, setStartFailure] = useState<string | null>(null);
   const [settingUpTeams, setSettingUpTeams] = useState(false);
+  // From the save before it until the presenter opens, so it starts once
+  const [starting, setStarting] = useState(false);
 
   const questionsIn = (ids: string[]) =>
     ids.flatMap((questionId) => questions.get(questionId) ?? []);
@@ -240,6 +242,7 @@ function Builder({
 
   async function start(teams: TeamsChosen) {
     setStartFailure(null);
+    setStarting(true);
     // The session plays the game as saved, so the latest edit is saved first
     try {
       await saveDraft(latestDraft.current);
@@ -247,6 +250,7 @@ function Builder({
       setStartFailure(
         "Couldn't save the game, so the session hasn't started. Try again.",
       );
+      setStarting(false);
       return;
     }
     try {
@@ -254,6 +258,7 @@ function Builder({
       navigate(`/sessions/${session.id}`);
     } catch {
       setStartFailure("Couldn't start the session. Try again.");
+      setStarting(false);
     }
   }
 
@@ -287,7 +292,7 @@ function Builder({
         <button
           type="button"
           onClick={() => setSettingUpTeams((open) => !open)}
-          disabled={!canStart}
+          disabled={!canStart || starting}
           aria-expanded={settingUpTeams}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
@@ -298,7 +303,7 @@ function Builder({
         <TeamSetup
           onStart={(teams) => void start(teams)}
           onCancel={() => setSettingUpTeams(false)}
-          starting={startSession.isPending}
+          starting={starting}
         />
       )}
       {startFailure && (
