@@ -21,6 +21,10 @@ const view = (shown: Partial<PublicView> = {}): PublicView => ({
   clueCount: 4,
   clues: [],
   connection: null,
+  scoreboard: [
+    { name: 'Owls', score: 0 },
+    { name: 'Larks', score: 0 },
+  ],
   ...shown,
 });
 
@@ -83,6 +87,35 @@ describe('the audience screen', () => {
     expect(
       screen.getByRole('region', { name: 'Connection' }),
     ).toHaveTextContent('Rocky planets');
+  });
+
+  it("shows each team's score, in order", () => {
+    watching({
+      scoreboard: [
+        { name: 'Owls', score: 5 },
+        { name: 'Larks', score: 3 },
+      ],
+    });
+    renderAudience();
+
+    const scores = within(
+      screen.getByRole('region', { name: 'Scores' }),
+    ).getAllByRole('listitem');
+    expect(scores.map((team) => team.textContent)).toEqual([
+      expect.stringMatching(/Owls.*5/),
+      expect.stringMatching(/Larks.*3/),
+    ]);
+  });
+
+  it('shows one cooperative team the same way', () => {
+    watching({ scoreboard: [{ name: 'Everyone', score: 8 }] });
+    renderAudience();
+
+    expect(
+      within(screen.getByRole('region', { name: 'Scores' })).getByRole(
+        'listitem',
+      ),
+    ).toHaveTextContent(/Everyone.*8/);
   });
 
   it('has no controls', () => {

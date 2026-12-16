@@ -12,6 +12,7 @@ import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SlideOpen } from '@/components/SlideOpen';
 import { SortableQuestions } from '@/components/SortableQuestions';
+import { type TeamsChosen, TeamSetup } from '@/components/TeamSetup';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo } from '@/lib/backTo';
@@ -111,6 +112,7 @@ function Builder({
   const createQuestion = trpc.questions.create.useMutation();
   const startSession = trpc.sessions.start.useMutation();
   const [startFailure, setStartFailure] = useState<string | null>(null);
+  const [settingUpTeams, setSettingUpTeams] = useState(false);
 
   const questionsIn = (ids: string[]) =>
     ids.flatMap((questionId) => questions.get(questionId) ?? []);
@@ -236,7 +238,7 @@ function Builder({
     navigate(`/questions/${created.id}`, { state: { backTo } });
   }
 
-  async function start() {
+  async function start(teams: TeamsChosen) {
     setStartFailure(null);
     // The session plays the game as saved, so the latest edit is saved first
     try {
@@ -248,7 +250,7 @@ function Builder({
       return;
     }
     try {
-      const session = await startSession.mutateAsync({ gameId: id });
+      const session = await startSession.mutateAsync({ gameId: id, ...teams });
       navigate(`/sessions/${session.id}`);
     } catch {
       setStartFailure("Couldn't start the session. Try again.");
@@ -284,13 +286,21 @@ function Builder({
         <SaveIndicator status={status} refusal={refusal} />
         <button
           type="button"
-          onClick={() => void start()}
-          disabled={!canStart || startSession.isPending}
+          onClick={() => setSettingUpTeams((open) => !open)}
+          disabled={!canStart}
+          aria-expanded={settingUpTeams}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
-          {startSession.isPending ? 'Starting…' : 'Start session'}
+          Start session
         </button>
       </div>
+      {settingUpTeams && canStart && (
+        <TeamSetup
+          onStart={(teams) => void start(teams)}
+          onCancel={() => setSettingUpTeams(false)}
+          starting={startSession.isPending}
+        />
+      )}
       {startFailure && (
         <p role="alert" className="mt-1 text-sm text-red-700">
           {startFailure}

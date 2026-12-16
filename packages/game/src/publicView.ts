@@ -4,11 +4,11 @@ import { type Snapshot } from './snapshot.js';
 import { type SupportedRoundType } from './roundTypes.js';
 
 /**
- * What the audience may see of a session: where play is, and what of the
- * current question the host has revealed. The server works it out and
- * sends only this, so hidden clues, the connection before it's out, every
- * explanation and upcoming questions never reach the audience's browser
- * (ADR-0001). Built field by field, never by copying and removing, so
+ * What the audience may see of a session: where play is, what of the
+ * current question the host has revealed, and the scores. The server works
+ * it out and sends only this, so hidden clues, the connection before it's
+ * out, every explanation and upcoming questions never reach the audience's
+ * browser (ADR-0001). Built field by field, never by copying and removing, so
  * nothing new reaches it by accident.
  */
 export type PublicView = {
@@ -23,6 +23,8 @@ export type PublicView = {
   clues: ConnectionsContent['clues'];
   /** Null until it's revealed */
   connection: string | null;
+  /** Each team's name and score, in order */
+  scoreboard: { name: string; score: number }[];
 };
 
 export function publicView(
@@ -41,5 +43,6 @@ export function publicView(
       .slice(0, state.cluesRevealed)
       .map((clue) => ({ kind: clue.kind, text: clue.text })),
     connection: state.connectionRevealed ? content.connection : null,
+    scoreboard: state.teams.map(({ name, score }) => ({ name, score })),
   };
 }

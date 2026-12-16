@@ -349,13 +349,21 @@ describe('GameBuilderPage', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Start session' }));
+    const teams = screen.getByRole('form', { name: 'Teams' });
+    await user.click(within(teams).getByRole('radio', { name: /two teams/ }));
+    expect(startSession).not.toHaveBeenCalled();
+    await user.click(within(teams).getByRole('button', { name: 'Start' }));
 
     expect(saveGame).toHaveBeenLastCalledWith(
       expect.objectContaining({
         rounds: [{ type: 'CONNECTIONS', questionIds: ['q-otter'] }],
       }),
     );
-    expect(startSession).toHaveBeenCalledWith({ gameId: 'game-1' });
+    expect(startSession).toHaveBeenCalledWith({
+      gameId: 'game-1',
+      competition: 'COMPETITIVE',
+      teamNames: ['Team 1', 'Team 2'],
+    });
     expect(await screen.findByText('Presenting a session')).toBeInTheDocument();
   });
 

@@ -87,6 +87,27 @@ function Question({ view }: { view: PublicView }) {
       >
         {view.connection}
       </section>
+      {view.scoreboard.length > 0 && <Scoreboard scores={view.scoreboard} />}
     </div>
+  );
+}
+
+function Scoreboard({ scores }: { scores: PublicView['scoreboard'] }) {
+  return (
+    <section aria-label="Scores" className="mt-10">
+      <ul className="flex flex-wrap justify-center gap-6">
+        {scores.map((team, index) => (
+          <li
+            key={index}
+            className="flex min-w-56 items-baseline justify-between gap-6 rounded-lg bg-neutral-900 px-6 py-4 text-white"
+          >
+            <span className="text-2xl font-medium break-all">{team.name}</span>
+            <span className="text-5xl font-bold tabular-nums">
+              {team.score}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

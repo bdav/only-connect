@@ -24,6 +24,7 @@ export {
 } from './games.js';
 export {
   CUSTOM_DEFAULT_SETTINGS,
+  TEAMS_IN,
   gameSettingsSchema,
   type GameSettings,
 } from './settings.js';
@@ -44,5 +45,7 @@ export {
   reduce,
   type HostAction,
   type SessionState,
+  type Team,
+  type Verdict,
 } from './session.js';
 export { publicView, type PublicView } from './publicView.js';

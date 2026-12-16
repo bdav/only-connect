@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   InvalidActionError,
+  TEAMS_IN,
   applyAction,
   gameSettingsSchema,
   hostActionSchema,
@@ -34,6 +35,36 @@ function noSessionAtLink(): never {
   });
 }
 
+/**
+ * How the host sets a session's teams up as it starts: one team working
+ * together or two competing, each named, and no two the same.
+ */
+const teamsInput = z
+  .object({
+    competition: gameSettingsSchema.shape.competition,
+    teamNames: z.array(z.string().trim().min(1).max(40)).min(1).max(2),
+  })
+  .superRefine(({ competition, teamNames }, ctx) => {
+    if (teamNames.length !== TEAMS_IN[competition]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['teamNames'],
+        message:
+          competition === 'COOPERATIVE'
+            ? 'A cooperative session has one team.'
+            : 'A competitive session has two teams.',
+      });
+    }
+    const distinct = new Set(teamNames.map((name) => name.toLowerCase()));
+    if (distinct.size !== teamNames.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['teamNames'],
+        message: 'Give each team its own name.',
+      });
+    }
+  });
+
 /** The parts of a stored session the reducer needs. */
 function stored(session: {
   settings: Prisma.JsonValue;
@@ -54,12 +85,13 @@ function stored(session: {
  */
 export const sessionsRouter = router({
   /**
-   * Starts a session of one of the author's games, taking a Snapshot of its
-   * playable questions. Incomplete ones are left out, until Pre-flight
-   * lists them first (milestone 4).
+   * Starts a session of one of the author's games with the teams the host
+   * named, taking a Snapshot of its playable questions. Incomplete ones are
+   * left out, until Pre-flight lists them first (milestone 4). The host's
+   * choice of competition overrides the game's.
    */
   start: protectedProcedure
-    .input(z.object({ gameId: z.string() }))
+    .input(z.object({ gameId: z.string() }).and(teamsInput))
     .mutation(async ({ ctx, input }) => {
       const game = await ctx.prisma.game.findFirst({
         where: { id: input.gameId, ownerId: ctx.user.id },
@@ -103,17 +135,42 @@ export const sessionsRouter = router({
         });
       }
 
+      const settings = {
+        ...gameSettingsSchema.parse(game.settings),
+        competition: input.competition,
+      };
       const session = await withFreshName(() =>
-        ctx.prisma.gameSession.create({
-          data: {
-            ownerId: ctx.user.id,
-            gameId: game.id,
-            ruleset: game.ruleset,
-            settings: gameSettingsSchema.parse(game.settings),
-            snapshot,
-            state: initialState(),
-            audienceIdentifier: makeAudienceIdentifier(Math.random),
-          },
+        ctx.prisma.$transaction(async (tx) => {
+          // The teams' ids are made with them, so the state follows
+          const created = await tx.gameSession.create({
+            data: {
+              ownerId: ctx.user.id,
+              gameId: game.id,
+              ruleset: game.ruleset,
+              settings,
+              snapshot,
+              state: {},
+              audienceIdentifier: makeAudienceIdentifier(Math.random),
+              teams: {
+                create: input.teamNames.map((name, position) => ({
+                  name,
+                  position,
+                })),
+              },
+            },
+            select: {
+              id: true,
+              teams: {
+                orderBy: { position: 'asc' },
+                select: { id: true, name: true },
+              },
+            },
+          });
+          await tx.gameSession.update({
+            where: { id: created.id },
+            data: { state: initialState(created.teams) },
+          });
+          return created;
         }),
       );
       return { id: session.id };

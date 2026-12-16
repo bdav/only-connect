@@ -2,9 +2,15 @@ import { z } from 'zod';
 import { type GameSettings } from './settings.js';
 import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
 
+/** A team as its session started, known to the reducer by its id. */
+export type Team = { id: string; name: string };
+
+/** What a team was judged on the current question, and scored for it. */
+export type Verdict = { teamId: string; correct: boolean; points: number };
+
 /**
- * Where play is, and what of the current question is revealed. The
- * explanation never is: it's a note for the host.
+ * Where play is, what of the current question is revealed, and the score.
+ * The explanation never is revealed: it's a note for the host.
  */
 export type SessionState = {
   /** The current round and question, from 0 */
@@ -12,6 +18,10 @@ export type SessionState = {
   question: number;
   cluesRevealed: number;
   connectionRevealed: boolean;
+  /** The teams, in order, with their scores */
+  teams: (Team & { score: number })[];
+  /** The teams judged on the current question, in the order they were */
+  verdicts: Verdict[];
 };
 
 /** Everything the host can do, checked where it arrives from outside. */
@@ -21,6 +31,18 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('HIDE_CLUE') }),
   z.object({ type: z.literal('HIDE_CONNECTION') }),
   z.object({ type: z.literal('NEXT_QUESTION') }),
+  /** A team's spoken answer, judged right or wrong by the host */
+  z.object({
+    type: z.literal('JUDGE_ANSWER'),
+    teamId: z.string().max(100),
+    correct: z.boolean(),
+  }),
+  /** Points the host gives a team by hand, whatever has been judged */
+  z.object({
+    type: z.literal('AWARD_POINTS'),
+    teamId: z.string().max(100),
+    points: z.number().int().min(1).max(100),
+  }),
 ]);
 
 export type HostAction = z.infer<typeof hostActionSchema>;
@@ -34,14 +56,24 @@ function refuse(message: string): never {
   throw new InvalidActionError(message);
 }
 
-/** The first question, with nothing revealed. */
-export function initialState(): SessionState {
+/** The first question, with nothing revealed, and every team on 0. */
+export function initialState(teams: Team[]): SessionState {
   return {
     round: 0,
     question: 0,
     cluesRevealed: 0,
     connectionRevealed: false,
+    teams: teams.map(({ id, name }) => ({ id, name, score: 0 })),
+    verdicts: [],
   };
+}
+
+/**
+ * A right Connections answer's points, by how many clues were showing:
+ * 5, 3, 2 or 1, whatever the game's structure (plan.md §7.3).
+ */
+function connectionsPoints(cluesShowing: number): number {
+  return [0, 5, 3, 2, 1][cluesShowing] ?? 0;
 }
 
 /** The question play is on. */
@@ -60,8 +92,7 @@ export function currentQuestion(
  */
 export function applyAction(
   snapshot: Snapshot,
-  // Nothing revealing reads them; scoring's rules will
-  _settings: GameSettings,
+  settings: GameSettings,
   state: SessionState,
   action: HostAction,
 ): SessionState {
@@ -89,12 +120,55 @@ export function applyAction(
         refuse('This is the last question in the round.');
       }
       return {
-        ...initialState(),
-        round: state.round,
+        ...state,
         question: state.question + 1,
+        cluesRevealed: 0,
+        connectionRevealed: false,
+        verdicts: [],
       };
     }
+    // Each team answers a question at most once, until one is right. The
+    // points are fixed as it's judged, so hiding a clue later leaves them.
+    // It never reveals the connection: the host does that
+    case 'JUDGE_ANSWER': {
+      checkTeam(state, action.teamId);
+      if (state.cluesRevealed === 0) refuse('No clue is out to answer.');
+      if (state.verdicts.some((verdict) => verdict.correct)) {
+        refuse('A team has already answered this question right.');
+      }
+      if (state.verdicts.some((verdict) => verdict.teamId === action.teamId)) {
+        refuse('That team has already answered this question.');
+      }
+      const points =
+        action.correct && settings.scoring
+          ? connectionsPoints(state.cluesRevealed)
+          : 0;
+      return {
+        ...state,
+        teams: scoring(state, action.teamId, points),
+        verdicts: [
+          ...state.verdicts,
+          { teamId: action.teamId, correct: action.correct, points },
+        ],
+      };
+    }
+    case 'AWARD_POINTS':
+      checkTeam(state, action.teamId);
+      return { ...state, teams: scoring(state, action.teamId, action.points) };
   }
+}
+
+function checkTeam(state: SessionState, teamId: string) {
+  if (!state.teams.some((team) => team.id === teamId)) {
+    refuse('No such team in this session.');
+  }
+}
+
+/** The teams, with `points` added to one of them. */
+function scoring(state: SessionState, teamId: string, points: number) {
+  return state.teams.map((team) =>
+    team.id === teamId ? { ...team, score: team.score + points } : team,
+  );
 }
 
 /** Whether `action` can be taken now, as the presenter's controls show. */
@@ -137,10 +211,11 @@ export function nextAction(
 export function reduce(
   snapshot: Snapshot,
   settings: GameSettings,
+  teams: Team[],
   actions: HostAction[],
 ): SessionState {
   return actions.reduce(
     (state, action) => applyAction(snapshot, settings, state, action),
-    initialState(),
+    initialState(teams),
   );
 }

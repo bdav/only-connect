@@ -165,10 +165,25 @@ model GameSession {
   /// among unfinished sessions; until sessions finish (#11), among all
   audienceIdentifier String          @unique
   actions            SessionAction[]
+  teams              SessionTeam[]
   startedAt          DateTime        @default(now())
 
   @@index([ownerId])
   @@index([gameId])
+}
+
+/// One of a session's teams, as the host named it at the start: one when
+/// cooperative, two when competitive. The reducer knows it by its id; its
+/// tracked players come in milestone 8
+model SessionTeam {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// From 0, in the order the scoreboard shows them
+  position  Int
+  name      String
+
+  @@unique([sessionId, position])
 }
 
 /// One host action in a session's Action Log, which is only ever appended to
