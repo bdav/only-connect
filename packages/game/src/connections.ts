@@ -1,10 +1,5 @@
 import { z } from 'zod';
-
-/** A text clue. Pictures and audio join it in milestone 6. */
-const textClue = z.object({
-  kind: z.literal('text'),
-  text: z.string().max(500),
-});
+import { filledIn, textClue } from './fields.js';
 
 /**
  * Any Connections question as it's being written, which every save passes,
@@ -26,8 +21,6 @@ export function emptyConnectionsContent(): ConnectionsContent {
     explanation: '',
   };
 }
-
-const filledIn = z.string().trim().min(1);
 
 /**
  * A Connections question ready to play: 4 clues and a connection, none of

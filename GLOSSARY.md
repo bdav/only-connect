@@ -69,7 +69,7 @@ What links a Connections question's clues, or a wall group's clues. The answer a
 _Avoid_: Answer (too broad), link
 
 **Explanation**:
-An optional note on a question for the host, such as why the answer is right. The presenter shows it; the audience never sees it.
+An optional note on a question, or on each group of a wall, for the host, such as why the answer is right. The presenter shows it; the audience never sees it.
 _Avoid_: Rationale, notes
 
 **Rule**:

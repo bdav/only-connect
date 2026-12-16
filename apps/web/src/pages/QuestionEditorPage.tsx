@@ -8,11 +8,13 @@ import {
   type QuestionContent,
   type SupportedRoundType,
   type TypedContent,
+  type WallContent,
 } from 'game';
 import { ConnectionsFields } from '@/components/ConnectionsFields';
 import { MissingVowelsFields } from '@/components/MissingVowelsFields';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
+import { WallFields } from '@/components/WallFields';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo, backToFrom } from '@/lib/backTo';
@@ -28,6 +30,7 @@ type QuestionFields = { difficulty: Difficulty | null } & TypedContent;
 /** What each round type's question needs to be Ready, under its heading. */
 const READY_WHEN: Record<SupportedRoundType, string> = {
   CONNECTIONS: 'Connections · Ready once it has 4 clues and a connection',
+  WALL: 'Connecting Wall · Ready once it has 4 groups, each with 4 clues and a connection, and no two clues are the same',
   MISSING_VOWELS:
     'Missing Vowels · Ready once it has a category and a phrase, and every phrase has a puzzle that fits it',
 };
@@ -139,6 +142,13 @@ function Editor({
             }
           />
         );
+      case 'WALL':
+        return (
+          <WallFields
+            content={fields.content}
+            onChange={(update) => updateContent<WallContent>(update)}
+          />
+        );
       case 'MISSING_VOWELS':
         return (
           <MissingVowelsFields
@@ -177,28 +187,34 @@ function Editor({
       <form className="mt-6 space-y-6" onSubmit={(e) => e.preventDefault()}>
         {contentFields()}
 
-        <div>
-          <label htmlFor="explanation" className="block font-medium">
-            Explanation{' '}
-            <span className="font-normal text-neutral-600">(optional)</span>
-          </label>
-          <p id="explanation-hint" className="text-sm text-neutral-600">
-            A note for you as quizmaster, such as why the answer is right.
-            You&apos;ll see it in the Quizmaster view; the audience never will.
-          </p>
-          <textarea
-            id="explanation"
-            aria-describedby="explanation-hint"
-            value={fields.content.explanation}
-            onChange={(e) => {
-              const explanation = e.target.value;
-              updateContent((content) => ({ ...content, explanation }));
-            }}
-            maxLength={2000}
-            rows={3}
-            className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2"
-          />
-        </div>
+        {/* A wall has an explanation for each group instead, in its own fields */}
+        {fields.roundType !== 'WALL' && (
+          <div>
+            <label htmlFor="explanation" className="block font-medium">
+              Explanation{' '}
+              <span className="font-normal text-neutral-600">(optional)</span>
+            </label>
+            <p id="explanation-hint" className="text-sm text-neutral-600">
+              A note for you as quizmaster, such as why the answer is right.
+              You&apos;ll see it in the Quizmaster view; the audience never
+              will.
+            </p>
+            <textarea
+              id="explanation"
+              aria-describedby="explanation-hint"
+              value={fields.content.explanation}
+              onChange={(e) => {
+                const explanation = e.target.value;
+                updateContent<ConnectionsContent | MissingVowelsContent>(
+                  (content) => ({ ...content, explanation }),
+                );
+              }}
+              maxLength={2000}
+              rows={3}
+              className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2"
+            />
+          </div>
+        )}
 
         <div>
           <label htmlFor="difficulty" className="block font-medium">

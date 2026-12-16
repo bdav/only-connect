@@ -92,12 +92,15 @@ export default function QuestionBankPage() {
                     </Link>
                   </td>
                   <td className="px-2 py-3 text-neutral-600">
-                    <MaskedTitle
-                      title={question.title}
-                      roundType={question.roundType}
-                      codename={question.codename}
-                      showAll={showTitles}
-                    />
+                    {/* Shortened past this, as a wall's four connections run long */}
+                    <span className="flex max-w-72">
+                      <MaskedTitle
+                        title={question.title}
+                        roundType={question.roundType}
+                        codename={question.codename}
+                        showAll={showTitles}
+                      />
+                    </span>
                   </td>
                   <td className="px-2 py-3 text-neutral-600">
                     {ROUND_TYPE_LABELS[question.roundType]}

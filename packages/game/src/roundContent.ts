@@ -16,6 +16,12 @@ import {
   type RoundType,
   type SupportedRoundType,
 } from './roundTypes.js';
+import {
+  emptyWallContent,
+  wallDraftSchema,
+  wallPlayableSchema,
+  type WallContent,
+} from './wall.js';
 
 /**
  * What the engine knows of one round type's question content: its draft
@@ -41,6 +47,16 @@ export const ROUND_CONTENT = {
     emptyContent: emptyConnectionsContent,
     title: (content) => content.connection.trim() || null,
   } satisfies RoundContent<ConnectionsContent>,
+  WALL: {
+    draftSchema: wallDraftSchema,
+    playableSchema: wallPlayableSchema,
+    emptyContent: emptyWallContent,
+    title: ({ groups }) =>
+      groups
+        .map(({ connection }) => connection.trim())
+        .filter(Boolean)
+        .join(' · ') || null,
+  } satisfies RoundContent<WallContent>,
   MISSING_VOWELS: {
     draftSchema: missingVowelsDraftSchema,
     playableSchema: missingVowelsPlayableSchema,
@@ -106,9 +122,9 @@ export function emptyContent(roundType: SupportedRoundType): QuestionContent {
 
 /**
  * What a question's author recognises it by, worked out from its content
- * and never typed: a Connections question's connection, or a Missing Vowels
- * category. Null while there's nothing to work it from. It gives the answer
- * away, so lists hide it.
+ * and never typed: a Connections question's connection, the connections a
+ * wall has so far, joined, or a Missing Vowels category. Null while there's
+ * nothing to work it from. It gives the answer away, so lists hide it.
  */
 export function questionTitle<T extends SupportedRoundType>(
   roundType: T,

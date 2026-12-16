@@ -76,3 +76,13 @@ export {
   sessionTeamsSchema,
   type SessionTeams,
 } from './teams.js';
+export {
+  emptyWallContent,
+  matchingClue,
+  selectedGroup,
+  shuffledWall,
+  wallDraftSchema,
+  wallPlayableSchema,
+  type WallContent,
+  type WallTile,
+} from './wall.js';

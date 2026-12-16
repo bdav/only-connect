@@ -13,11 +13,12 @@ export type RoundType = (typeof ROUND_TYPES)[number];
 
 /**
  * The round types that can be written so far, so the only ones a question
- * or round can be made with. Milestone 3 adds the others. Missing Vowels
- * can't be played in a session until #16: starting one leaves its rounds out.
+ * or round can be made with. Sequences joins with #14. Not all of them can
+ * be played in a session yet (`SESSION_ROUND_TYPES`).
  */
 export const SUPPORTED_ROUND_TYPES = [
   'CONNECTIONS',
+  'WALL',
   'MISSING_VOWELS',
 ] as const satisfies readonly RoundType[];
 
@@ -25,7 +26,8 @@ export type SupportedRoundType = (typeof SUPPORTED_ROUND_TYPES)[number];
 
 /**
  * The round types a session can play so far: starting one leaves rounds of
- * the others out (`takeSnapshot`). Missing Vowels joins with #16.
+ * the others out (`takeSnapshot`). Missing Vowels joins with #16, and the
+ * Connecting Wall with #18.
  */
 export const SESSION_ROUND_TYPES = [
   'CONNECTIONS',

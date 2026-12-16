@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyConnectionsContent } from './connections.js';
 import { emptyMissingVowelsContent } from './missingVowels.js';
 import { questionTitle } from './roundContent.js';
+import { emptyWallContent } from './wall.js';
 
 const withConnection = (connection: string) => ({
   ...emptyConnectionsContent(),
@@ -11,6 +12,13 @@ const withConnection = (connection: string) => ({
 const withCategory = (category: string) => ({
   ...emptyMissingVowelsContent(),
   category,
+});
+
+const withConnections = (...connections: string[]) => ({
+  groups: emptyWallContent().groups.map((group, index) => ({
+    ...group,
+    connection: connections[index] ?? '',
+  })),
 });
 
 describe("a question's title", () => {
@@ -38,5 +46,24 @@ describe("a question's title", () => {
 
   it('is nothing while the category is blank', () => {
     expect(questionTitle('MISSING_VOWELS', withCategory('  '))).toBeNull();
+  });
+
+  it("is a wall's connections joined, without the spaces around them", () => {
+    expect(
+      questionTitle(
+        'WALL',
+        withConnections('Rivers', ' Kings ', 'Anagrams', 'Cheeses'),
+      ),
+    ).toBe('Rivers · Kings · Anagrams · Cheeses');
+  });
+
+  it('is the connections a partly written wall has so far', () => {
+    expect(
+      questionTitle('WALL', withConnections('', 'Kings', ' ', 'Cheeses')),
+    ).toBe('Kings · Cheeses');
+  });
+
+  it('is nothing while a wall has no connections', () => {
+    expect(questionTitle('WALL', withConnections(' '))).toBeNull();
   });
 });
