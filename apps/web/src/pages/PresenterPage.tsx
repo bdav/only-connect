@@ -12,12 +12,15 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  InvalidActionError,
   applyAction,
   canTake,
   currentQuestion,
+  hostActionSchema,
   nextAction,
   type HostAction,
   type SessionState,
+  type Team,
 } from 'game';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
@@ -235,17 +238,13 @@ function Presenter({ session }: { session: PresenterSession }) {
           state={state}
           can={can}
           take={take}
-          pointsIfRight={(teamId) => {
-            const right: HostAction = {
-              type: 'JUDGE_ANSWER',
-              teamId,
-              correct: true,
-            };
-            if (!canTake(snapshot, settings, state, right)) return null;
-            // The engine's own count, so the rules live in one place
-            return applyAction(snapshot, settings, state, right).verdicts.at(
-              -1,
-            )!.points;
+          outcome={(action) => {
+            try {
+              return applyAction(snapshot, settings, state, action);
+            } catch (error) {
+              if (error instanceof InvalidActionError) return null;
+              throw error;
+            }
           }}
         />
       )}
@@ -267,13 +266,13 @@ function Scores({
   state,
   can,
   take,
-  pointsIfRight,
+  outcome,
 }: {
   state: SessionState;
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
-  /** What judging the team right would score now, or null if it can't */
-  pointsIfRight: (teamId: string) => number | null;
+  /** The state an action would lead to, or null if it can't be taken now */
+  outcome: (action: HostAction) => SessionState | null;
 }) {
   return (
     <section aria-labelledby="scores" className="mt-8">
@@ -283,12 +282,13 @@ function Scores({
       <ul className="mt-2 grid gap-3 sm:grid-cols-2">
         {state.teams.map((team) => {
           const verdict = state.verdicts.find((v) => v.teamId === team.id);
-          const points = pointsIfRight(team.id);
           const judge = (correct: boolean): HostAction => ({
             type: 'JUDGE_ANSWER',
             teamId: team.id,
             correct,
           });
+          // What the engine would score it, so the rules live in one place
+          const points = outcome(judge(true))?.verdicts.at(-1)?.points;
           return (
             <li key={team.id}>
               <div
@@ -317,7 +317,7 @@ function Scores({
                     disabled={!can(judge(true))}
                     className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
                   >
-                    Right{points !== null && ` +${points}`}
+                    Right{points !== undefined && ` +${points}`}
                   </button>
                   <button
                     type="button"
@@ -344,7 +344,7 @@ function AwardPoints({
   can,
   take,
 }: {
-  team: { id: string; name: string };
+  team: Team;
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
 }) {
@@ -354,7 +354,8 @@ function AwardPoints({
     teamId: team.id,
     points: Number(points),
   };
-  const valid = /^\d+$/.test(points) && +points >= 1 && +points <= 100;
+  // A whole number of points the engine takes, as the server checks too
+  const valid = hostActionSchema.safeParse(award).success;
 
   return (
     <span className="ml-auto inline-flex items-center gap-1">

@@ -5,6 +5,7 @@ import {
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
   type GameReadiness,
+  type SessionTeams,
   type SupportedRoundType,
 } from 'game';
 import { type BankQuestion, BankPicker } from '@/components/BankPicker';
@@ -12,7 +13,7 @@ import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SlideOpen } from '@/components/SlideOpen';
 import { SortableQuestions } from '@/components/SortableQuestions';
-import { type TeamsChosen, TeamSetup } from '@/components/TeamSetup';
+import { TeamSetup } from '@/components/TeamSetup';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo } from '@/lib/backTo';
@@ -240,7 +241,7 @@ function Builder({
     navigate(`/questions/${created.id}`, { state: { backTo } });
   }
 
-  async function start(teams: TeamsChosen) {
+  async function start(teams: SessionTeams) {
     setStartFailure(null);
     setStarting(true);
     // The session plays the game as saved, so the latest edit is saved first

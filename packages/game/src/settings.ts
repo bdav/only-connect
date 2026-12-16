@@ -47,9 +47,3 @@ export const CUSTOM_DEFAULT_SETTINGS: GameSettings = {
   missingVowelsPenalties: false,
   skipping: 'ALLOWED',
 };
-
-/** How many teams play: one working together, or two competing (§7.3). */
-export const TEAMS_IN: Record<GameSettings['competition'], number> = {
-  COOPERATIVE: 1,
-  COMPETITIVE: 2,
-};

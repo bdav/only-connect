@@ -24,7 +24,6 @@ export {
 } from './games.js';
 export {
   CUSTOM_DEFAULT_SETTINGS,
-  TEAMS_IN,
   gameSettingsSchema,
   type GameSettings,
 } from './settings.js';
@@ -49,3 +48,8 @@ export {
   type Verdict,
 } from './session.js';
 export { publicView, type PublicView } from './publicView.js';
+export {
+  TEAM_NAME_MAX,
+  sessionTeamsSchema,
+  type SessionTeams,
+} from './teams.js';

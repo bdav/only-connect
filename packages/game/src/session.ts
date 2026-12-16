@@ -145,7 +145,7 @@ export function applyAction(
           : 0;
       return {
         ...state,
-        teams: scoring(state, action.teamId, points),
+        teams: withPoints(state, action.teamId, points),
         verdicts: [
           ...state.verdicts,
           { teamId: action.teamId, correct: action.correct, points },
@@ -154,7 +154,10 @@ export function applyAction(
     }
     case 'AWARD_POINTS':
       checkTeam(state, action.teamId);
-      return { ...state, teams: scoring(state, action.teamId, action.points) };
+      return {
+        ...state,
+        teams: withPoints(state, action.teamId, action.points),
+      };
   }
 }
 
@@ -165,7 +168,7 @@ function checkTeam(state: SessionState, teamId: string) {
 }
 
 /** The teams, with `points` added to one of them. */
-function scoring(state: SessionState, teamId: string, points: number) {
+function withPoints(state: SessionState, teamId: string, points: number) {
   return state.teams.map((team) =>
     team.id === teamId ? { ...team, score: team.score + points } : team,
   );

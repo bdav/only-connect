@@ -3,7 +3,6 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   InvalidActionError,
-  TEAMS_IN,
   applyAction,
   gameSettingsSchema,
   hostActionSchema,
@@ -11,6 +10,7 @@ import {
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
   publicView,
+  sessionTeamsSchema,
   takeSnapshot,
   type SessionState,
   type Snapshot,
@@ -34,36 +34,6 @@ function noSessionAtLink(): never {
     message: 'No session is showing at this link.',
   });
 }
-
-/**
- * How the host sets a session's teams up as it starts: one team working
- * together or two competing, each named, and no two the same.
- */
-const teamsInput = z
-  .object({
-    competition: gameSettingsSchema.shape.competition,
-    teamNames: z.array(z.string().trim().min(1).max(40)).min(1).max(2),
-  })
-  .superRefine(({ competition, teamNames }, ctx) => {
-    if (teamNames.length !== TEAMS_IN[competition]) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['teamNames'],
-        message:
-          competition === 'COOPERATIVE'
-            ? 'A cooperative session has one team.'
-            : 'A competitive session has two teams.',
-      });
-    }
-    const distinct = new Set(teamNames.map((name) => name.toLowerCase()));
-    if (distinct.size !== teamNames.length) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['teamNames'],
-        message: 'Give each team its own name.',
-      });
-    }
-  });
 
 /** The parts of a stored session the reducer needs. */
 function stored(session: {
@@ -91,7 +61,7 @@ export const sessionsRouter = router({
    * choice of competition overrides the game's.
    */
   start: protectedProcedure
-    .input(z.object({ gameId: z.string() }).and(teamsInput))
+    .input(z.object({ gameId: z.string() }).and(sessionTeamsSchema))
     .mutation(async ({ ctx, input }) => {
       const game = await ctx.prisma.game.findFirst({
         where: { id: input.gameId, ownerId: ctx.user.id },

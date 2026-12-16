@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { CUSTOM_DEFAULT_SETTINGS, type GameSettings } from 'game';
+import {
+  CUSTOM_DEFAULT_SETTINGS,
+  TEAM_NAME_MAX,
+  sessionTeamsSchema,
+  type GameSettings,
+  type SessionTeams,
+} from 'game';
 
 type Competition = GameSettings['competition'];
-
-/** What the host chose for a session's teams, as `sessions.start` takes it. */
-export type TeamsChosen = { competition: Competition; teamNames: string[] };
 
 const CHOICES: { competition: Competition; label: string }[] = [
   { competition: 'COOPERATIVE', label: 'Together, as one team' },
@@ -17,15 +20,6 @@ const SUGGESTED: Record<Competition, string[]> = {
   COMPETITIVE: ['Team 1', 'Team 2'],
 };
 
-/** What stops these names starting a session, as the server checks too. */
-function problem(names: string[]) {
-  const trimmed = names.map((name) => name.trim());
-  if (trimmed.some((name) => name === '')) return 'Name every team.';
-  const distinct = new Set(trimmed.map((name) => name.toLowerCase()));
-  if (distinct.size !== trimmed.length) return 'Give each team its own name.';
-  return null;
-}
-
 /**
  * Sets up a session's teams before it starts: playing together as one
  * team, or two teams competing, and their names. Tracked players come in
@@ -36,7 +30,7 @@ export function TeamSetup({
   onCancel,
   starting,
 }: {
-  onStart: (teams: TeamsChosen) => void;
+  onStart: (teams: SessionTeams) => void;
   onCancel: () => void;
   starting: boolean;
 }) {
@@ -45,7 +39,12 @@ export function TeamSetup({
   );
   const [names, setNames] = useState(SUGGESTED);
   const shown = names[competition];
-  const wrong = problem(shown);
+  // The server's own check, so the form never offers what it would refuse
+  const checked = sessionTeamsSchema.safeParse({
+    competition,
+    teamNames: shown,
+  });
+  const problem = checked.success ? null : checked.error.issues[0]!.message;
 
   function rename(index: number, name: string) {
     setNames((current) => ({
@@ -58,8 +57,8 @@ export function TeamSetup({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (wrong || starting) return;
-    onStart({ competition, teamNames: shown.map((name) => name.trim()) });
+    if (!checked.success || starting) return;
+    onStart(checked.data);
   }
 
   return (
@@ -101,19 +100,19 @@ export function TeamSetup({
                 id={id}
                 value={name}
                 onChange={(e) => rename(index, e.target.value)}
-                maxLength={40}
+                maxLength={TEAM_NAME_MAX}
                 className="rounded-md border border-neutral-300 bg-white px-2 py-1"
               />
             </div>
           );
         })}
       </div>
-      {wrong && <p className="mt-2 text-sm text-red-700">{wrong}</p>}
+      {problem && <p className="mt-2 text-sm text-red-700">{problem}</p>}
 
       <div className="mt-4 flex gap-2">
         <button
           type="submit"
-          disabled={wrong !== null || starting}
+          disabled={problem !== null || starting}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
           {starting ? 'Starting…' : 'Start'}
