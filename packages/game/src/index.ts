@@ -15,7 +15,24 @@ export {
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
 } from './audienceIdentifier.js';
-export { questionTitle } from './titles.js';
+export {
+  emptyMissingVowelsContent,
+  missingVowelsDraftSchema,
+  missingVowelsPlayableSchema,
+  proposePuzzle,
+  puzzleLetters,
+  puzzleProblem,
+  type MissingVowelsContent,
+} from './missingVowels.js';
+export {
+  emptyContent,
+  isPlayable,
+  parseDraft,
+  questionDraftSchema,
+  questionTitle,
+  type QuestionContent,
+  type TypedContent,
+} from './roundContent.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
   gameReadiness,

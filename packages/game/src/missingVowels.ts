@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 // The Missing Vowels text rules (docs/architecture/plan.md §6.4). Latin
 // script only in Phase 1: anything else is left out of a puzzle.
 
@@ -73,3 +75,51 @@ export function puzzleProblem(answer: string, puzzle: string): string | null {
           : "Those are not the letters of the answer's puzzle";
   return `${why}: without spaces, it must read ${expected}.`;
 }
+
+/** One answer and the puzzle the audience sees for it. */
+const phrase = z.object({
+  answer: z.string().max(200),
+  puzzle: z.string().max(400),
+});
+
+/**
+ * Any Missing Vowels question as it's being written, which every save
+ * passes, so autosave never fails because a question is incomplete: a
+ * category and its phrases, up to 20.
+ */
+export const missingVowelsDraftSchema = z.object({
+  category: z.string().max(500),
+  phrases: z.array(phrase).max(20),
+  explanation: z.string().max(2000),
+});
+
+export type MissingVowelsContent = z.infer<typeof missingVowelsDraftSchema>;
+
+/** A question that hasn't been written yet: one empty phrase to start on. */
+export function emptyMissingVowelsContent(): MissingVowelsContent {
+  return {
+    category: '',
+    phrases: [{ answer: '', puzzle: '' }],
+    explanation: '',
+  };
+}
+
+const filledIn = z.string().trim().min(1);
+
+/**
+ * A Missing Vowels question ready to play: a category and at least 1
+ * phrase, each with an answer and a puzzle that fits it. The explanation
+ * is optional.
+ */
+export const missingVowelsPlayableSchema = missingVowelsDraftSchema.extend({
+  category: filledIn,
+  phrases: z
+    .array(
+      phrase
+        .extend({ answer: filledIn, puzzle: filledIn })
+        .refine(({ answer, puzzle }) => !puzzleProblem(answer, puzzle), {
+          message: "The puzzle doesn't fit its answer.",
+        }),
+    )
+    .min(1),
+});

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emptyMissingVowelsContent,
+  missingVowelsDraftSchema,
+  missingVowelsPlayableSchema,
   proposePuzzle,
   puzzleLetters,
   puzzleProblem,
@@ -101,5 +104,86 @@ describe('an edited puzzle', () => {
 
   it('is refused for an answer with no letters left, saying so', () => {
     expect(puzzleProblem('A I', 'X')).toMatch(/answer has no letters/);
+  });
+});
+
+const complete = {
+  category: 'Board games',
+  phrases: [
+    { answer: 'Snakes and ladders', puzzle: 'SNK SNDL DDRS' },
+    { answer: 'Monopoly', puzzle: 'MN PLY' },
+  ],
+  explanation: '',
+};
+
+describe('a Missing Vowels draft', () => {
+  it('accepts an empty question, so saving never fails for being incomplete', () => {
+    expect(
+      missingVowelsDraftSchema.safeParse(emptyMissingVowelsContent()).success,
+    ).toBe(true);
+  });
+
+  it('accepts a puzzle that does not fit its answer yet', () => {
+    const mistyped = {
+      ...complete,
+      phrases: [{ answer: 'Monopoly', puzzle: 'MNP' }],
+    };
+    expect(missingVowelsDraftSchema.safeParse(mistyped).success).toBe(true);
+  });
+
+  it('refuses a phrase with no puzzle, or more than 20 phrases', () => {
+    const noPuzzle = { ...complete, phrases: [{ answer: 'Monopoly' }] };
+    const tooMany = {
+      ...complete,
+      phrases: Array.from({ length: 21 }, () => complete.phrases[1]),
+    };
+
+    expect(missingVowelsDraftSchema.safeParse(noPuzzle).success).toBe(false);
+    expect(missingVowelsDraftSchema.safeParse(tooMany).success).toBe(false);
+  });
+});
+
+describe('a playable Missing Vowels question', () => {
+  function isPlayable(content: unknown) {
+    return missingVowelsPlayableSchema.safeParse(content).success;
+  }
+  const withPhrases = (...phrases: { answer: string; puzzle: string }[]) => ({
+    ...complete,
+    phrases,
+  });
+
+  it('has a category and phrases, each with an answer and its puzzle', () => {
+    expect(isPlayable(complete)).toBe(true);
+    expect(isPlayable({ ...complete, explanation: 'All by Hasbro' })).toBe(
+      true,
+    );
+  });
+
+  it('needs only 1 phrase', () => {
+    expect(isPlayable(withPhrases(complete.phrases[1]!))).toBe(true);
+  });
+
+  it('is not playable with a blank category, or no phrases', () => {
+    expect(isPlayable({ ...complete, category: ' ' })).toBe(false);
+    expect(isPlayable(withPhrases())).toBe(false);
+  });
+
+  it('is not playable with a blank answer or a blank puzzle', () => {
+    expect(isPlayable(withPhrases({ answer: ' ', puzzle: '' }))).toBe(false);
+    expect(isPlayable(withPhrases({ answer: 'Monopoly', puzzle: ' ' }))).toBe(
+      false,
+    );
+  });
+
+  it('is not playable while a puzzle does not fit its answer', () => {
+    expect(
+      isPlayable(withPhrases({ answer: 'Monopoly', puzzle: 'MN PL' })),
+    ).toBe(false);
+  });
+
+  it('is not playable with an answer that leaves no puzzle', () => {
+    expect(isPlayable(withPhrases({ answer: 'Aeiou', puzzle: '' }))).toBe(
+      false,
+    );
   });
 });
