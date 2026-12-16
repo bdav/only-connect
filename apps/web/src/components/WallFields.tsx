@@ -20,8 +20,9 @@ const withGroup =
   });
 
 /**
- * A Connecting Wall's groups, as its editor shows them: each one's 4 clues,
- * connection and optional explanation. A clue the same as another is told
+ * A Connecting Wall's groups, as its editor shows them: each one's 4 clues
+ * in a row, as they'd sit on the wall, with its connection and optional
+ * explanation beneath. A clue the same as another is told
  * so, as the wall can't be Ready with both. Once it's Ready, the author can
  * play it.
  */
@@ -49,19 +50,20 @@ export function WallFields({
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-4">
         {content.groups.map((group, index) => (
           <fieldset
             key={index}
             className="min-w-0 space-y-2 rounded-md border border-neutral-200 p-3"
           >
             <legend className="px-1 font-medium">Group {index + 1}</legend>
-            <ol className="space-y-2">
+            {/* Side by side, or 2 by 2 where 4 can't fit across */}
+            <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {group.clues.map((clue, clueIndex) => (
                 <ClueField
                   key={clueIndex}
                   id={`${id}-${index}-clue-${clueIndex}`}
-                  number={clueIndex + 1}
+                  name={`Group ${index + 1}, clue ${clueIndex + 1}`}
                   text={clue.text}
                   same={matchingClue(content, {
                     group: index,
@@ -151,37 +153,32 @@ export function WallFields({
 
 function ClueField({
   id,
-  number,
+  name,
   text,
   same,
   onChange,
 }: {
   id: string;
-  number: number;
+  name: string;
   text: string;
   same: WallTile | null;
   onChange: (text: string) => void;
 }) {
   return (
-    <li>
-      <div className="flex items-center gap-2">
-        <label htmlFor={id} className="w-12 shrink-0 text-sm text-neutral-600">
-          Clue {number}
-        </label>
-        <input
-          id={id}
-          value={text}
-          onChange={(e) => onChange(e.target.value)}
-          aria-invalid={same ? true : undefined}
-          aria-describedby={same ? `${id}-same` : undefined}
-          maxLength={500}
-          className="min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2 aria-invalid:border-red-600"
-        />
-      </div>
+    <li className="min-w-0">
+      <input
+        aria-label={name}
+        value={text}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={same ? true : undefined}
+        aria-describedby={same ? `${id}-same` : undefined}
+        maxLength={500}
+        className="w-full rounded-md border border-neutral-300 px-3 py-2 aria-invalid:border-red-600"
+      />
       {same && (
         <p id={`${id}-same`} className="mt-1 text-sm text-red-700">
-          It&apos;s the same as clue {same.clue + 1} in group {same.group + 1},
-          so nobody could tell them apart. Change one of them.
+          Reads the same as group {same.group + 1}, clue {same.clue + 1}. Change
+          one of them.
         </p>
       )}
     </li>

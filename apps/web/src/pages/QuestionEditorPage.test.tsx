@@ -321,7 +321,9 @@ function openWall(groups: object[]) {
 const group = (number: number) =>
   within(screen.getByRole('group', { name: `Group ${number}` }));
 const wallClue = (groupNumber: number, number: number) =>
-  group(groupNumber).getByRole('textbox', { name: `Clue ${number}` });
+  group(groupNumber).getByRole('textbox', {
+    name: `Group ${groupNumber}, clue ${number}`,
+  });
 
 describe('writing a Connecting Wall', () => {
   it('writes it group by group, each with its clues, connection and explanation, and saves it', async () => {
@@ -373,12 +375,24 @@ describe('writing a Connecting Wall', () => {
 
     expect(wallClue(4, 4)).toHaveAttribute('aria-invalid', 'true');
     expect(wallClue(4, 4)).toHaveAccessibleDescription(
-      expect.stringContaining('the same as clue 4 in group 1'),
+      expect.stringContaining('the same as group 1, clue 4'),
     );
     expect(wallClue(1, 4)).toHaveAccessibleDescription(
-      expect.stringContaining('the same as clue 4 in group 4'),
+      expect.stringContaining('the same as group 4, clue 4'),
     );
     expect(wallClue(1, 1)).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('says so too when the two only differ by a space nobody could see', () => {
+    openWall([
+      wallGroup('Cities', 'New York', 'Paris', 'Rome', 'Oslo'),
+      wallGroup('States', 'New\u00a0 York', 'Ohio', 'Utah', 'Iowa'),
+      ...completeWall.slice(2),
+    ]);
+
+    expect(wallClue(2, 1)).toHaveAccessibleDescription(
+      expect.stringContaining('the same as group 1, clue 1'),
+    );
   });
 });
 
@@ -394,8 +408,19 @@ describe("a wall's preview", () => {
   async function pick(user: ReturnType<typeof openWall>, ...texts: string[]) {
     for (const text of texts) await user.click(tile(text));
   }
-  const solved = (connection: string) =>
-    preview().getByRole('group', { name: connection }).querySelectorAll('li');
+  /** A group found, by its place in the order they were. */
+  const found = (number: number) =>
+    preview().getByRole('group', { name: `Group ${number}` });
+  const cluesFound = (number: number) =>
+    within(found(number))
+      .getAllByRole('listitem')
+      .map((clue) => clue.textContent);
+  const reveal = (number: number) =>
+    within(found(number)).getByRole('button', { name: /^Reveal connection/ });
+  const expectNoConnections = (connections: RegExp) =>
+    expect(
+      screen.getByRole('region', { name: 'Play the wall' }),
+    ).not.toHaveTextContent(connections);
 
   // The highest draws leave the wall in the order it was written
   beforeEach(() => randomDraws(0.999));
@@ -426,20 +451,20 @@ describe("a wall's preview", () => {
     expect(tiles().slice(0, 4)).toEqual(['Trent', 'Severn', 'Thames', 'Tyne']);
   });
 
-  it('locks a right group together, labelled with its connection', async () => {
+  it('locks right groups together in the order found, keeping their connections back', async () => {
     const user = openWall(completeWall);
 
     await pick(user, 'Alfred', 'John', 'Harold', 'Stephen');
+    await pick(user, 'Trent', 'Severn', 'Thames', 'Tyne');
 
-    expect([...solved('Kings')].map((clue) => clue.textContent)).toEqual([
-      'John',
-      'Stephen',
-      'Harold',
-      'Alfred',
-    ]);
-    expect(tiles()).toHaveLength(12);
+    expect(cluesFound(1)).toEqual(['John', 'Stephen', 'Harold', 'Alfred']);
+    expect(cluesFound(2)).toEqual(['Trent', 'Severn', 'Thames', 'Tyne']);
+    expect(tiles()).toHaveLength(8);
     expect(tiles()).not.toContain('John');
-    expect(preview().getByRole('status')).toHaveTextContent('Kings');
+    expectNoConnections(/Kings|Rivers/);
+    expect(
+      preview().queryByRole('button', { name: /^Reveal connection/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('clears a wrong selection, saying so and locking nothing', async () => {
@@ -461,38 +486,73 @@ describe("a wall's preview", () => {
 
     await pick(user, 'John', 'John', 'Trent', 'Severn', 'Thames', 'Tyne');
 
-    expect(solved('Rivers')).toHaveLength(4);
+    expect(cluesFound(1)).toContain('Trent');
   });
 
-  it('fills in the last group once three are found, then can be played again', async () => {
-    const user = openWall(completeWall);
+  it('fills in the last group once three are found, then leaves each connection to guess', async () => {
+    const user = openWall([
+      completeWall[0]!,
+      { ...completeWall[1]!, explanation: 'All before 1216' },
+      ...completeWall.slice(2),
+    ]);
 
-    await pick(user, 'Trent', 'Severn', 'Thames', 'Tyne');
-    expect(tile('John')).toHaveFocus();
-    await pick(user, 'Brie', 'Edam', 'Feta', 'Gouda');
     await pick(user, 'John', 'Stephen', 'Harold', 'Alfred');
+    expect(tile('Trent')).toHaveFocus();
+    await pick(user, 'Brie', 'Edam', 'Feta', 'Gouda');
+    await pick(user, 'Trent', 'Severn', 'Thames', 'Tyne');
 
-    expect(solved('Anagrams')).toHaveLength(4);
+    expect(cluesFound(4)).toEqual(['Lump', 'Cheap', 'Melon', 'Mile']);
     expect(
       preview().queryByRole('group', { name: 'Clues to group' }),
     ).not.toBeInTheDocument();
+    expectNoConnections(/Kings|Cheeses|Rivers|Anagrams/);
+    expect(reveal(1)).toHaveFocus();
 
-    const reshuffle = preview().getByRole('button', { name: 'Reshuffle' });
-    expect(reshuffle).toHaveFocus();
-    await user.click(reshuffle);
+    await user.click(reveal(1));
 
-    expect(tiles()).toHaveLength(16);
+    expect(found(1)).toHaveTextContent('Kings');
+    expect(found(1)).toHaveTextContent('All before 1216');
+    expectNoConnections(/Cheeses|Rivers|Anagrams/);
   });
 
-  it('shows the solution when asked', async () => {
+  it('moves focus to a connection as it is revealed', async () => {
     const user = openWall(completeWall);
-
-    await pick(user, 'Brie', 'Edam');
     await user.click(preview().getByRole('button', { name: 'Show solution' }));
 
-    for (const connection of ['Rivers', 'Kings', 'Anagrams', 'Cheeses']) {
-      expect(solved(connection)).toHaveLength(4);
-    }
+    await user.click(reveal(3));
+
+    expect(document.activeElement).toHaveTextContent('Anagrams');
+  });
+
+  it('shows the groups when asked for the solution, with their connections still to guess', async () => {
+    const user = openWall(completeWall);
+
+    await pick(user, 'Brie', 'Edam', 'Feta', 'Gouda');
+    await user.click(preview().getByRole('button', { name: 'Show solution' }));
+
+    expect(cluesFound(1)).toContain('Brie');
+    expectNoConnections(/Kings|Cheeses|Rivers|Anagrams/);
+
+    for (const number of [1, 2, 3, 4]) await user.click(reveal(number));
+
+    expect(found(1)).toHaveTextContent('Cheeses');
+    expect(found(2)).toHaveTextContent('Rivers');
+    expect(found(3)).toHaveTextContent('Kings');
+    expect(found(4)).toHaveTextContent('Anagrams');
+  });
+
+  it('starts again when reshuffled, with the connections hidden', async () => {
+    const user = openWall(completeWall);
+    const solve = () =>
+      user.click(preview().getByRole('button', { name: 'Show solution' }));
+
+    await solve();
+    await user.click(reveal(1));
+    await user.click(preview().getByRole('button', { name: 'Reshuffle' }));
+    expect(tiles()).toHaveLength(16);
+
+    await solve();
+    expect(reveal(1)).toBeInTheDocument();
   });
 
   it('saves nothing as it is played', async () => {
@@ -502,6 +562,7 @@ describe("a wall's preview", () => {
 
     await pick(user, 'Trent', 'Severn', 'Thames', 'Tyne');
     await user.click(preview().getByRole('button', { name: 'Show solution' }));
+    await user.click(reveal(1));
     await user.click(preview().getByRole('button', { name: 'Reshuffle' }));
     await autosave();
 
