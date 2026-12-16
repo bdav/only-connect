@@ -10,6 +10,7 @@ import {
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
   publicView,
+  reduce,
   sessionTeamsSchema,
   takeSnapshot,
   type SessionState,
@@ -47,6 +48,18 @@ function stored(session: {
     snapshot: session.snapshot as unknown as Snapshot,
     state: session.state as unknown as SessionState,
   };
+}
+
+/** A session's Action Log, in the order the host took its actions. */
+async function actionLog(tx: Prisma.TransactionClient, sessionId: string) {
+  const logged = await tx.sessionAction.findMany({
+    where: { sessionId },
+    orderBy: { sequence: 'asc' },
+    select: { type: true, payload: true },
+  });
+  return logged.map(({ type, payload }) =>
+    hostActionSchema.parse({ type, ...(payload as Prisma.JsonObject) }),
+  );
 }
 
 /**
@@ -203,7 +216,14 @@ export const sessionsRouter = router({
 
         let next: SessionState;
         try {
-          next = applyAction(snapshot, settings, state, input.action);
+          next =
+            input.action.type === 'UNDO'
+              ? // What it voids is in the log, not the saved state
+                reduce(snapshot, settings, state.teams, [
+                  ...(await actionLog(tx, input.id)),
+                  input.action,
+                ])
+              : applyAction(snapshot, settings, state, input.action);
         } catch (error) {
           if (!(error instanceof InvalidActionError)) throw error;
           throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
