@@ -69,6 +69,14 @@ export {
   type Team,
   type Verdict,
 } from './session.js';
+export {
+  readState,
+  storeState,
+  takeAction,
+  type StoredAction,
+  type StoredSession,
+  type StoredState,
+} from './storedSession.js';
 export { timeLeft, type Timer } from './timer.js';
 export { publicView, type PublicView } from './publicView.js';
 export {
