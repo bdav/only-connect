@@ -31,7 +31,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #8 Score Connections answers for teams on both screens
    - [ ] #27 Make the Playwright journeys pass reliably from a cold start (its CI diagnosis needs the maintainer to push a branch; stop and ask then)
    - [x] #9 Undo a scoring decision and correct a score by hand
-   - [ ] #10 Run a question timer the audience can see
+   - [x] #10 Run a question timer the audience can see
    - [ ] #11 Move between questions and rounds, skip, finish, and play a game again
    - [ ] #12 Reopen an interrupted session paused where it stopped
    - [ ] #13 Keep the presenter and audience going through a dropped connection
