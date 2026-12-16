@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { TRPCClientError } from '@trpc/client';
 import {
   ArrowLeft,
   Check,
@@ -25,10 +24,11 @@ import {
   type StateAction,
 } from 'game';
 import TimerFace from '@/components/TimerFace';
+import { useHostedSession } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
-import { useServerClock, type ServerClock } from '@/hooks/useServerClock';
-import { useTimeUp } from '@/hooks/useTimeUp';
+import { type ServerClock } from '@/hooks/useServerClock';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
+import { refusal } from '@/lib/refusal';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
 
 type PresenterSession = RouterOutputs['sessions']['get'];
@@ -41,7 +41,9 @@ type PresenterSession = RouterOutputs['sessions']['get'];
  */
 export default function PresenterPage() {
   const { sessionId = '' } = useParams();
-  const session = trpc.sessions.get.useQuery({ id: sessionId });
+  // Where useHostedSession starts from. Not cached once left, as it's only
+  // that session as it was when read, so coming back would show it old
+  const session = trpc.sessions.get.useQuery({ id: sessionId }, { gcTime: 0 });
 
   if (session.isPending) return <p className="text-neutral-600">Loading…</p>;
   if (session.isError) {
@@ -54,17 +56,7 @@ export default function PresenterPage() {
       </p>
     );
   }
-  return <Presenter session={session.data} />;
-}
-
-/** What to tell the host when an action didn't happen. */
-function refusal(error: unknown) {
-  // The server says why it refused, as when signed out; an error with no
-  // code never reached it
-  if (error instanceof TRPCClientError && error.data?.code) {
-    return error.message;
-  }
-  return "Couldn't reach the server, so nothing changed. Try again.";
+  return <Presenter key={session.data.id} session={session.data} />;
 }
 
 /** The main button's label for the step it takes. */
@@ -82,28 +74,17 @@ function stepLabel(action: HostAction | null, state: SessionState) {
 }
 
 function Presenter({ session }: { session: PresenterSession }) {
-  const utils = trpc.useUtils();
-  const act = trpc.sessions.act.useMutation();
-  const [clock, hearServerTime] = useServerClock();
-  // Whether the host's own action is being saved
-  const [saving, setSaving] = useState(false);
-  // Time's up, if it's being saved, else settled
-  const timeUp = useRef<Promise<unknown>>(Promise.resolve());
-  // Changes saved elsewhere, as from another of the host's tabs
-  trpc.sessions.updates.useSubscription(
-    { id: session.id },
-    {
-      onData: ({ serverTime, ...update }) => {
-        hearServerTime(serverTime);
-        utils.sessions.get.setData({ id: session.id }, (cached) =>
-          cached ? { ...cached, ...update } : cached,
-        );
-      },
-    },
-  );
+  const {
+    state,
+    audienceIdentifier,
+    hearIdentifier,
+    clock,
+    take,
+    saving,
+    failure,
+  } = useHostedSession(session);
   const [covered, setCovered] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const { snapshot, settings, state } = session;
+  const { snapshot, settings } = session;
   const round = snapshot.rounds[state.round]!;
   const question = currentQuestion(snapshot, state);
   const { clues, connection, explanation } = question.content;
@@ -111,36 +92,6 @@ function Presenter({ session }: { session: PresenterSession }) {
 
   const can = (action: HostAction) =>
     !saving && canTake(snapshot, settings, state, action, clock.now());
-
-  // Only what the server returns is shown: an action counts once it's saved
-  async function save(action: HostAction) {
-    const next = await act.mutateAsync({ id: session.id, action });
-    utils.sessions.get.setData({ id: session.id }, (cached) =>
-      cached ? { ...cached, state: next } : cached,
-    );
-  }
-
-  async function take(action: HostAction) {
-    setError(null);
-    setSaving(true);
-    try {
-      // After time's up, if it's on its way, so the replies come in order.
-      // The host isn't stopped from acting by what they didn't do
-      await timeUp.current;
-      await save(action);
-    } catch (failure) {
-      setError(refusal(failure));
-      void utils.sessions.get.invalidate({ id: session.id });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  useTimeUp(state.timer, clock, saving, () => {
-    const saved = save({ type: 'TIME_UP' });
-    timeUp.current = saved.catch(() => {});
-    return saved;
-  });
 
   /** The press that toggles a clue: only the next one out, or the latest. */
   function clueToggle(index: number): HostAction | null {
@@ -195,9 +146,9 @@ function Presenter({ session }: { session: PresenterSession }) {
           </button>
         )}
       </div>
-      {error && (
+      {failure && (
         <p role="alert" className="mt-2 text-sm text-red-700">
-          {error}
+          {failure}
         </p>
       )}
 
@@ -288,7 +239,8 @@ function Presenter({ session }: { session: PresenterSession }) {
 
       <AudienceLink
         sessionId={session.id}
-        identifier={session.audienceIdentifier}
+        identifier={audienceIdentifier}
+        onNewIdentifier={hearIdentifier}
       />
     </>
   );
@@ -628,11 +580,12 @@ function PointsByHand({
 function AudienceLink({
   sessionId,
   identifier,
+  onNewIdentifier,
 }: {
   sessionId: string;
   identifier: string;
+  onNewIdentifier: (identifier: string) => void;
 }) {
-  const utils = trpc.useUtils();
   const newLink = trpc.sessions.newAudienceIdentifier.useMutation();
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -660,11 +613,7 @@ function AudienceLink({
     setError(null);
     try {
       const made = await newLink.mutateAsync({ id: sessionId });
-      utils.sessions.get.setData({ id: sessionId }, (cached) =>
-        cached
-          ? { ...cached, audienceIdentifier: made.audienceIdentifier }
-          : cached,
-      );
+      onNewIdentifier(made.audienceIdentifier);
       setConfirming(false);
     } catch (failure) {
       setError(refusal(failure));

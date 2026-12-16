@@ -42,7 +42,7 @@ Actions include, for example: choose a question (by symbol or in order), reveal 
 ADR-0001.
 
 - **The server holds the state.** Every host action is a tRPC mutation. The server applies it, saves it, and publishes the new state to the session's subscribers.
-- **The presenter** subscribes to the full state over tRPC's SSE subscription link, behind authentication.
+- **The presenter** subscribes to the full state over tRPC's SSE subscription link, behind authentication. Every state it gets, as an update, an action's reply or a first read, carries its sequence number, and it keeps only the newest, whatever order they arrive in.
 - **The audience** subscribes over SSE without signing in, and receives only the **Public View**: `publicView(snapshot, state)` in `packages/game`, worked out on the server. It holds revealed clues and answers, the current round and question, selection symbols, scores, timers and the media now playing. Hidden clues, answers, explanations and upcoming questions never reach the audience's browser.
 - **An audience window on the same laptop** uses the same subscription as another device. There is no separate same-browser channel.
 - **Relay**: an in-memory event emitter in the API process. If the API ever runs more than one instance, Postgres `LISTEN/NOTIFY` replaces it without changing the client.

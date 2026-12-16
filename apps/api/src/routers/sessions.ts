@@ -191,7 +191,11 @@ export const sessionsRouter = router({
       return { id: session.id };
     }),
 
-  /** Everything the presenter shows: every question, and where play is. */
+  /**
+   * Everything the presenter shows: every question, and where play is. The
+   * state carries its sequence, the last action's, here as in `act`'s reply
+   * and `updates`, so a screen keeps the newest however late one arrives.
+   */
   get: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -202,6 +206,7 @@ export const sessionsRouter = router({
           settings: true,
           snapshot: true,
           state: true,
+          lastSequence: true,
           audienceIdentifier: true,
           game: { select: { id: true, name: true } },
         },
@@ -216,12 +221,14 @@ export const sessionsRouter = router({
         gameName: session.game?.name ?? null,
         snapshot,
         state,
+        sequence: session.lastSequence,
       };
     }),
 
   /**
    * Takes one host action, if it can be taken now: appends it to the log
-   * and saves the state it leads to, together. Returns that state.
+   * and saves the state it leads to, together. Returns that state
+   * and the action's sequence.
    */
   act: protectedProcedure
     .input(z.object({ id: z.string(), action: hostActionSchema }))
@@ -283,7 +290,7 @@ export const sessionsRouter = router({
       });
       // Only once it's saved, so no screen shows what didn't happen
       publishSessionUpdate(input.id, saved);
-      return saved.state;
+      return saved;
     }),
 
   /**
@@ -316,8 +323,9 @@ export const sessionsRouter = router({
   /**
    * The presenter's: the full state and the Audience Identifier now, then
    * whichever changes, when it does, as from another of the host's tabs.
-   * Each carries the server's time as it's sent, which the screen corrects
-   * its own clock by, to count the timer down in step (ADR-0001).
+   * Each state carries its sequence, and each update the server's time as
+   * it's sent, which the screen corrects its own clock by, to count the
+   * timer down in step (ADR-0001).
    */
   updates: protectedProcedure
     .input(z.object({ id: z.string() }))
@@ -339,6 +347,7 @@ export const sessionsRouter = router({
         let sequence = session.lastSequence;
         yield {
           state: (await stored(ctx.prisma, session)).state,
+          sequence,
           audienceIdentifier: session.audienceIdentifier,
           serverTime: Date.now(),
         };
@@ -350,7 +359,7 @@ export const sessionsRouter = router({
             };
           } else if (update.sequence >= sequence) {
             sequence = update.sequence;
-            yield { state: update.state, serverTime: Date.now() };
+            yield { state: update.state, sequence, serverTime: Date.now() };
           }
         }
       } finally {
