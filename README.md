@@ -6,7 +6,7 @@ It's a private, invitation-only app for one group of friends, and isn't affiliat
 
 ## Status
 
-The scaffold is in place and deployed. People register with an invite link, sign in, write text-only Connections questions in their bank, and build games from rounds of them, all saved as they type. A game can be started as a session and its clues revealed one at a time from the presenter view, while a signed-out audience screen at the session's memorable link, such as `/watch/frosty-toucan`, follows along. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone is a walking skeleton: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen.
+The scaffold is in place and deployed. People register with an invite link, sign in, write text-only Connections questions in their bank, and build games from rounds of them, all saved as they type. A game can be started as a session and its clues revealed one at a time from the presenter view, while a signed-out audience screen at the session's memorable link, such as `/watch/frosty-toucan`, follows along. Work is tracked in [GitHub issues](https://github.com/bdav/only-connect/issues), and the order they're worked in is the Implementation Order in [`CLAUDE.md`](CLAUDE.md). The first milestone, a walking skeleton, is done: sign in, write a Connections question, put it in a game, host it, and see reveals appear on a signed-out audience screen. Next is the engine core: scoring, timers, moving between rounds, and surviving a dropped connection.
 
 ## Architecture
 
