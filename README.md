@@ -39,7 +39,7 @@ pnpm db:seed             # dev@example.com, password "password": the administrat
 pnpm dev                 # API on :3002, web app on http://localhost:5174
 ```
 
-`pnpm test`, `pnpm typecheck` and `pnpm lint` check everything; the API's tests need the database running. `pnpm e2e` runs the Playwright journeys against the seed, using `pnpm dev` if it's running (once per machine: `pnpm exec playwright install chromium`). Every command is listed in [`CLAUDE.md`](CLAUDE.md#commands).
+`pnpm test`, `pnpm typecheck` and `pnpm lint` check everything; the API's tests need the database running. `pnpm e2e` runs the Playwright journeys against the seed, using `pnpm dev` if it's running (once per machine: `pnpm exec playwright install chromium`). The ports come from `PORT` and `WEB_PORT` in `.env`; a second checkout, such as a git worktree, gets its own ports and database from `scripts/worktree-setup.sh setup`. Every command is listed in [`CLAUDE.md`](CLAUDE.md#commands).
 
 ## Docs
 

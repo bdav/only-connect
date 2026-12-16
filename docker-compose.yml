@@ -1,5 +1,8 @@
 # Local Postgres for dev and the API tests. On 5433, so it can run beside
-# Study Hall's database on 5432.
+# Study Hall's database on 5432. Named, so running it from a worktree finds
+# this container rather than starting another.
+name: only-connect
+
 services:
   postgres:
     image: postgres:16-alpine

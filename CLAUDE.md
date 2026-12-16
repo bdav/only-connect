@@ -10,9 +10,7 @@ What the product must do is in `docs/prd.md`. How Phase 1 is built, and how the 
 
 ## Implementation Order
 
-**Completed: 12/25 planned issues**
-
-When picking the next ticket, work the first unchecked ticket in this list whose blockers are all closed. Check a ticket's box in the commit that closes it, and update the completed count above to match the boxes. The issue's state on GitHub is the truth: when a box disagrees with it, fix the box.
+The list is the order of priority. A ticket is ready when every ticket blocking it (GitHub's native blocked-by links) is closed or integrated; take ready tickets in this order, one at a time or under an approved execution plan (Parallel work). A ticket's box is ticked by its check-off commit, which carries `Closes #N`. GitHub closes the issue when that commit is pushed, so a ticked box on an open issue means it's not yet pushed; otherwise GitHub's state is the truth, and a box that disagrees with it is fixed.
 
 A line marked "stop and ask" is a design, triage or setup session with the maintainer, not implementation: stop there and ask them to run it. Its box is checked when the session is done, and the tickets it produces join the order right after it, or where the line says. The sections after the current one are tentative: each design or triage session's commit updates the order to match what it decided.
 
@@ -70,18 +68,24 @@ Work planned and deliberately not being built is listed under Parked in `docs/ar
 
 New tickets join this list, unchecked, when they're created, unless labelled `needs-triage`, which wait under Waiting on design or triage until a session gives them a slot.
 
-Commit subjects stay plain sentences, with no issue-number prefix. Link a commit to its ticket with a trailer in the body: `Closes #N` on the commit that finishes it, and `Refs #N` on every other commit for it, including fixes after it's closed and planning commits (one `Refs` per issue).
+Commit subjects stay plain sentences, with no issue-number prefix. Link a commit to its ticket with a trailer in the body: `Closes #N` only on its check-off commit, "Check off <title>", and `Refs #N` on every other commit for it, including merges, fixes after it's closed and planning commits (one `Refs` per issue).
 
-## How to pace work: one ticket, one commit, then stop
+## How to pace work: every ticket gets its own review
 
-- **Work one ticket at a time.** Finish it, commit it, then stop and wait for my review. Don't start the next ticket until I say so, even when the next one in the Implementation Order is unblocked.
-- **Don't batch.** Don't do several tickets in one go, and don't fan out to parallel agents that are only reviewed at the end. Every ticket gets its own review stop.
-- **Commit, but never push** unless I ask. Pushing is my call after I've reviewed.
+- **One ticket at a time in this session, or several under an execution plan I've approved** (Parallel work). Finish a ticket, commit it, then stop for my review. Start or launch the next one only when I say so or my approved plan includes it, even when it's unblocked.
+- **Review each ticket on its own**, as soon as it's ready. Other tickets in an approved plan may keep going meanwhile; nothing is batched for review at the end.
+- **Commit, but never push** unless I ask. Pushing is my call after I've reviewed, and approving a merge isn't approving a push.
 - **Keep `README.md` current in the same commit.** When a ticket changes the stack, apps or packages, how sessions, live sync or media work, hosting, test tooling, or the setup and commands, update the README in that ticket's commit. Rewrite each planned part of its Architecture as what's built, update Status when a milestone completes, and fill in "Running it locally" with #1. Keep it short for outsiders; details belong in `plan.md`, the ADRs and here.
 - **When you stop**, tell me briefly what changed, what you checked (tests, typecheck, lint, a browser check) and anything I should look at or decide. Then end your turn.
 - **Fixes from my review go in new commits on the same ticket** (`Refs #N`), and then you stop again.
-- **Tickets only I can verify** (for example the deployed app, or the audience screen on a TV or another device): commit the work with `Refs #N`, not `Closes`, and stop for my check. Once I confirm, make a separate small commit that ticks the ticket's box in CLAUDE.md, updates the completed count, says what I checked, and carries `Closes #N` (subject like "Check off <ticket's title>").
+- **Tickets only I can verify** (for example the deployed app, or the audience screen on a TV or another device): commit the work with `Refs #N`, not `Closes`, and stop for my check. Once I confirm, make a separate small commit that ticks the ticket's box in CLAUDE.md, says what I checked, and carries `Closes #N` (subject like "Check off <ticket's title>").
 - **"Stop and ask" lines** in the Implementation Order are sessions with me, not work for you. When you reach one, stop and ask me to run it.
+
+## Parallel work
+
+Tickets may be implemented in parallel by background agents, each in its own worktree, only under an execution plan the maintainer approved. Each ticket still gets its own review and its own integration approval, and nothing is pushed without the maintainer. How it runs here: `docs/agents/parallel-work.md`.
+
+When grilling, writing a spec or breaking work into tickets, think in a dependency graph: record only real blocking edges, as native links; settle shared contracts first; name likely overlaps in the conversation.
 
 ## Commands
 
@@ -96,7 +100,7 @@ Commit subjects stay plain sentences, with no issue-number prefix. Link a commit
 - `pnpm test`: every package's tests. The API's need Docker Compose's Postgres running
 - `pnpm --filter game test`, `pnpm --filter api test`, `pnpm --filter web test`: one package's; add `test:watch` instead of `test` to watch
 - One file: `pnpm --filter api exec vitest run src/app.test.ts`
-- `pnpm e2e`: the Playwright journeys (`e2e/`, `playwright.config.ts`), presenter and audience in two browser contexts, playing the seed's game, so run `pnpm db:seed` first. They use a running `pnpm dev`, or start the API and web app themselves. Install Chromium once per machine: `pnpm exec playwright install chromium`
+- `pnpm e2e`: the Playwright journeys (`e2e/`, `playwright.config.ts`), presenter and audience in two browser contexts, playing the seed's game, so run `pnpm db:seed` first. They use a running `pnpm dev`, or start the API and web app themselves, on the ports in `.env` (`PORT`, `WEB_PORT`). Install Chromium once per machine: `pnpm exec playwright install chromium`
 
 ### Checks
 
@@ -129,6 +133,7 @@ Copy `.env.example` to `.env` at the repo root. The API and Prisma read it, and 
 - `PORT`: the port the API listens on; unset means 3002
 - `HOST`: the address the API listens on (`listenHost.ts`); unset means every interface in production and only this machine (`127.0.0.1`) elsewhere
 - `CORS_ORIGIN`: the web app's origin the API accepts; unset means any localhost port in dev and none in production
+- `WEB_PORT`: the web app's dev port; unset means 5174. Dev only: a worktree's `.env` sets it (`docs/agents/parallel-work.md`)
 - `VITE_API_URL`: the web app's URL for the API's tRPC endpoint; unset means `http://localhost:3002/trpc`
 - `SENTRY_DSN`, `VITE_SENTRY_DSN`: where the API and the web app report errors; unset means they report nothing, so leave them unset in dev
 - `SENTRY_AUTH_TOKEN`: lets the web app's build upload its source maps to Sentry, and makes it write them; production's alone, so leave it unset in dev, where the build makes no source maps

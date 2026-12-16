@@ -10,3 +10,6 @@ dist
 playwright-report
 test-results
 e2e/.auth
+
+# Claude Code's settings for this machine, such as the worktree hook
+.claude/settings.local.json

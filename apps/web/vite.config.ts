@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
@@ -7,6 +8,9 @@ import path from 'path';
 // Set on Vercel for Production alone, so only its builds upload source maps.
 // Without it the build is as it always was, with no source maps.
 const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN;
+
+const envDir = path.resolve(import.meta.dirname, '../..');
+const { WEB_PORT } = loadEnv('development', envDir, 'WEB_PORT');
 
 export default defineConfig({
   plugins: [
@@ -43,13 +47,14 @@ export default defineConfig({
     },
   },
   // VITE_* variables come from the repo root's .env, beside the API's
-  envDir: path.resolve(import.meta.dirname, '../..'),
+  envDir,
   // Vercel's commit too, from its build's environment, as the release. A
   // prefix, but no other variable starts with it, and unlike a `define` a
   // test can stub it
   envPrefix: ['VITE_', 'VERCEL_GIT_COMMIT_SHA'],
-  // 5174, not Study Hall's 5173, so the two can run side by side
-  server: { port: 5174, strictPort: true },
+  // 5174, not Study Hall's 5173, so the two can run side by side. A
+  // worktree's .env moves it with WEB_PORT (docs/agents/parallel-work.md)
+  server: { port: Number(WEB_PORT) || 5174, strictPort: true },
   test: {
     environment: 'jsdom',
     globals: true,
