@@ -63,5 +63,12 @@ export {
   reduce,
   type HostAction,
   type SessionState,
+  type Team,
+  type Verdict,
 } from './session.js';
 export { publicView, type PublicView } from './publicView.js';
+export {
+  TEAM_NAME_MAX,
+  sessionTeamsSchema,
+  type SessionTeams,
+} from './teams.js';

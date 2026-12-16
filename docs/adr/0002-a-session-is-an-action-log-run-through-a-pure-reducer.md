@@ -4,7 +4,7 @@ status: accepted
 
 # A session is an action log run through a pure reducer
 
-The PRD asks for saving after every meaningful action, resuming exactly where play stopped, undoing scoring decisions, overriding progression, and statistics such as clues revealed and time to answer. So a session is an append-only Action Log of host actions, each with a sequence number and timestamp, and its state is a pure reducer in `packages/game` applied to the session's Snapshot, settings and log. The server applies each action, appends it and caches the resulting state in one transaction. Preview runs the same reducer in the browser without saving anything.
+The PRD asks for saving after every meaningful action, resuming exactly where play stopped, undoing scoring decisions, overriding progression, and statistics such as clues revealed and time to answer. So a session is an append-only Action Log of host actions, each with a sequence number and timestamp, and its state is a pure reducer in `packages/game` applied to the session's Snapshot, teams, settings and log. The server applies each action, appends it and caches the resulting state in one transaction. Preview runs the same reducer in the browser without saving anything.
 
 ## Considered Options
 

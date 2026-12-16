@@ -9,12 +9,20 @@ const explanation = 'The four inner planets of the Solar System';
 // A reveal reaches the audience within a second (#7)
 const promptly = { timeout: 1_000 };
 
-/** The seed's dev user, signed in, starting a session of the seed's game. */
+/**
+ * The seed's dev user, signed in, starting a session of the seed's game,
+ * with two teams competing: the Owls and the Larks.
+ */
 async function startSession(browser: Browser) {
   const context = await browser.newContext({ storageState: PRESENTER_LOGIN });
   const presenter = await context.newPage();
   await presenter.goto('/games/seed-game');
   await presenter.getByRole('button', { name: 'Start session' }).click();
+  const teams = presenter.getByRole('form', { name: 'Teams' });
+  await teams.getByRole('radio', { name: /two teams/ }).check();
+  await teams.getByRole('textbox', { name: 'Team 1' }).fill('Owls');
+  await teams.getByRole('textbox', { name: 'Team 2' }).fill('Larks');
+  await teams.getByRole('button', { name: 'Start' }).click();
   await expect(
     presenter.getByRole('heading', { name: 'Quizmaster view' }),
   ).toBeVisible();
@@ -117,4 +125,38 @@ test('a new audience link cuts off the old one', async ({ browser }) => {
   const identifier = await audienceIdentifier(presenter);
   await audience.goto(`/watch/${identifier}`);
   await expect(audience.getByText('Question 1 of 2')).toBeVisible();
+});
+
+test('a right answer after 2 clues scores 3, on the audience screen too', async ({
+  browser,
+}) => {
+  const presenter = await startSession(browser);
+  const identifier = await audienceIdentifier(presenter);
+  const audience = await (await browser.newContext()).newPage();
+  await audience.goto(`/watch/${identifier}`);
+  const audienceScores = audience.getByRole('region', { name: 'Scores' });
+  await expect(audienceScores).toContainText('Owls');
+  await expect(audienceScores).toContainText('Larks');
+
+  await presenter
+    .getByRole('button', { name: 'Show clues and answers' })
+    .click();
+  await presenter.getByRole('button', { name: 'Reveal clue 1' }).click();
+  const scores = presenter.getByRole('region', { name: 'Scores' });
+  const owls = scores.getByRole('group', { name: 'Owls' });
+  const larks = scores.getByRole('group', { name: 'Larks' });
+  await owls.getByRole('button', { name: 'Wrong' }).click();
+  await expect(owls).toContainText('Wrong this question');
+  await presenter.getByRole('button', { name: 'Reveal clue 2' }).click();
+  await larks.getByRole('button', { name: 'Right +3' }).click();
+
+  await expect(larks).toContainText('Right this question, +3');
+  await expect(
+    audienceScores.getByRole('listitem').filter({ hasText: 'Larks' }),
+  ).toHaveText(/Larks\s*3/, promptly);
+  await expect(
+    audienceScores.getByRole('listitem').filter({ hasText: 'Owls' }),
+  ).toHaveText(/Owls\s*0/);
+  // Judging never gives the connection away; the host reveals it
+  expect(await audience.content()).not.toContain(connection);
 });

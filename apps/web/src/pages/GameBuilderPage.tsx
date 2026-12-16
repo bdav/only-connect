@@ -6,6 +6,7 @@ import {
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
   type GameReadiness,
+  type SessionTeams,
   type SupportedRoundType,
 } from 'game';
 import { type BankQuestion, BankPicker } from '@/components/BankPicker';
@@ -13,6 +14,7 @@ import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SlideOpen } from '@/components/SlideOpen';
 import { SortableQuestions } from '@/components/SortableQuestions';
+import { TeamSetup } from '@/components/TeamSetup';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo } from '@/lib/backTo';
@@ -116,6 +118,9 @@ function Builder({
   const createQuestion = trpc.questions.create.useMutation();
   const startSession = trpc.sessions.start.useMutation();
   const [startFailure, setStartFailure] = useState<string | null>(null);
+  const [settingUpTeams, setSettingUpTeams] = useState(false);
+  // From the save before it until the presenter opens, so it starts once
+  const [starting, setStarting] = useState(false);
 
   const questionsIn = (ids: string[]) =>
     ids.flatMap((questionId) => questions.get(questionId) ?? []);
@@ -243,8 +248,9 @@ function Builder({
     navigate(`/questions/${created.id}`, { state: { backTo } });
   }
 
-  async function start() {
+  async function start(teams: SessionTeams) {
     setStartFailure(null);
+    setStarting(true);
     // The session plays the game as saved, so the latest edit is saved first
     try {
       await saveDraft(latestDraft.current);
@@ -252,13 +258,15 @@ function Builder({
       setStartFailure(
         "Couldn't save the game, so the session hasn't started. Try again.",
       );
+      setStarting(false);
       return;
     }
     try {
-      const session = await startSession.mutateAsync({ gameId: id });
+      const session = await startSession.mutateAsync({ gameId: id, ...teams });
       navigate(`/sessions/${session.id}`);
     } catch {
       setStartFailure("Couldn't start the session. Try again.");
+      setStarting(false);
     }
   }
 
@@ -291,13 +299,21 @@ function Builder({
         <SaveIndicator status={status} refusal={refusal} />
         <button
           type="button"
-          onClick={() => void start()}
-          disabled={!canStart || startSession.isPending}
+          onClick={() => setSettingUpTeams((open) => !open)}
+          disabled={!canStart || starting}
+          aria-expanded={settingUpTeams}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
-          {startSession.isPending ? 'Starting…' : 'Start session'}
+          Start session
         </button>
       </div>
+      {settingUpTeams && canStart && (
+        <TeamSetup
+          onStart={(teams) => void start(teams)}
+          onCancel={() => setSettingUpTeams(false)}
+          starting={starting}
+        />
+      )}
       {startFailure && (
         <p role="alert" className="mt-1 text-sm text-red-700">
           {startFailure}

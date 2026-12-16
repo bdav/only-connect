@@ -115,7 +115,7 @@ Classic (the TV show's fixed mechanics) or Custom (casual defaults with adjustab
 _Avoid_: Mode, game type
 
 **Competition**:
-Whether a session is cooperative (one team) or competitive (several teams). Classic is always competitive.
+Whether a session is cooperative (one team) or competitive (two teams). The host chooses as the session starts. Classic is always competitive.
 _Avoid_: Mode
 
 **Selection Symbol**:

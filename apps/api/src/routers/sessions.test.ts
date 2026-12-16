@@ -110,6 +110,12 @@ async function makeGame(author: SignedInUser, rounds: string[][]) {
 
 const revealClue = { type: 'REVEAL_CLUE' } as const;
 
+/** Two teams competing, as the host names them at the start. */
+const twoTeams = {
+  competition: 'COMPETITIVE' as const,
+  teamNames: ['Owls', 'Larks'],
+};
+
 describe('playing a session', () => {
   it('reveals clues one at a time, then the connection, then moves on', async () => {
     const author = await makeAuthor();
@@ -118,14 +124,14 @@ describe('playing a session', () => {
     const gameId = await makeGame(author, [[first.id, second.id]]);
     const sessions = callerFor(author).sessions;
 
-    const { id } = await sessions.start({ gameId });
+    const { id } = await sessions.start({ gameId, ...twoTeams });
     expect(await sessions.act({ id, action: revealClue })).toMatchObject({
       cluesRevealed: 1,
     });
     await sessions.act({ id, action: revealClue });
     expect(
       await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } }),
-    ).toEqual({
+    ).toMatchObject({
       round: 0,
       question: 0,
       cluesRevealed: 2,
@@ -141,7 +147,7 @@ describe('playing a session', () => {
     const question = await makeQuestion(author);
     const gameId = await makeGame(author, [[question.id]]);
     const sessions = callerFor(author).sessions;
-    const { id } = await sessions.start({ gameId });
+    const { id } = await sessions.start({ gameId, ...twoTeams });
 
     const played = await sessions.act({ id, action: revealClue });
 
@@ -160,7 +166,7 @@ describe('playing a session', () => {
     const question = await makeQuestion(author);
     const gameId = await makeGame(author, [[question.id]]);
     const sessions = callerFor(author).sessions;
-    const { id } = await sessions.start({ gameId });
+    const { id } = await sessions.start({ gameId, ...twoTeams });
 
     await sessions.act({ id, action: revealClue });
     await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } });
@@ -183,6 +189,8 @@ describe('playing a session', () => {
     const question = await makeQuestion(author);
     const { id } = await callerFor(author).sessions.start({
       gameId: await makeGame(author, [[question.id]]),
+      competition: CUSTOM_DEFAULT_SETTINGS.competition,
+      teamNames: ['Everyone'],
     });
 
     expect(
@@ -194,6 +202,169 @@ describe('playing a session', () => {
   });
 });
 
+describe("a session's teams", () => {
+  it('starts with the teams the host named, in order, on 0, and the competition chosen', async () => {
+    const author = await makeAuthor();
+    const question = await makeQuestion(author);
+    const sessions = callerFor(author).sessions;
+
+    const { id } = await sessions.start({
+      gameId: await makeGame(author, [[question.id]]),
+      competition: 'COMPETITIVE',
+      teamNames: [' Owls ', 'Larks'],
+    });
+
+    const session = await sessions.get({ id });
+    expect(session.settings).toEqual({
+      ...CUSTOM_DEFAULT_SETTINGS,
+      competition: 'COMPETITIVE',
+    });
+    expect(session.state.teams).toEqual([
+      { id: expect.any(String), name: 'Owls', score: 0 },
+      { id: expect.any(String), name: 'Larks', score: 0 },
+    ]);
+    // Players join them in milestone 8, so they're kept as rows too
+    expect(
+      await prisma.sessionTeam.findMany({
+        where: { sessionId: id },
+        orderBy: { position: 'asc' },
+        select: { id: true, name: true, position: true },
+      }),
+    ).toEqual(
+      session.state.teams.map((team, position) => ({
+        id: team.id,
+        name: team.name,
+        position,
+      })),
+    );
+  });
+
+  it('plays cooperatively with one team', async () => {
+    const author = await makeAuthor();
+    const question = await makeQuestion(author);
+    const sessions = callerFor(author).sessions;
+
+    const { id } = await sessions.start({
+      gameId: await makeGame(author, [[question.id]]),
+      competition: 'COOPERATIVE',
+      teamNames: ['Everyone'],
+    });
+
+    const session = await sessions.get({ id });
+    expect(session.settings.competition).toBe('COOPERATIVE');
+    expect(session.state.teams.map((team) => team.name)).toEqual(['Everyone']);
+  });
+
+  it('refuses the wrong number of teams, a blank name, or the same name twice', async () => {
+    const author = await makeAuthor();
+    const question = await makeQuestion(author);
+    const gameId = await makeGame(author, [[question.id]]);
+    const sessions = callerFor(author).sessions;
+    const badRequest = expect.objectContaining({ code: 'BAD_REQUEST' });
+
+    for (const teams of [
+      { competition: 'COOPERATIVE', teamNames: ['Owls', 'Larks'] },
+      { competition: 'COMPETITIVE', teamNames: ['Owls'] },
+      { competition: 'COMPETITIVE', teamNames: ['Owls', 'Larks', 'Wrens'] },
+      { competition: 'COOPERATIVE', teamNames: [] },
+      { competition: 'COMPETITIVE', teamNames: ['Owls', '  '] },
+      { competition: 'COMPETITIVE', teamNames: ['Owls', 'owls '] },
+      { competition: 'COMPETITIVE', teamNames: ['Owls', 'L'.repeat(41)] },
+    ] as const) {
+      await expect(
+        sessions.start({ gameId, ...teams, teamNames: [...teams.teamNames] }),
+      ).rejects.toThrow(badRequest);
+    }
+    expect(await prisma.gameSession.count({ where: { gameId } })).toBe(0);
+  });
+});
+
+describe('scoring', () => {
+  it('scores a right answer after 2 clues 3 points, and a wrong one nothing', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls, larks] = (await sessions.get({ id })).state.teams;
+
+    await sessions.act({ id, action: revealClue });
+    await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: false },
+    });
+    await sessions.act({ id, action: revealClue });
+    const state = await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: larks!.id, correct: true },
+    });
+
+    expect(state.teams.map((team) => [team.name, team.score])).toEqual([
+      ['Owls', 0],
+      ['Larks', 3],
+    ]);
+    expect((await sessions.get({ id })).state).toEqual(state);
+  });
+
+  it('awards points by hand', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+
+    const state = await sessions.act({
+      id,
+      action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 2 },
+    });
+
+    expect(state.teams[0]!.score).toBe(2);
+  });
+
+  it("refuses a team that isn't in the session, as another session's", async () => {
+    const { id, sessions } = await startedSession();
+    const other = await startedSession();
+    const [theirs] = (await other.sessions.get({ id: other.id })).state.teams;
+    await sessions.act({ id, action: revealClue });
+
+    await expect(
+      sessions.act({
+        id,
+        action: { type: 'JUDGE_ANSWER', teamId: theirs!.id, correct: true },
+      }),
+    ).rejects.toThrow(
+      expect.objectContaining({
+        code: 'BAD_REQUEST',
+        message: 'No such team in this session.',
+      }),
+    );
+  });
+
+  it('shows the scores on both screens as they change', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const [, larks] = (await sessions.get({ id })).state.teams;
+    const nextUpdate = await following(sessions.updates({ id }));
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    await nextUpdate();
+    expect((await nextView()).scoreboard).toEqual([
+      { name: 'Owls', score: 0 },
+      { name: 'Larks', score: 0 },
+    ]);
+
+    for (let clue = 1; clue <= 2; clue++) {
+      await sessions.act({ id, action: revealClue });
+      await nextUpdate();
+      await nextView();
+    }
+    await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: larks!.id, correct: true },
+    });
+
+    const update = await nextUpdate();
+    expect(update.state?.teams.map((team) => team.score)).toEqual([0, 3]);
+    expect((await nextView()).scoreboard).toEqual([
+      { name: 'Owls', score: 0 },
+      { name: 'Larks', score: 3 },
+    ]);
+  });
+});
+
 describe('refusing an action', () => {
   it('refuses a 5th clue, and leaves the state and log as they were', async () => {
     const author = await makeAuthor();
@@ -201,6 +372,7 @@ describe('refusing an action', () => {
     const sessions = callerFor(author).sessions;
     const { id } = await sessions.start({
       gameId: await makeGame(author, [[question.id]]),
+      ...twoTeams,
     });
     for (let clue = 1; clue <= 4; clue++) {
       await sessions.act({ id, action: revealClue });
@@ -224,6 +396,7 @@ describe('refusing an action', () => {
     const sessions = callerFor(author).sessions;
     const { id } = await sessions.start({
       gameId: await makeGame(author, [[question.id]]),
+      ...twoTeams,
     });
 
     const results = await Promise.allSettled(
@@ -249,7 +422,7 @@ describe("a session's snapshot", () => {
     const question = await makeQuestion(author);
     const gameId = await makeGame(author, [[question.id]]);
     const sessions = callerFor(author).sessions;
-    const before = await sessions.start({ gameId });
+    const before = await sessions.start({ gameId, ...twoTeams });
 
     const edited = { ...planets, connection: 'Inner planets' };
     await callerFor(author).questions.save({
@@ -257,7 +430,7 @@ describe("a session's snapshot", () => {
       difficulty: null,
       content: edited,
     });
-    const after = await sessions.start({ gameId });
+    const after = await sessions.start({ gameId, ...twoTeams });
 
     const contentOf = async (id: string) =>
       (await sessions.get({ id })).snapshot.rounds[0]!.questions[0]!.content;
@@ -276,6 +449,7 @@ describe("a session's snapshot", () => {
 
     const { id } = await sessions.start({
       gameId: await makeGame(author, [[unfinished.id, finished.id]]),
+      ...twoTeams,
     });
 
     expect(
@@ -295,6 +469,7 @@ describe("a session's snapshot", () => {
     await expect(
       callerFor(author).sessions.start({
         gameId: await makeGame(author, [[unfinished.id]]),
+        ...twoTeams,
       }),
     ).rejects.toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
@@ -305,14 +480,19 @@ describe('privacy', () => {
     const author = await makeAuthor();
     const question = await makeQuestion(author);
     const gameId = await makeGame(author, [[question.id]]);
-    const { id } = await callerFor(author).sessions.start({ gameId });
+    const { id } = await callerFor(author).sessions.start({
+      gameId,
+      ...twoTeams,
+    });
     const admin = await makeAuthor('sessions-admin@example.com');
     vi.stubEnv('ADMIN_EMAILS', admin.email);
 
     for (const other of [await makeAuthor(), admin]) {
       const sessions = callerFor(other).sessions;
       const notFound = expect.objectContaining({ code: 'NOT_FOUND' });
-      await expect(sessions.start({ gameId })).rejects.toThrow(notFound);
+      await expect(sessions.start({ gameId, ...twoTeams })).rejects.toThrow(
+        notFound,
+      );
       await expect(sessions.get({ id })).rejects.toThrow(notFound);
       await expect(sessions.act({ id, action: revealClue })).rejects.toThrow(
         notFound,
@@ -327,9 +507,9 @@ describe('privacy', () => {
     const sessions = callerFor(null).sessions;
     const unauthorized = expect.objectContaining({ code: 'UNAUTHORIZED' });
 
-    await expect(sessions.start({ gameId: 'any' })).rejects.toThrow(
-      unauthorized,
-    );
+    await expect(
+      sessions.start({ gameId: 'any', ...twoTeams }),
+    ).rejects.toThrow(unauthorized);
     await expect(sessions.get({ id: 'any' })).rejects.toThrow(unauthorized);
     await expect(
       sessions.act({ id: 'any', action: revealClue }),
@@ -364,7 +544,7 @@ async function startedSession() {
   const question = await makeQuestion(author);
   const gameId = await makeGame(author, [[question.id]]);
   const sessions = callerFor(author).sessions;
-  const { id } = await sessions.start({ gameId });
+  const { id } = await sessions.start({ gameId, ...twoTeams });
   const { audienceIdentifier } = await sessions.get({ id });
   return { author, id, sessions, audienceIdentifier };
 }
@@ -388,6 +568,10 @@ describe('the audience screen', () => {
       clueCount: 4,
       clues: [],
       connection: null,
+      scoreboard: [
+        { name: 'Owls', score: 0 },
+        { name: 'Larks', score: 0 },
+      ],
     });
   });
 
@@ -490,22 +674,22 @@ describe("the presenter's updates", () => {
     const nextUpdate = await following(sessions.updates({ id }));
 
     expect(await nextUpdate()).toEqual({
-      state: {
+      state: expect.objectContaining({
         round: 0,
         question: 0,
         cluesRevealed: 0,
         connectionRevealed: false,
-      },
+      }),
       audienceIdentifier,
     });
     await sessions.act({ id, action: revealClue });
     expect(await nextUpdate()).toEqual({
-      state: {
+      state: expect.objectContaining({
         round: 0,
         question: 0,
         cluesRevealed: 1,
         connectionRevealed: false,
-      },
+      }),
     });
     const made = await sessions.newAudienceIdentifier({ id });
     expect(await nextUpdate()).toEqual({
