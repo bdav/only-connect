@@ -160,3 +160,56 @@ test('a right answer after 2 clues scores 3, on the audience screen too', async 
   // Judging never gives the connection away; the host reveals it
   expect(await audience.content()).not.toContain(connection);
 });
+
+test('undoing a judgement, then a correction, restores the scores on both screens', async ({
+  browser,
+}) => {
+  const presenter = await startSession(browser);
+  const identifier = await audienceIdentifier(presenter);
+  const audience = await (await browser.newContext()).newPage();
+  await audience.goto(`/watch/${identifier}`);
+  const audienceOwls = audience
+    .getByRole('region', { name: 'Scores' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Owls' });
+  await expect(audienceOwls).toHaveText(/Owls\s*0/);
+
+  await presenter
+    .getByRole('button', { name: 'Show clues and answers' })
+    .click();
+  await presenter.getByRole('button', { name: 'Reveal clue 1' }).click();
+  const scores = presenter.getByRole('region', { name: 'Scores' });
+  const owls = scores.getByRole('group', { name: 'Owls' });
+  const decisions = scores.getByRole('list', {
+    name: 'Recent scoring decisions',
+  });
+  const undo = scores.getByRole('button', { name: 'Undo' });
+
+  await owls
+    .getByRole('spinbutton', { name: 'Correction for Owls' })
+    .fill('-2');
+  await owls.getByRole('button', { name: 'Make correction' }).click();
+  await expect(audienceOwls).toHaveText(/Owls\s*-2/, promptly);
+  await owls.getByRole('button', { name: 'Right +5' }).click();
+  await expect(audienceOwls).toHaveText(/Owls\s*3/, promptly);
+  await expect(decisions.getByRole('listitem')).toHaveText([
+    /Owls: right, \+5/,
+    /Owls: correction, −2/,
+  ]);
+
+  await undo.click();
+  await expect(audienceOwls).toHaveText(/Owls\s*-2/, promptly);
+  await expect(owls).toContainText('-2');
+  await expect(owls).not.toContainText('Right this question');
+  await expect(decisions.getByRole('listitem')).toHaveText([
+    /Owls: correction, −2/,
+  ]);
+
+  await undo.click();
+  await expect(audienceOwls).toHaveText(/Owls\s*0/, promptly);
+  await expect(undo).toBeDisabled();
+  // Only the scores went back: the clue is still out
+  await expect(audience.getByRole('list', { name: 'Clues' })).toContainText(
+    'Mercury',
+  );
+});

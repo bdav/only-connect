@@ -7,8 +7,13 @@ import {
   it,
   vi,
 } from 'vitest';
-import { type PrismaClient } from '@prisma/client';
-import { CUSTOM_DEFAULT_SETTINGS, makeAudienceIdentifier } from 'game';
+import { type Prisma, type PrismaClient } from '@prisma/client';
+import {
+  CUSTOM_DEFAULT_SETTINGS,
+  makeAudienceIdentifier,
+  reduce,
+  type HostAction,
+} from 'game';
 import { createTestPrisma } from '../test-helpers.js';
 import { type SignedInUser } from '../context.js';
 import { appRouter } from './index.js';
@@ -362,6 +367,168 @@ describe('scoring', () => {
       { name: 'Owls', score: 0 },
       { name: 'Larks', score: 3 },
     ]);
+  });
+});
+
+describe('undoing and correcting', () => {
+  it('logs both, saving and publishing the log replayed without what was voided', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const { settings, snapshot, state: begun } = await sessions.get({ id });
+    const [owls, larks] = begun.teams;
+    const nextUpdate = await following(sessions.updates({ id }));
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    await nextUpdate();
+    await nextView();
+
+    const log: HostAction[] = [
+      revealClue,
+      { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
+      revealClue,
+      { type: 'CORRECT_SCORE', teamId: larks!.id, points: -2 },
+      { type: 'UNDO' },
+      { type: 'UNDO' },
+      { type: 'JUDGE_ANSWER', teamId: larks!.id, correct: true },
+      { type: 'CORRECT_SCORE', teamId: owls!.id, points: 4 },
+    ];
+    const scores: number[][] = [];
+    for (const [index, action] of log.entries()) {
+      const state = await sessions.act({ id, action });
+
+      scores.push(state.teams.map((team) => team.score));
+      expect(state).toEqual(
+        reduce(snapshot, settings, begun.teams, log.slice(0, index + 1)),
+      );
+      expect((await sessions.get({ id })).state).toEqual(state);
+      expect((await nextUpdate()).state).toEqual(state);
+      expect((await nextView()).scoreboard.map((team) => team.score)).toEqual(
+        scores.at(-1),
+      );
+    }
+    expect(scores).toEqual([
+      [0, 0],
+      [5, 0],
+      [5, 0],
+      [5, -2],
+      [5, 0],
+      [0, 0],
+      [0, 3],
+      [4, 3],
+    ]);
+    // Nothing leaves the log: undo only adds to it
+    expect(
+      await prisma.sessionAction.findMany({
+        where: { sessionId: id },
+        orderBy: { sequence: 'asc' },
+        select: { type: true, payload: true },
+      }),
+    ).toEqual(log.map(({ type, ...payload }) => ({ type, payload })));
+  });
+
+  it('refuses to undo with nothing left to void, leaving the log as it was', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({
+      id,
+      action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 1 },
+    });
+    await sessions.act({ id, action: { type: 'UNDO' } });
+
+    await expect(
+      sessions.act({ id, action: { type: 'UNDO' } }),
+    ).rejects.toThrow(
+      expect.objectContaining({
+        code: 'BAD_REQUEST',
+        message: 'There is no scoring decision to undo.',
+      }),
+    );
+    expect(await prisma.sessionAction.count({ where: { sessionId: id } })).toBe(
+      2,
+    );
+  });
+
+  it('voids two decisions for two undos sent at once', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    for (const points of [1, 2, 4]) {
+      await sessions.act({
+        id,
+        action: { type: 'AWARD_POINTS', teamId: owls!.id, points },
+      });
+    }
+
+    await Promise.all([
+      sessions.act({ id, action: { type: 'UNDO' } }),
+      sessions.act({ id, action: { type: 'UNDO' } }),
+    ]);
+
+    expect((await sessions.get({ id })).state.teams[0]!.score).toBe(1);
+  });
+});
+
+describe('a session saved before its state listed scoring decisions', () => {
+  /** Puts the saved state back as it was before it held them. */
+  async function forgetDecisions(id: string) {
+    const { state } = await prisma.gameSession.findUniqueOrThrow({
+      where: { id },
+      select: { state: true },
+    });
+    const older = { ...(state as Prisma.JsonObject) };
+    delete older.decisions;
+    await prisma.gameSession.update({
+      where: { id },
+      data: { state: older },
+    });
+  }
+
+  it('lists them from its log, and undoes them', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({ id, action: revealClue });
+    const state = await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
+    });
+    await forgetDecisions(id);
+
+    expect((await sessions.get({ id })).state).toEqual(state);
+    const nextUpdate = await following(sessions.updates({ id }));
+    expect((await nextUpdate()).state).toEqual(state);
+    // Whatever is done next, the earlier decision can still be undone
+    expect(
+      (await sessions.act({ id, action: revealClue })).decisions,
+    ).toHaveLength(1);
+    await forgetDecisions(id);
+    const undone = await sessions.act({ id, action: { type: 'UNDO' } });
+    expect(undone.teams[0]!.score).toBe(0);
+  });
+
+  it('still opens one from before teams, whose log may hold actions since dropped', async () => {
+    const { id, sessions } = await startedSession();
+    await prisma.gameSession.update({
+      where: { id },
+      data: {
+        lastSequence: 1,
+        state: {
+          round: 0,
+          question: 0,
+          cluesRevealed: 0,
+          connectionRevealed: false,
+          teams: [],
+          verdicts: [],
+        },
+      },
+    });
+    await prisma.sessionAction.create({
+      data: { sessionId: id, sequence: 1, type: 'REVEAL_EXPLANATION' },
+    });
+
+    expect((await sessions.get({ id })).state.decisions).toEqual([]);
+    expect(await sessions.act({ id, action: revealClue })).toMatchObject({
+      cluesRevealed: 1,
+      decisions: [],
+    });
   });
 });
 
