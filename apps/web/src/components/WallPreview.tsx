@@ -5,6 +5,7 @@ import {
   type WallContent,
   type WallTile,
 } from 'game';
+import { SlidingTiles } from '@/components/SlidingTiles';
 
 /** Found groups' colours, in the order found. Each is labelled too. */
 const FOUND_COLOURS = [
@@ -15,6 +16,8 @@ const FOUND_COLOURS = [
 ];
 
 const GUESS_CONNECTIONS = 'Guess each connection, then reveal it.';
+
+const tileKey = ({ group, clue }: WallTile) => `${group}-${clue}`;
 
 const sameTile = (one: WallTile, other: WallTile) =>
   one.group === other.group && one.clue === other.clue;
@@ -35,9 +38,9 @@ const freshPlay = () => ({
 
 /**
  * A Ready wall for its author to play as a team would: shuffled into a 4×4
- * grid, where picking 4 clues locks a right group into a row, marked by the
- * order it was found, or clears a wrong one. Finding three fills in the
- * last. Only then can each group's connection be revealed, so it can be
+ * grid, where picking 4 clues slides a right group into a locked row, marked
+ * by the order it was found, or clears a wrong one. Finding three fills in
+ * the last. Only then can each group's connection be revealed, so it can be
  * guessed first. With no lives, timer or points, and nothing saved.
  */
 export function WallPreview({ content: { groups } }: { content: WallContent }) {
@@ -106,7 +109,10 @@ export function WallPreview({ content: { groups } }: { content: WallContent }) {
       <p role="status" className="mt-1 text-sm text-neutral-600">
         {play.message}
       </p>
-      <div className="mt-2 space-y-2 rounded-md bg-white p-2 sm:p-3">
+      <SlidingTiles
+        arrangement={found}
+        className="mt-2 space-y-2 rounded-md bg-white p-2 sm:p-3"
+      >
         {found.map((group, order) => {
           const { connection, explanation, clues } = groups[group]!;
           const name = `Group ${order + 1}`;
@@ -122,7 +128,8 @@ export function WallPreview({ content: { groups } }: { content: WallContent }) {
                 {clues.map((clue, index) => (
                   <li
                     key={index}
-                    className="flex min-h-12 min-w-0 items-center justify-center rounded-md bg-white p-1 text-center text-xs font-medium sm:p-2 sm:text-sm"
+                    data-tile={tileKey({ group, clue: index })}
+                    className="z-10 flex min-h-12 min-w-0 items-center justify-center rounded-md bg-white p-1 text-center text-xs font-medium sm:p-2 sm:text-sm"
                   >
                     <span className="min-w-0 break-words">{clue.text}</span>
                   </li>
@@ -163,7 +170,8 @@ export function WallPreview({ content: { groups } }: { content: WallContent }) {
           >
             {remaining.map((tile, index) => (
               <button
-                key={`${tile.group}-${tile.clue}`}
+                key={tileKey(tile)}
+                data-tile={tileKey(tile)}
                 ref={index === 0 ? firstTile : undefined}
                 type="button"
                 aria-pressed={isSelected(tile)}
@@ -181,7 +189,7 @@ export function WallPreview({ content: { groups } }: { content: WallContent }) {
             ))}
           </div>
         )}
-      </div>
+      </SlidingTiles>
       <div className="mt-2 flex gap-2">
         {remaining.length > 0 && (
           <button

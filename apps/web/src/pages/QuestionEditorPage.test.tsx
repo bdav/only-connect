@@ -422,8 +422,19 @@ describe("a wall's preview", () => {
       screen.getByRole('region', { name: 'Play the wall' }),
     ).not.toHaveTextContent(connections);
 
-  // The highest draws leave the wall in the order it was written
-  beforeEach(() => randomDraws(0.999));
+  /** Whether the author's device asks for reduced motion. */
+  function reducedMotion(reduce: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: reduce && query === '(prefers-reduced-motion: reduce)',
+    }));
+  }
+
+  beforeEach(() => {
+    // The highest draws leave the wall in the order it was written
+    randomDraws(0.999);
+    reducedMotion(false);
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('waits until the wall is Ready', async () => {
     const user = openWall([
@@ -553,6 +564,95 @@ describe("a wall's preview", () => {
 
     await solve();
     expect(reveal(1)).toBeInTheDocument();
+  });
+
+  describe('as tiles move', () => {
+    /** Each slide started: the tile's text, and where it starts from. */
+    let slides: { text: string | null; from: unknown }[];
+
+    // jsdom lays nothing out, so tiles are 100px squares, 4 to a row, in the
+    // order they come on the page
+    beforeEach(() => {
+      slides = [];
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: Element) {
+          const at = [...document.querySelectorAll('[data-tile]')].indexOf(
+            this,
+          );
+          return new DOMRect(
+            (at % 4) * 100,
+            Math.floor(at / 4) * 100,
+            100,
+            100,
+          );
+        },
+      );
+      Element.prototype.animate = function (this: Element, keyframes) {
+        slides.push({
+          text: this.textContent,
+          from: (keyframes as Keyframe[])[0]!.transform,
+        });
+        return { cancel: () => {} } as Animation;
+      };
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate');
+    });
+
+    it('slides a found group up from where it was, and the rest into the gaps', async () => {
+      const user = openWall(completeWall);
+
+      await pick(user, 'John', 'Stephen', 'Harold');
+      expect(slides).toEqual([]);
+      await pick(user, 'Alfred');
+
+      // The second row and the first change places; the others stay put
+      expect(slides).toEqual([
+        ...['John', 'Stephen', 'Harold', 'Alfred'].map((text) => ({
+          text,
+          from: 'translate(0px, 100px)',
+        })),
+        ...['Trent', 'Severn', 'Thames', 'Tyne'].map((text) => ({
+          text,
+          from: 'translate(0px, -100px)',
+        })),
+      ]);
+    });
+
+    it('slides them for the solution too, but not as a connection is revealed', async () => {
+      randomDraws(0);
+      const user = openWall(completeWall);
+
+      await user.click(
+        preview().getByRole('button', { name: 'Show solution' }),
+      );
+      // Written first but shuffled last, it crosses the whole wall
+      expect(slides).toContainEqual({
+        text: 'Trent',
+        from: 'translate(300px, 300px)',
+      });
+
+      slides = [];
+      await user.click(reveal(1));
+      expect(slides).toEqual([]);
+    });
+
+    it('moves them at once with reduced motion, to the same places', async () => {
+      reducedMotion(true);
+      const user = openWall(completeWall);
+
+      await pick(user, 'John', 'Stephen', 'Harold', 'Alfred');
+
+      expect(slides).toEqual([]);
+      expect(cluesFound(1)).toEqual(['John', 'Stephen', 'Harold', 'Alfred']);
+      expect(tiles().slice(0, 4)).toEqual([
+        'Trent',
+        'Severn',
+        'Thames',
+        'Tyne',
+      ]);
+      expect(tile('Trent')).toHaveFocus();
+    });
   });
 
   it('saves nothing as it is played', async () => {
