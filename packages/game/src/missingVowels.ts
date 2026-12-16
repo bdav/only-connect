@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { filledIn } from './fields.js';
 
 // The Missing Vowels text rules (docs/architecture/plan.md §6.4). Latin
 // script only in Phase 1: anything else is left out of a puzzle.
@@ -109,8 +110,6 @@ export function emptyMissingVowelsContent(): MissingVowelsContent {
     explanation: '',
   };
 }
-
-const filledIn = z.string().trim().min(1);
 
 /**
  * A Missing Vowels question ready to play: a category and at least 1

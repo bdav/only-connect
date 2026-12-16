@@ -306,6 +306,91 @@ describe('a Missing Vowels question', () => {
   });
 });
 
+describe('a Connecting Wall', () => {
+  const group = (connection: string, ...clues: string[]) => ({
+    clues: clues.map(text),
+    connection,
+    explanation: '',
+  });
+  const wall = {
+    groups: [
+      group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+      group('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+      group('Anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+      {
+        ...group('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+        explanation: 'Feta is the odd one out: not made from cow’s milk',
+      },
+    ],
+  };
+  const withLastClue = (last: string) => ({
+    groups: [
+      ...wall.groups.slice(0, 3),
+      group('Cheeses', 'Brie', 'Edam', 'Feta', last),
+    ],
+  });
+
+  async function createWall() {
+    const author = await makeAuthor();
+    const created = await callerFor(author).questions.create({
+      roundType: 'WALL',
+    });
+    return { caller: callerFor(author).questions, ...created };
+  }
+
+  it('starts with 4 empty groups of 4 clues', async () => {
+    const { caller, id, codename } = await createWall();
+    const empty = group('', '', '', '', '');
+
+    expect(await caller.get({ id })).toMatchObject({
+      codename,
+      roundType: 'WALL',
+      playable: false,
+      content: { groups: [empty, empty, empty, empty] },
+    });
+  });
+
+  it('turns Ready once all 16 clues and 4 connections are in', async () => {
+    const { caller, id } = await createWall();
+    const save = (content: typeof wall) =>
+      caller.save({ id, difficulty: null, content });
+
+    expect(await save(withLastClue(''))).toEqual({ playable: false });
+    expect(await caller.get({ id })).toMatchObject({
+      content: withLastClue(''),
+    });
+    expect(await save(wall)).toEqual({ playable: true });
+    expect(await caller.get({ id })).toMatchObject({
+      content: wall,
+      playable: true,
+    });
+  });
+
+  it('saves a wall with a clue repeated, as a draft', async () => {
+    const { caller, id } = await createWall();
+    const repeated = withLastClue('tyne');
+
+    const saved = await caller.save({
+      id,
+      difficulty: null,
+      content: repeated,
+    });
+
+    expect(saved.playable).toBe(false);
+    expect(await caller.get({ id })).toMatchObject({ content: repeated });
+  });
+
+  it('is titled by its connections', async () => {
+    const { caller, id } = await createWall();
+    const titleOf = async () =>
+      (await caller.list()).find((question) => question.id === id)?.title;
+
+    expect(await titleOf()).toBeNull();
+    await caller.save({ id, difficulty: null, content: wall });
+    expect(await titleOf()).toBe('Rivers · Kings · Anagrams · Cheeses');
+  });
+});
+
 describe('a Connections question', () => {
   it('refuses Missing Vowels content', async () => {
     const author = await makeAuthor();

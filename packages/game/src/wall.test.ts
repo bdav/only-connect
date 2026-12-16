@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import {
+  emptyWallContent,
+  selectedGroup,
+  shuffledWall,
+  wallDraftSchema,
+  wallPlayableSchema,
+  type WallContent,
+} from './wall.js';
+
+const group = (connection: string, ...clues: string[]) => ({
+  clues: clues.map((text) => ({ kind: 'text' as const, text })),
+  connection,
+  explanation: '',
+});
+
+const rivers = group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne');
+const kings = group('Kings', 'John', 'Stephen', 'Harold', 'Alfred');
+const anagrams = group('Anagrams of fruit', 'Lump', 'Cheap', 'Melon', 'Mile');
+const cheeses = group('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda');
+
+const wall = (...groups: WallContent['groups']): WallContent => ({ groups });
+const complete = wall(rivers, kings, anagrams, cheeses);
+
+describe('a Connecting Wall draft', () => {
+  const isDraft = (content: unknown) =>
+    wallDraftSchema.safeParse(content).success;
+
+  it('accepts an empty wall of 4 groups of 4 clues, so saving never fails for being incomplete', () => {
+    const empty = emptyWallContent();
+
+    expect(isDraft(empty)).toBe(true);
+    expect(empty.groups.map((group) => group.clues.length)).toEqual([
+      4, 4, 4, 4,
+    ]);
+  });
+
+  it('accepts a half-written wall, and one with a clue repeated', () => {
+    expect(isDraft(wall(rivers, group('', 'John', '', '', '')))).toBe(true);
+    expect(isDraft(wall(rivers, rivers, anagrams, cheeses))).toBe(true);
+  });
+
+  it('refuses a 5th group, a 5th clue, or a clue that is not text', () => {
+    const fiveClues = group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne', 'X');
+    const picture = {
+      ...rivers,
+      clues: [{ kind: 'picture', renditionId: 'x' }],
+    };
+
+    expect(isDraft(wall(...complete.groups, rivers))).toBe(false);
+    expect(isDraft(wall(fiveClues, kings, anagrams, cheeses))).toBe(false);
+    expect(isDraft({ groups: [picture, kings, anagrams, cheeses] })).toBe(
+      false,
+    );
+  });
+});
+
+describe('a playable Connecting Wall', () => {
+  const isPlayable = (content: unknown) =>
+    wallPlayableSchema.safeParse(content).success;
+
+  it('has 4 groups of 4 clues and a connection, with or without explanations', () => {
+    const explained = { ...rivers, explanation: 'All in England' };
+
+    expect(isPlayable(complete)).toBe(true);
+    expect(isPlayable(wall(explained, kings, anagrams, cheeses))).toBe(true);
+  });
+
+  it('is not playable short of a group or a clue', () => {
+    const threeClues = { ...cheeses, clues: cheeses.clues.slice(1) };
+
+    expect(isPlayable(wall(rivers, kings, anagrams))).toBe(false);
+    expect(isPlayable(wall(rivers, kings, anagrams, threeClues))).toBe(false);
+  });
+
+  it('is not playable with a blank clue or a blank connection', () => {
+    const blankClue = group('Cheeses', 'Brie', 'Edam', 'Feta', '  ');
+    const blankConnection = { ...cheeses, connection: ' ' };
+
+    expect(isPlayable(wall(rivers, kings, anagrams, blankClue))).toBe(false);
+    expect(isPlayable(wall(rivers, kings, anagrams, blankConnection))).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    [
+      'in another group',
+      wall(
+        rivers,
+        group('Kings', 'John', 'Stephen', 'Harold', 'Trent'),
+        anagrams,
+        cheeses,
+      ),
+    ],
+    [
+      'in its own group',
+      wall(
+        group('Rivers', 'Trent', 'Trent', 'Thames', 'Tyne'),
+        kings,
+        anagrams,
+        cheeses,
+      ),
+    ],
+    [
+      'but for capitals and the spaces around it',
+      wall(
+        rivers,
+        kings,
+        anagrams,
+        group('Cheeses', 'Brie', 'Edam', 'Feta', ' TYNE '),
+      ),
+    ],
+  ])('is not playable with a clue the same as one %s', (_, content) => {
+    expect(isPlayable(content)).toBe(false);
+  });
+
+  it('may have the same connection twice, and a clue naming one', () => {
+    const named = group('Rivers', 'Brie', 'Edam', 'Feta', 'Kings');
+
+    expect(isPlayable(wall(rivers, kings, anagrams, named))).toBe(true);
+  });
+});
+
+describe("a wall's shuffle", () => {
+  const written = [0, 1, 2, 3].flatMap((group) =>
+    [0, 1, 2, 3].map((clue) => ({ group, clue })),
+  );
+  const inWrittenOrder = (tiles: typeof written) =>
+    [...tiles].sort((a, b) => a.group - b.group || a.clue - b.clue);
+
+  it('lays out all 16 tiles, each once, whatever the randomness', () => {
+    for (const draw of [0, 0.25, 0.5, 0.999]) {
+      expect(inWrittenOrder(shuffledWall(() => draw))).toEqual(written);
+    }
+  });
+
+  it('follows the randomness passed in', () => {
+    // The highest draws swap each tile with itself, so nothing moves; the
+    // lowest always swap with the first, so the first ends up last
+    expect(shuffledWall(() => 0.999)).toEqual(written);
+    expect(shuffledWall(() => 0)).toEqual([...written.slice(1), written[0]]);
+  });
+
+  it('can put any tile anywhere', () => {
+    // A small seeded generator (mulberry32), so the test never varies
+    let seed = 17;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+    };
+    const seen = new Set<string>();
+    for (let shuffle = 0; shuffle < 500; shuffle++) {
+      shuffledWall(random).forEach(({ group, clue }, place) =>
+        seen.add(`${group}${clue} at ${place}`),
+      );
+    }
+
+    expect(seen.size).toBe(16 * 16);
+  });
+});
+
+describe('a selection of 4 tiles', () => {
+  const tile = (group: number, clue: number) => ({ group, clue });
+
+  it('is a group when all 4 are its clues, in any order', () => {
+    expect(
+      selectedGroup([tile(2, 3), tile(2, 0), tile(2, 2), tile(2, 1)]),
+    ).toBe(2);
+    expect(
+      selectedGroup([tile(0, 0), tile(0, 1), tile(0, 2), tile(0, 3)]),
+    ).toBe(0);
+  });
+
+  it('is no group when even one is from another', () => {
+    expect(
+      selectedGroup([tile(2, 0), tile(2, 1), tile(2, 2), tile(1, 3)]),
+    ).toBeNull();
+  });
+
+  it('is no group short of 4 different tiles', () => {
+    expect(selectedGroup([])).toBeNull();
+    expect(selectedGroup([tile(2, 0), tile(2, 1), tile(2, 2)])).toBeNull();
+    expect(
+      selectedGroup([tile(2, 0), tile(2, 1), tile(2, 2), tile(2, 2)]),
+    ).toBeNull();
+  });
+});

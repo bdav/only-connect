@@ -80,8 +80,8 @@ async function autosave() {
   await act(() => vi.advanceTimersByTimeAsync(800));
 }
 
-/** Spacing drawn from these numbers in turn, then the last one again. */
-function spacingDraws(...numbers: number[]) {
+/** Randomness drawing these numbers in turn, then the last one again. */
+function randomDraws(...numbers: number[]) {
   let next = 0;
   vi.spyOn(Math, 'random').mockImplementation(
     () => numbers[Math.min(next++, numbers.length - 1)]!,
@@ -95,7 +95,7 @@ const puzzle = (number: number) =>
 
 describe('writing a Missing Vowels question', () => {
   it('generates a puzzle for each phrase as it is typed, and saves both', async () => {
-    spacingDraws(0.999);
+    randomDraws(0.999);
     const user = renderEditor();
 
     await user.type(
@@ -118,11 +118,11 @@ describe('writing a Missing Vowels question', () => {
   });
 
   it('keeps the spacing while only vowels and spaces are typed', async () => {
-    spacingDraws(0);
+    randomDraws(0);
     const user = renderEditor();
 
     await user.type(phrase(1), 'Mnply');
-    spacingDraws(0.999);
+    randomDraws(0.999);
     await user.keyboard('{Home}{ArrowRight}o{ArrowRight}o{End} ');
 
     expect(phrase(1)).toHaveValue('Monoply ');
@@ -138,7 +138,7 @@ describe('writing a Missing Vowels question', () => {
         ],
       }),
     );
-    spacingDraws(0);
+    randomDraws(0);
     const user = renderEditor();
 
     await user.click(
@@ -218,7 +218,7 @@ describe('writing a Missing Vowels question', () => {
   );
 
   it('adds and removes phrases', async () => {
-    spacingDraws(0.999);
+    randomDraws(0.999);
     const user = renderEditor();
 
     await user.type(phrase(1), 'Monopoly');
@@ -286,6 +286,226 @@ describe('writing a Missing Vowels question', () => {
 
     expect(within(preview).getByText('C LD')).toBeInTheDocument();
     expect(within(preview).getByText('Phrase 2 of 2')).toBeInTheDocument();
+  });
+});
+
+const wallGroup = (connection: string, ...clues: string[]) => ({
+  clues: clues.map((text) => ({ kind: 'text', text })),
+  connection,
+  explanation: '',
+});
+const emptyGroup = wallGroup('', '', '', '', '');
+const completeWall = [
+  wallGroup('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+  wallGroup('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+  wallGroup('Anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+  wallGroup('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+];
+
+function openWall(groups: object[]) {
+  trpc.questions.get.useQuery.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      id: 'q-1',
+      codename: 'Brave Otter',
+      roundType: 'WALL',
+      difficulty: null,
+      playable: false,
+      content: { groups },
+    },
+  });
+  return renderEditor();
+}
+
+const group = (number: number) =>
+  within(screen.getByRole('group', { name: `Group ${number}` }));
+const wallClue = (groupNumber: number, number: number) =>
+  group(groupNumber).getByRole('textbox', { name: `Clue ${number}` });
+
+describe('writing a Connecting Wall', () => {
+  it('writes it group by group, each with its clues, connection and explanation, and saves it', async () => {
+    const user = openWall([emptyGroup, emptyGroup, emptyGroup, emptyGroup]);
+
+    await user.type(wallClue(2, 1), 'John');
+    await user.type(wallClue(2, 4), 'Alfred');
+    await user.type(
+      group(2).getByRole('textbox', { name: 'Connection' }),
+      'Kings',
+    );
+    await user.type(
+      group(2).getByRole('textbox', { name: 'Explanation (optional)' }),
+      'Of England',
+    );
+    await user.type(wallClue(4, 3), 'Feta');
+    await autosave();
+
+    expect(saveQuestion).toHaveBeenLastCalledWith({
+      id: 'q-1',
+      difficulty: null,
+      content: {
+        groups: [
+          emptyGroup,
+          {
+            ...wallGroup('Kings', 'John', '', '', 'Alfred'),
+            explanation: 'Of England',
+          },
+          emptyGroup,
+          wallGroup('', '', '', 'Feta', ''),
+        ],
+      },
+    });
+  });
+
+  it("has no explanation for the whole wall, only each group's", () => {
+    openWall(completeWall);
+
+    expect(
+      screen.getAllByRole('textbox', { name: /^Explanation/ }),
+    ).toHaveLength(4);
+  });
+
+  it('says which clue another is the same as, as neither can be played', async () => {
+    const user = openWall(completeWall);
+
+    await user.clear(wallClue(4, 4));
+    await user.type(wallClue(4, 4), 'tyne ');
+
+    expect(wallClue(4, 4)).toHaveAttribute('aria-invalid', 'true');
+    expect(wallClue(4, 4)).toHaveAccessibleDescription(
+      expect.stringContaining('the same as clue 4 in group 1'),
+    );
+    expect(wallClue(1, 4)).toHaveAccessibleDescription(
+      expect.stringContaining('the same as clue 4 in group 4'),
+    );
+    expect(wallClue(1, 1)).not.toHaveAttribute('aria-invalid');
+  });
+});
+
+describe("a wall's preview", () => {
+  const preview = () =>
+    within(screen.getByRole('region', { name: 'Play the wall' }));
+  /** The tiles still to be grouped, row by row. */
+  const tiles = () =>
+    within(preview().getByRole('group', { name: 'Clues to group' }))
+      .getAllByRole('button')
+      .map((tile) => tile.textContent);
+  const tile = (text: string) => preview().getByRole('button', { name: text });
+  async function pick(user: ReturnType<typeof openWall>, ...texts: string[]) {
+    for (const text of texts) await user.click(tile(text));
+  }
+  const solved = (connection: string) =>
+    preview().getByRole('group', { name: connection }).querySelectorAll('li');
+
+  // The highest draws leave the wall in the order it was written
+  beforeEach(() => randomDraws(0.999));
+
+  it('waits until the wall is Ready', async () => {
+    const user = openWall([
+      ...completeWall.slice(0, 3),
+      wallGroup('Cheeses', 'Brie', 'Edam', 'Feta', ''),
+    ]);
+    expect(preview().queryAllByRole('button')).toHaveLength(0);
+
+    await user.type(wallClue(4, 4), 'Gouda');
+
+    expect(tiles()).toHaveLength(16);
+  });
+
+  it('shuffles the 16 clues, and again when asked', async () => {
+    randomDraws(0);
+    const user = openWall(completeWall);
+
+    // The lowest draws move the first clue to the end
+    expect(tiles().slice(0, 4)).toEqual(['Severn', 'Thames', 'Tyne', 'John']);
+    expect(tiles()[15]).toBe('Trent');
+
+    randomDraws(0.999);
+    await user.click(preview().getByRole('button', { name: 'Reshuffle' }));
+
+    expect(tiles().slice(0, 4)).toEqual(['Trent', 'Severn', 'Thames', 'Tyne']);
+  });
+
+  it('locks a right group together, labelled with its connection', async () => {
+    const user = openWall(completeWall);
+
+    await pick(user, 'Alfred', 'John', 'Harold', 'Stephen');
+
+    expect([...solved('Kings')].map((clue) => clue.textContent)).toEqual([
+      'John',
+      'Stephen',
+      'Harold',
+      'Alfred',
+    ]);
+    expect(tiles()).toHaveLength(12);
+    expect(tiles()).not.toContain('John');
+    expect(preview().getByRole('status')).toHaveTextContent('Kings');
+  });
+
+  it('clears a wrong selection, saying so and locking nothing', async () => {
+    const user = openWall(completeWall);
+
+    await pick(user, 'Trent', 'Severn', 'Thames');
+    expect(tile('Trent')).toHaveAttribute('aria-pressed', 'true');
+    await pick(user, 'John');
+
+    expect(tiles()).toHaveLength(16);
+    for (const text of ['Trent', 'Severn', 'Thames', 'John']) {
+      expect(tile(text)).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(preview().getByRole('status')).toHaveTextContent('Not a group');
+  });
+
+  it('lets go of a clue pressed again', async () => {
+    const user = openWall(completeWall);
+
+    await pick(user, 'John', 'John', 'Trent', 'Severn', 'Thames', 'Tyne');
+
+    expect(solved('Rivers')).toHaveLength(4);
+  });
+
+  it('fills in the last group once three are found, then can be played again', async () => {
+    const user = openWall(completeWall);
+
+    await pick(user, 'Trent', 'Severn', 'Thames', 'Tyne');
+    expect(tile('John')).toHaveFocus();
+    await pick(user, 'Brie', 'Edam', 'Feta', 'Gouda');
+    await pick(user, 'John', 'Stephen', 'Harold', 'Alfred');
+
+    expect(solved('Anagrams')).toHaveLength(4);
+    expect(
+      preview().queryByRole('group', { name: 'Clues to group' }),
+    ).not.toBeInTheDocument();
+
+    const reshuffle = preview().getByRole('button', { name: 'Reshuffle' });
+    expect(reshuffle).toHaveFocus();
+    await user.click(reshuffle);
+
+    expect(tiles()).toHaveLength(16);
+  });
+
+  it('shows the solution when asked', async () => {
+    const user = openWall(completeWall);
+
+    await pick(user, 'Brie', 'Edam');
+    await user.click(preview().getByRole('button', { name: 'Show solution' }));
+
+    for (const connection of ['Rivers', 'Kings', 'Anagrams', 'Cheeses']) {
+      expect(solved(connection)).toHaveLength(4);
+    }
+  });
+
+  it('saves nothing as it is played', async () => {
+    const user = openWall(completeWall);
+    await autosave();
+    saveQuestion.mockClear();
+
+    await pick(user, 'Trent', 'Severn', 'Thames', 'Tyne');
+    await user.click(preview().getByRole('button', { name: 'Show solution' }));
+    await user.click(preview().getByRole('button', { name: 'Reshuffle' }));
+    await autosave();
+
+    expect(saveQuestion).not.toHaveBeenCalled();
   });
 });
 
