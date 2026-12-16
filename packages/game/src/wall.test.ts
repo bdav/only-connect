@@ -146,6 +146,9 @@ describe('the clue that matches another', () => {
     ['a non-breaking space', 'New York', 'New\u00a0York'],
     ['a line break', 'New York', 'New\nYork'],
     ['how an accent is encoded', 'Caf\u00e9', 'Cafe\u0301'],
+    ['a capital accented only as two characters', 'H\u0331', '\u1e96'],
+    ['a zero-width space', 'Paris', 'Paris\u200b'],
+    ['a word joiner or a soft hyphen', 'Paris', '\u2060Pa\u00adris'],
     ['an accent and capitals at once', 'CAFE\u0301 noir', 'caf\u00e9  NOIR '],
   ])('looks past %s, as nobody could see it', (_, one, other) => {
     const alike = wall(
@@ -168,6 +171,14 @@ describe('the clue that matches another', () => {
     for (const clue of [0, 1, 2, 3]) {
       expect(matchingClue(unlike, { group: 0, clue })).toBeNull();
     }
+  });
+
+  it('is none for an emoji joined from others, which looks like none of them', () => {
+    const emoji = wall(
+      group('Families', '👨\u200d👩\u200d👧', '👨👩👧', 'Simpsons', 'Windsors'),
+    );
+
+    expect(matchingClue(emoji, { group: 0, clue: 0 })).toBeNull();
   });
 
   it('is none for a clue of its own, or a blank one among other blanks', () => {

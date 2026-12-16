@@ -35,11 +35,19 @@ export type WallTile = { group: number; clue: number };
 
 /**
  * A clue's text as players tell clues apart: capitals, the spaces around it,
- * how many spaces or which kind are inside it, and how its accents are
- * encoded make no difference.
+ * how many spaces or which kind are inside it, characters with no width, as
+ * pasted text can hold, and how its accents are encoded make no difference.
  */
 const asSeen = (text: string) =>
-  text.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  text
+    // Zero-width space, word joiner and soft hyphen. Not the zero-width
+    // joiners, which change how emoji and some scripts look
+    .replace(/[\u200B\u2060\u00AD]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    // Last, as lower-casing can leave an accent apart from its letter
+    .normalize('NFC');
 
 /**
  * The first other clue on the wall that reads the same as this one, or null
