@@ -1,4 +1,3 @@
-import { type Prisma } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
@@ -9,26 +8,23 @@ import {
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
   publicView,
-  readState,
   sessionTeamsSchema,
-  snapshotSchema,
   storeState,
-  takeAction,
   takeSnapshot,
-  type SessionState,
-  type StoredSession,
 } from 'game';
 import {
-  listenForSessionUpdates,
-  publishSessionUpdate,
-} from '../sessionUpdates.js';
+  appendAction,
+  followSession,
+  readSession,
+  saveAudienceIdentifier,
+} from '../actionLog.js';
 import { atOneMoment } from './atOneMoment.js';
 import { withFreshName } from './freshNames.js';
 import { protectedProcedure, publicProcedure, router } from './trpc.js';
 
-/** Another author's session is as good as missing: say nothing about it. */
-function notFound(what: 'game' | 'session'): never {
-  throw new TRPCError({ code: 'NOT_FOUND', message: `No such ${what}.` });
+/** Another author's game is as good as missing: say nothing about it. */
+function noSuchGame(): never {
+  throw new TRPCError({ code: 'NOT_FOUND', message: 'No such game.' });
 }
 
 /** An audience link that names no session, or no longer does. */
@@ -37,29 +33,6 @@ function noSessionAtLink(): never {
     code: 'NOT_FOUND',
     message: 'No session is showing at this link.',
   });
-}
-
-/** What the engine needs of a stored session, its whole Action Log included. */
-const storedSelect = {
-  settings: true,
-  snapshot: true,
-  state: true,
-  actions: {
-    orderBy: { sequence: 'asc' },
-    select: { type: true, payload: true, createdAt: true },
-  },
-} satisfies Prisma.GameSessionSelect;
-
-/** A session read with `storedSelect`, as the engine takes it. */
-function asStored(
-  session: Prisma.GameSessionGetPayload<{ select: typeof storedSelect }>,
-): StoredSession {
-  return {
-    settings: gameSettingsSchema.parse(session.settings),
-    snapshot: snapshotSchema.parse(session.snapshot),
-    state: session.state,
-    log: session.actions,
-  };
 }
 
 /**
@@ -105,7 +78,7 @@ export const sessionsRouter = router({
           },
         }),
       );
-      if (!game) notFound('game');
+      if (!game) noSuchGame();
 
       const snapshot = takeSnapshot(
         game.rounds.map((round) => ({
@@ -169,27 +142,14 @@ export const sessionsRouter = router({
   get: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
-      const session = await ctx.prisma.gameSession.findFirst({
-        where: { id: input.id, ownerId: ctx.user.id },
-        select: {
-          ...storedSelect,
-          id: true,
-          lastSequence: true,
-          audienceIdentifier: true,
-          game: { select: { id: true, name: true } },
-        },
+      const { game, ...session } = await readSession(ctx.prisma, {
+        id: input.id,
+        by: { hostId: ctx.user.id },
       });
-      if (!session) notFound('session');
-      const stored = asStored(session);
       return {
-        id: session.id,
-        audienceIdentifier: session.audienceIdentifier,
-        settings: stored.settings,
-        gameId: session.game?.id ?? null,
-        gameName: session.game?.name ?? null,
-        snapshot: stored.snapshot,
-        state: readState(stored),
-        sequence: session.lastSequence,
+        ...session,
+        gameId: game?.id ?? null,
+        gameName: game?.name ?? null,
       };
     }),
 
@@ -201,50 +161,13 @@ export const sessionsRouter = router({
   act: protectedProcedure
     .input(z.object({ id: z.string(), action: hostActionSchema }))
     .mutation(async ({ ctx, input }) => {
-      const saved = await ctx.prisma.$transaction(async (tx) => {
-        // Counting the action first locks the session until this one is
-        // saved, so another sent at once waits, then is checked against the
-        // state this one leads to
-        const counted = await tx.gameSession.updateMany({
-          where: { id: input.id, ownerId: ctx.user.id },
-          data: { lastSequence: { increment: 1 } },
-        });
-        if (counted.count === 0) notFound('session');
-        const session = await tx.gameSession.findUniqueOrThrow({
-          where: { id: input.id },
-          select: { ...storedSelect, lastSequence: true },
-        });
-
-        // Taken once the session is locked, so the log's times are in order.
-        // The same time is logged, so a replay counts timers the same
-        const at = Date.now();
-        let next: SessionState;
-        try {
-          next = takeAction(asStored(session), input.action, at);
-        } catch (error) {
-          if (!(error instanceof InvalidActionError)) throw error;
-          throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
-        }
-
-        const { type, ...payload } = input.action;
-        await tx.sessionAction.create({
-          data: {
-            sessionId: input.id,
-            sequence: session.lastSequence,
-            type,
-            payload,
-            createdAt: new Date(at),
-          },
-        });
-        await tx.gameSession.update({
-          where: { id: input.id },
-          data: { state: storeState(next) },
-        });
-        return { state: next, sequence: session.lastSequence };
-      });
-      // Only once it's saved, so no screen shows what didn't happen
-      publishSessionUpdate(input.id, saved);
-      return saved;
+      const access = { id: input.id, by: { hostId: ctx.user.id } };
+      try {
+        return await appendAction(ctx.prisma, access, input.action);
+      } catch (error) {
+        if (!(error instanceof InvalidActionError)) throw error;
+        throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
+      }
     }),
 
   /**
@@ -254,24 +177,14 @@ export const sessionsRouter = router({
   newAudienceIdentifier: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const session = await ctx.prisma.gameSession.findFirst({
-        where: { id: input.id, ownerId: ctx.user.id },
-        select: { audienceIdentifier: true },
-      });
-      if (!session) notFound('session');
-
-      const saved = await withFreshName(() => {
+      const access = { id: input.id, by: { hostId: ctx.user.id } };
+      const { audienceIdentifier: old } = await readSession(ctx.prisma, access);
+      return withFreshName(() => {
         let identifier: string;
         do identifier = makeAudienceIdentifier(Math.random);
-        while (identifier === session.audienceIdentifier);
-        return ctx.prisma.gameSession.update({
-          where: { id: input.id },
-          data: { audienceIdentifier: identifier },
-          select: { audienceIdentifier: true },
-        });
+        while (identifier === old);
+        return saveAudienceIdentifier(ctx.prisma, access, identifier);
       });
-      publishSessionUpdate(input.id, saved);
-      return saved;
     }),
 
   /**
@@ -284,37 +197,13 @@ export const sessionsRouter = router({
   updates: protectedProcedure
     .input(z.object({ id: z.string() }))
     .subscription(async function* ({ ctx, input, signal }) {
-      const updates = listenForSessionUpdates(input.id, signal);
-      try {
-        const session = await ctx.prisma.gameSession.findFirst({
-          where: { id: input.id, ownerId: ctx.user.id },
-          select: {
-            ...storedSelect,
-            audienceIdentifier: true,
-            lastSequence: true,
-          },
-        });
-        if (!session) notFound('session');
-        let sequence = session.lastSequence;
-        yield {
-          state: readState(asStored(session)),
-          sequence,
-          audienceIdentifier: session.audienceIdentifier,
-          serverTime: Date.now(),
-        };
-        for await (const update of updates) {
-          if ('audienceIdentifier' in update) {
-            yield {
-              audienceIdentifier: update.audienceIdentifier,
-              serverTime: Date.now(),
-            };
-          } else if (update.sequence >= sequence) {
-            sequence = update.sequence;
-            yield { state: update.state, sequence, serverTime: Date.now() };
-          }
-        }
-      } finally {
-        updates.stop();
+      const access = { id: input.id, by: { hostId: ctx.user.id } };
+      for await (const { changed } of followSession(
+        ctx.prisma,
+        access,
+        signal,
+      )) {
+        yield { ...changed, serverTime: Date.now() };
       }
     }),
 
@@ -335,39 +224,21 @@ export const sessionsRouter = router({
       });
       if (!found) noSessionAtLink();
 
-      const updates = listenForSessionUpdates(found.id, signal);
-      try {
-        // Read again once listening, so nothing saved in between is missed
-        const session = await ctx.prisma.gameSession.findUnique({
-          where: { id: found.id },
-          select: {
-            ...storedSelect,
-            audienceIdentifier: true,
-            lastSequence: true,
-          },
-        });
-        if (session?.audienceIdentifier !== identifier) noSessionAtLink();
-        const stored = asStored(session);
-        const { snapshot } = stored;
-        let sequence = session.lastSequence;
-        yield {
-          ...publicView(snapshot, readState(stored)),
-          serverTime: Date.now(),
-        };
-
-        for await (const update of updates) {
-          if ('audienceIdentifier' in update) {
-            if (update.audienceIdentifier !== identifier) noSessionAtLink();
-          } else if (update.sequence >= sequence) {
-            sequence = update.sequence;
-            yield {
-              ...publicView(snapshot, update.state),
-              serverTime: Date.now(),
-            };
-          }
+      // Already checked by its identifier, as a guest has no id of their own
+      const access = { id: found.id, by: 'SERVER' } as const;
+      for await (const { session, changed } of followSession(
+        ctx.prisma,
+        access,
+        signal,
+      )) {
+        // Checked even at first, as it may have changed since it was found
+        if (session.audienceIdentifier !== identifier) noSessionAtLink();
+        if ('state' in changed) {
+          yield {
+            ...publicView(session.snapshot, session.state),
+            serverTime: Date.now(),
+          };
         }
-      } finally {
-        updates.stop();
       }
     }),
 });
