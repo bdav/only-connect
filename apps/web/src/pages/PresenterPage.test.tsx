@@ -56,7 +56,14 @@ const start = () => initialState(teams);
 
 const act = vi.fn();
 const newAudienceIdentifier = vi.fn();
-const setData = vi.fn();
+
+/** A saved state by its sequence. What's shown first is on 0. */
+const saved = (state: Partial<SessionState>, sequence: number) => ({
+  state: { ...start(), ...state },
+  sequence,
+});
+/** A reply no newer than what's shown, for tests only of what's sent. */
+const noNews = saved({}, 0);
 
 function showing(state: Partial<SessionState>) {
   trpc.sessions.get.useQuery.mockReturnValue({
@@ -69,7 +76,7 @@ function showing(state: Partial<SessionState>) {
       gameName: 'Friday night',
       settings: CUSTOM_DEFAULT_SETTINGS,
       snapshot,
-      state: { ...start(), ...state },
+      ...saved(state, 0),
     },
   });
 }
@@ -77,7 +84,11 @@ function showing(state: Partial<SessionState>) {
 beforeEach(() => {
   vi.clearAllMocks();
   trpc.useUtils.mockReturnValue({
-    sessions: { get: { setData, invalidate: vi.fn() } },
+    sessions: { get: { invalidate: vi.fn() } },
+  });
+  trpc.sessions.updates.useSubscription.mockReturnValue({
+    status: 'pending',
+    data: undefined,
   });
   trpc.sessions.act.useMutation.mockReturnValue({
     mutateAsync: act,
@@ -195,8 +206,7 @@ describe('PresenterPage', () => {
   });
 
   it('sends the main step, and shows the state the server returns', async () => {
-    const revealed = { ...start(), cluesRevealed: 1 };
-    act.mockResolvedValue(revealed);
+    act.mockResolvedValue(saved({ cluesRevealed: 1 }, 1));
     const user = await renderPresenter();
 
     await user.click(main('Reveal clue 1'));
@@ -205,12 +215,12 @@ describe('PresenterPage', () => {
       id: 'session-1',
       action: { type: 'REVEAL_CLUE' },
     });
-    const update = setData.mock.calls[0]![1];
-    expect(update({ state: start() })).toEqual({ state: revealed });
+    expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
+    expect(main('Reveal clue 2')).toBeEnabled();
   });
 
   it('shows the next clue, or hides the latest, from the clues themselves', async () => {
-    act.mockResolvedValue(start());
+    act.mockResolvedValue(noNews);
     showing({ cluesRevealed: 2 });
     const user = await renderPresenter();
 
@@ -240,7 +250,7 @@ describe('PresenterPage', () => {
   });
 
   it('shows or hides the connection from the connection itself', async () => {
-    act.mockResolvedValue(start());
+    act.mockResolvedValue(noNews);
     const user = await renderPresenter();
 
     await user.click(
@@ -256,7 +266,7 @@ describe('PresenterPage', () => {
   });
 
   it('hides the connection again', async () => {
-    act.mockResolvedValue(start());
+    act.mockResolvedValue(noNews);
     showing({ connectionRevealed: true });
     const user = await renderPresenter();
 
@@ -337,10 +347,8 @@ describe('PresenterPage', () => {
     );
 
     expect(newAudienceIdentifier).toHaveBeenCalledWith({ id: 'session-1' });
-    const update = setData.mock.calls.at(-1)![1];
-    expect(update({ audienceIdentifier: 'frosty-toucan' })).toEqual({
-      audienceIdentifier: 'brave-narwhal',
-    });
+    expect(link).toHaveTextContent('brave-narwhal');
+    expect(link).not.toHaveTextContent('frosty-toucan');
   });
 
   it('can think better of making a new link', async () => {
@@ -365,23 +373,15 @@ describe('PresenterPage', () => {
     );
     const { onData } =
       trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
-    const before = {
-      state: start(),
-      audienceIdentifier: 'frosty-toucan',
-    };
-    const revealed = { ...start(), cluesRevealed: 1 };
+    const link = screen.getByRole('region', { name: 'Audience view' });
     const serverTime = Date.now();
 
-    settle(() => onData({ state: revealed, serverTime }));
-    expect(setData.mock.calls.at(-1)![1](before)).toEqual({
-      state: revealed,
-      audienceIdentifier: 'frosty-toucan',
-    });
+    settle(() => onData({ ...saved({ cluesRevealed: 1 }, 1), serverTime }));
+    expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
+    expect(link).toHaveTextContent('frosty-toucan');
     settle(() => onData({ audienceIdentifier: 'brave-narwhal', serverTime }));
-    expect(setData.mock.calls.at(-1)![1](before)).toEqual({
-      state: start(),
-      audienceIdentifier: 'brave-narwhal',
-    });
+    expect(link).toHaveTextContent('brave-narwhal');
+    expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
   });
 
   describe('scores', () => {
@@ -407,7 +407,7 @@ describe('PresenterPage', () => {
     });
 
     it("judges a team's answer right, for the points the clues showing give", async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       showing({ cluesRevealed: 2 });
       const user = await renderPresenter();
 
@@ -421,7 +421,7 @@ describe('PresenterPage', () => {
     });
 
     it("judges a team's answer wrong", async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       showing({ cluesRevealed: 1 });
       const user = await renderPresenter();
 
@@ -462,7 +462,7 @@ describe('PresenterPage', () => {
     });
 
     it('awards points by hand', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       const user = await renderPresenter();
       const points = within(team('Larks')).getByRole('spinbutton', {
         name: 'Points for Larks',
@@ -479,7 +479,7 @@ describe('PresenterPage', () => {
     });
 
     it('corrects a score by hand, taking points away too', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       const user = await renderPresenter();
       const points = within(team('Larks')).getByRole('spinbutton', {
         name: 'Correction for Larks',
@@ -504,7 +504,7 @@ describe('PresenterPage', () => {
       ).getAllByRole('listitem');
 
     it('undoes the latest decision, listed beside it', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       showing({
         decisions: [
           {
@@ -574,7 +574,7 @@ describe('PresenterPage', () => {
     });
 
     it('works the same for one cooperative team', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       showing({
         cluesRevealed: 4,
         teams: [{ id: 't-all', name: 'Everyone', score: 0 }],
@@ -621,11 +621,11 @@ describe('PresenterPage', () => {
       );
       const { onData } =
         trpc.sessions.updates.useSubscription.mock.calls.at(-1)![1];
-      settle(() => onData({ state: { ...start(), ...state }, serverTime }));
+      settle(() => onData({ ...saved(state, 0), serverTime }));
     }
 
     it('waits at 40 seconds for the host to start it, even while covered', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       timing({ timer });
 
       expect(shownTime()).toBe('0:40');
@@ -650,7 +650,7 @@ describe('PresenterPage', () => {
     });
 
     it('pauses while running, and resumes or resets while paused', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       timing({ timer: running, timerShown: true });
       fireEvent.click(control('Pause'));
       await pass(0);
@@ -668,7 +668,7 @@ describe('PresenterPage', () => {
     });
 
     it('sets the seconds left, from 1 to 600', async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       timing({ timer });
       const seconds = region().getByRole('spinbutton', {
         name: 'Seconds left',
@@ -690,7 +690,7 @@ describe('PresenterPage', () => {
     });
 
     it("sends time's up a quarter of a second after its countdown ends", async () => {
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       timing({ timer: running, timerShown: true });
 
       await pass(40_000);
@@ -718,7 +718,8 @@ describe('PresenterPage', () => {
     it("sends time's up again if it didn't get through, without a fuss", async () => {
       act.mockRejectedValueOnce(new Error('Failed to fetch'));
       act.mockRejectedValueOnce(new Error('Failed to fetch'));
-      act.mockResolvedValue(start());
+      const ranOut = { ...timer, remainingMs: 0 };
+      act.mockResolvedValue(saved({ timer: ranOut, timerShown: true }, 1));
       timing({ timer: running, timerShown: true });
 
       await pass(40_250);
@@ -732,8 +733,7 @@ describe('PresenterPage', () => {
 
       expect(act).toHaveBeenCalledTimes(3);
       expect(act).toHaveBeenLastCalledWith(timeUp);
-      const update = setData.mock.calls.at(-1)![1];
-      expect(update({ state: {} })).toEqual({ state: start() });
+      expect(shownTime()).toBe("Time's up");
     });
 
     /** Keeps the next action being saved until it's told to finish. */
@@ -742,7 +742,7 @@ describe('PresenterPage', () => {
       act.mockReturnValueOnce(
         new Promise((resolve) => {
           finish = async () => {
-            resolve(start());
+            resolve(noNews);
             await pass(0);
           };
         }),
@@ -753,7 +753,7 @@ describe('PresenterPage', () => {
 
     it("holds time's up until the host's own action is saved", async () => {
       const finish = savingSlowly();
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       timing({ timer: running, timerShown: true, cluesRevealed: 1 });
       await pass(40_000);
       fireEvent.click(right());
@@ -769,7 +769,7 @@ describe('PresenterPage', () => {
 
     it("takes what the host presses while time's up is being saved, after it", async () => {
       const finish = savingSlowly();
-      act.mockResolvedValue(start());
+      act.mockResolvedValue(noNews);
       timing({ timer: running, timerShown: true, cluesRevealed: 1 });
       await pass(40_250);
       expect(act).toHaveBeenCalledExactlyOnceWith(timeUp);

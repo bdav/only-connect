@@ -2,8 +2,9 @@ import { useEffect, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { normalizeAudienceIdentifier, type PublicView, type Timer } from 'game';
 import TimerFace from '@/components/TimerFace';
+import { useLiveSession } from '@/hooks/useLiveSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
-import { useServerClock, type ServerClock } from '@/hooks/useServerClock';
+import { type ServerClock } from '@/hooks/useServerClock';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { trpc } from '@/lib/trpc';
 
@@ -17,13 +18,14 @@ export default function AudiencePage() {
   const { identifier: typed = '' } = useParams();
   const identifier = normalizeAudienceIdentifier(typed);
   const navigate = useNavigate();
-  const [clock, hearServerTime] = useServerClock();
-  const watch = trpc.sessions.watch.useSubscription(
+  const {
+    latest: view,
+    clock,
+    connectionStatus,
+  } = useLiveSession(
+    trpc.sessions.watch,
     { identifier },
-    {
-      enabled: identifier !== '',
-      onData: ({ serverTime }) => hearServerTime(serverTime),
-    },
+    { enabled: identifier !== '' },
   );
 
   // "Frosty Toucan", typed on a TV, shows as the link the presenter gave
@@ -34,17 +36,18 @@ export default function AudiencePage() {
   }, [typed, identifier, navigate]);
 
   let content;
-  if (watch.status === 'error' || identifier === '') {
+  // Including when the link has no identifier, so there's none to watch
+  if (connectionStatus === 'closed') {
     content = (
       <Message>
         No quiz is showing at {identifier || 'this link'}. Check the link with
         your quizmaster: they may have made a new one.
       </Message>
     );
-  } else if (!watch.data) {
+  } else if (!view) {
     content = <Message>Connecting…</Message>;
   } else {
-    content = <Question view={watch.data} clock={clock} />;
+    content = <Question view={view} clock={clock} />;
   }
   return <main className="min-h-screen bg-white p-6 sm:p-10">{content}</main>;
 }

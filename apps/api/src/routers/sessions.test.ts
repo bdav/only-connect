@@ -144,20 +144,22 @@ describe('playing a session', () => {
 
     const { id } = await sessions.start({ gameId, ...twoTeams });
     expect(await sessions.act({ id, action: revealClue })).toMatchObject({
-      cluesRevealed: 1,
+      state: { cluesRevealed: 1 },
     });
     await sessions.act({ id, action: revealClue });
     expect(
       await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } }),
     ).toMatchObject({
-      round: 0,
-      question: 0,
-      cluesRevealed: 2,
-      connectionRevealed: true,
+      state: {
+        round: 0,
+        question: 0,
+        cluesRevealed: 2,
+        connectionRevealed: true,
+      },
     });
     expect(
       await sessions.act({ id, action: { type: 'NEXT_QUESTION' } }),
-    ).toMatchObject({ question: 1, cluesRevealed: 0 });
+    ).toMatchObject({ state: { question: 1, cluesRevealed: 0 } });
   });
 
   it('shows the same state when the presenter reloads', async () => {
@@ -167,7 +169,7 @@ describe('playing a session', () => {
     const sessions = callerFor(author).sessions;
     const { id } = await sessions.start({ gameId, ...twoTeams });
 
-    const played = await sessions.act({ id, action: revealClue });
+    const { state: played } = await sessions.act({ id, action: revealClue });
 
     const session = await sessions.get({ id });
     expect(session.state).toEqual(played);
@@ -308,7 +310,7 @@ describe('scoring', () => {
       action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: false },
     });
     await sessions.act({ id, action: revealClue });
-    const state = await sessions.act({
+    const { state } = await sessions.act({
       id,
       action: { type: 'JUDGE_ANSWER', teamId: larks!.id, correct: true },
     });
@@ -324,7 +326,7 @@ describe('scoring', () => {
     const { id, sessions } = await startedSession();
     const [owls] = (await sessions.get({ id })).state.teams;
 
-    const state = await sessions.act({
+    const { state } = await sessions.act({
       id,
       action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 2 },
     });
@@ -407,7 +409,7 @@ describe('undoing and correcting', () => {
     ];
     const scores: number[][] = [];
     for (const [index, action] of log.entries()) {
-      const state = await sessions.act({ id, action });
+      const { state } = await sessions.act({ id, action });
 
       scores.push(state.teams.map((team) => team.score));
       expect(state).toEqual(
@@ -491,9 +493,9 @@ describe('the question timer', () => {
     const { settings, snapshot, state: begun } = await sessions.get({ id });
     const [owls] = begun.teams;
     const began = serverClockAt('2026-12-16T20:00:00.000Z');
-    const act = (seconds: number, action: HostAction) => {
+    const act = async (seconds: number, action: HostAction) => {
       vi.setSystemTime(began + seconds * 1000);
-      return sessions.act({ id, action });
+      return (await sessions.act({ id, action })).state;
     };
 
     expect((await act(0, { type: 'START_TIMER' })).timer).toEqual({
@@ -613,7 +615,7 @@ describe('the question timer', () => {
     const { id, sessions, audienceIdentifier } = await startedSession();
     const [owls] = (await sessions.get({ id })).state.teams;
     await sessions.act({ id, action: revealClue });
-    const state = await sessions.act({
+    const { state } = await sessions.act({
       id,
       action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
     });
@@ -627,9 +629,11 @@ describe('the question timer', () => {
     expect(
       await sessions.act({ id, action: { type: 'START_TIMER' } }),
     ).toMatchObject({
-      cluesRevealed: 1,
-      timer: { remainingMs: 40_000, startedAt: expect.any(Number) },
-      timerShown: true,
+      state: {
+        cluesRevealed: 1,
+        timer: { remainingMs: 40_000, startedAt: expect.any(Number) },
+        timerShown: true,
+      },
     });
   });
 });
@@ -658,7 +662,7 @@ describe('a session saved by an older version', () => {
     const { id, sessions, audienceIdentifier } = await startedSession();
     const current = (await savedState(id)).version;
     expect(current).toEqual(expect.any(Number));
-    const revealed = await sessions.act({ id, action: revealClue });
+    const { state: revealed } = await sessions.act({ id, action: revealClue });
     // A version the engine has never had, holding what only a replay can fix
     const older = { ...(await savedState(id)), version: -1, cluesRevealed: 3 };
     await prisma.gameSession.update({ where: { id }, data: { state: older } });
@@ -672,7 +676,7 @@ describe('a session saved by an older version', () => {
     expect((await nextView()).clues).toEqual([text('Mercury')]);
     expect(await savedState(id)).toEqual(older);
 
-    const next = await sessions.act({ id, action: revealClue });
+    const { state: next } = await sessions.act({ id, action: revealClue });
 
     expect(next).toEqual({ ...revealed, cluesRevealed: 2 });
     expect(await savedState(id)).toEqual({ ...next, version: current });
@@ -684,7 +688,7 @@ describe('a session saved before its state listed scoring decisions', () => {
     const { id, sessions } = await startedSession();
     const [owls] = (await sessions.get({ id })).state.teams;
     await sessions.act({ id, action: revealClue });
-    const state = await sessions.act({
+    const { state } = await sessions.act({
       id,
       action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
     });
@@ -695,11 +699,11 @@ describe('a session saved before its state listed scoring decisions', () => {
     expect((await nextUpdate()).state).toEqual(state);
     // Whatever is done next, the earlier decision can still be undone
     expect(
-      (await sessions.act({ id, action: revealClue })).decisions,
+      (await sessions.act({ id, action: revealClue })).state.decisions,
     ).toHaveLength(1);
     await forget(id, 'decisions', 'timer', 'timerShown');
     const undone = await sessions.act({ id, action: { type: 'UNDO' } });
-    expect(undone.teams[0]!.score).toBe(0);
+    expect(undone.state.teams[0]!.score).toBe(0);
   });
 
   it('still opens one from before teams, whose log may hold actions since dropped', async () => {
@@ -724,8 +728,7 @@ describe('a session saved before its state listed scoring decisions', () => {
 
     expect((await sessions.get({ id })).state.decisions).toEqual([]);
     expect(await sessions.act({ id, action: revealClue })).toMatchObject({
-      cluesRevealed: 1,
-      decisions: [],
+      state: { cluesRevealed: 1, decisions: [] },
     });
   });
 });
@@ -1080,6 +1083,7 @@ describe("the presenter's updates", () => {
         cluesRevealed: 0,
         connectionRevealed: false,
       }),
+      sequence: 0,
       audienceIdentifier,
       serverTime: expect.any(Number),
     });
@@ -1091,12 +1095,43 @@ describe("the presenter's updates", () => {
         cluesRevealed: 1,
         connectionRevealed: false,
       }),
+      sequence: 1,
       serverTime: expect.any(Number),
     });
     const made = await sessions.newAudienceIdentifier({ id });
     expect(await nextUpdate()).toEqual({
       audienceIdentifier: made.audienceIdentifier,
       serverTime: expect.any(Number),
+    });
+  });
+
+  it('numbers every state alike, updated, replied or read, so a screen keeps the newest', async () => {
+    const { id, sessions } = await startedSession();
+    const nextUpdate = await following(sessions.updates({ id }));
+    expect((await nextUpdate()).sequence).toBe(0);
+    expect((await sessions.get({ id })).sequence).toBe(0);
+
+    for (const sequence of [1, 2]) {
+      const { state, ...numbered } = await sessions.act({
+        id,
+        action: revealClue,
+      });
+
+      expect(state.cluesRevealed).toBe(sequence);
+      expect(numbered).toEqual({ sequence });
+      expect(await nextUpdate()).toMatchObject({ state, sequence });
+      expect(await sessions.get({ id })).toMatchObject({ state, sequence });
+    }
+    // One refused takes no number
+    await expect(
+      sessions.act({ id, action: { type: 'TIME_UP' } }),
+    ).rejects.toThrow();
+    expect((await sessions.get({ id })).sequence).toBe(2);
+
+    const reopened = await following(sessions.updates({ id }));
+    expect(await reopened()).toMatchObject({
+      state: { cluesRevealed: 2 },
+      sequence: 2,
     });
   });
 });
