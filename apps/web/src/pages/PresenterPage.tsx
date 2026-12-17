@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -55,11 +55,19 @@ type PresenterSession = RouterOutputs['sessions']['get'];
  */
 export default function PresenterPage() {
   const { sessionId = '' } = useParams();
-  // Where useHostedSession starts from. Not cached once left, as it's only
-  // that session as it was when read, so coming back would show it old
+  const reopened = useReopen(sessionId);
+  // Where useHostedSession starts from, read once any pause is saved, so a
+  // timer that ran on while the page was closed never runs out here first.
+  // Not cached once left, as it's only that session as it was when read, so
+  // coming back would show it old
   const { data, error, isPending, failureCount } = trpc.sessions.get.useQuery(
     { id: sessionId },
-    { gcTime: 0, retry: shouldRetry, retryDelay },
+    {
+      enabled: reopened.answered,
+      gcTime: 0,
+      retry: shouldRetry,
+      retryDelay,
+    },
   );
   // The latest of a shape this build knows, kept if it's read again in
   // another, or can't be
@@ -77,13 +85,19 @@ export default function PresenterPage() {
     );
   }
   if (readable?.id === sessionId) {
-    return <Presenter key={readable.id} session={readable} />;
+    return (
+      <Presenter
+        key={readable.id}
+        session={readable}
+        pausedOnReopen={reopened.paused}
+      />
+    );
   }
   if (data) return <PausedNotice paused="OUTDATED" />;
   if (isPending) {
     return (
       <p role="status" className="text-neutral-600">
-        {failureCount > 0
+        {failureCount > 0 || reopened.failureCount > 0
           ? "Can't reach the server. Trying again…"
           : 'Loading…'}
       </p>
@@ -96,7 +110,40 @@ export default function PresenterPage() {
   );
 }
 
-function Presenter({ session }: { session: PresenterSession }) {
+/**
+ * Asks the server, once as the page opens, to pause the timer if it's
+ * running, as the presenter was closed or reloaded (`sessions.reopen`). Not
+ * as it reconnects, when the timer runs on (#13). Asking twice is harmless,
+ * so it's asked until answered. Says whether it paused, and whether it's
+ * `answered`, or given up on.
+ */
+function useReopen(sessionId: string) {
+  const reopen = trpc.sessions.reopen.useMutation({
+    retry: shouldRetry,
+    retryDelay,
+  });
+  const { mutate } = reopen;
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (asked.current === sessionId) return;
+    asked.current = sessionId;
+    mutate({ id: sessionId });
+  }, [sessionId, mutate]);
+  return {
+    answered: reopen.isSuccess || reopen.isError,
+    paused: reopen.data?.paused ?? false,
+    failureCount: reopen.failureCount,
+  };
+}
+
+function Presenter({
+  session,
+  pausedOnReopen,
+}: {
+  session: PresenterSession;
+  /** Whether opening the page paused the timer */
+  pausedOnReopen: boolean;
+}) {
   const {
     state,
     audienceIdentifier,
@@ -109,6 +156,21 @@ function Presenter({ session }: { session: PresenterSession }) {
   } = useHostedSession(session);
   const [covered, setCovered] = useState(true);
   const [confirmingFinish, setConfirmingFinish] = useState(false);
+  // The timer as opening the page paused it, said so until it changes
+  const [pausedTimer, setPausedTimer] = useState(
+    pausedOnReopen
+      ? { ...state.timer, round: state.round, question: state.question }
+      : null,
+  );
+  if (
+    pausedTimer &&
+    (state.timer.startedAt !== null ||
+      state.timer.remainingMs !== pausedTimer.remainingMs ||
+      state.round !== pausedTimer.round ||
+      state.question !== pausedTimer.question)
+  ) {
+    setPausedTimer(null);
+  }
   const { snapshot, settings } = session;
   const round = snapshot.rounds[state.round]!;
   const question = currentQuestion(snapshot, state);
@@ -272,7 +334,13 @@ function Presenter({ session }: { session: PresenterSession }) {
         </p>
       )}
 
-      <QuestionTimer state={state} clock={clock} can={can} take={take} />
+      <QuestionTimer
+        state={state}
+        clock={clock}
+        can={can}
+        take={take}
+        pausedOnReopen={pausedTimer !== null}
+      />
 
       {covered ? (
         <Cover onUncover={() => setCovered(false)} />
@@ -388,9 +456,12 @@ function QuestionTimer({
   clock,
   can,
   take,
+  pausedOnReopen,
 }: HostControls & {
   state: SessionState;
   clock: ServerClock;
+  /** Whether it's still as opening the page paused it */
+  pausedOnReopen: boolean;
 }) {
   const { timer, timerShown } = state;
   const [seconds, setSeconds] = useState('');
@@ -430,6 +501,9 @@ function QuestionTimer({
           secondsLeft={secondsLeft}
           className="text-3xl font-semibold tabular-nums"
         />
+        {pausedOnReopen && (
+          <p className="text-neutral-600">Paused when this page reopened</p>
+        )}
       </div>
       <button
         type="button"

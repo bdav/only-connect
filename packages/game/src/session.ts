@@ -6,6 +6,7 @@ import {
   type HostAction,
   type LoggedAction,
   type PlayAction,
+  type ServerAction,
   type StateAction,
 } from './hostActions.js';
 import {
@@ -211,7 +212,7 @@ export function applyAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
-  action: StateAction,
+  action: StateAction | ServerAction,
   at: number,
   sequence: number,
 ): SessionState {
@@ -395,7 +396,11 @@ const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
  * question.
  */
 function withoutVoided(log: LoggedAction[]) {
-  const counting: { action: StateAction; at: number; sequence: number }[] = [];
+  const counting: {
+    action: StateAction | ServerAction;
+    at: number;
+    sequence: number;
+  }[] = [];
   let lastSavedAt: number | undefined;
   for (const { action, at: taken, sequence } of log) {
     const at = takesEffectAt(action, taken, lastSavedAt);

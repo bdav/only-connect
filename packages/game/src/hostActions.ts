@@ -101,7 +101,7 @@ export type LoggedAction = {
  * An action whose effect follows from the state alone. Undo's doesn't: it
  * takes the Action Log, so a session's actions go through `takeAction`.
  */
-export type StateAction = Exclude<HostAction | ServerAction, { type: 'UNDO' }>;
+export type StateAction = Exclude<HostAction, { type: 'UNDO' }>;
 
 /**
  * The actions a round type's play takes (`ROUND_PLAY`): each belongs to one
