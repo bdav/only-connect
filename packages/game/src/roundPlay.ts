@@ -31,6 +31,12 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
    * only as play arrives at the round from another
    */
   timerSpans: 'QUESTION' | 'ROUND';
+  /**
+   * How the timer starts: by hand, from the presenter's Start, or by play,
+   * as one of its actions says (`startsTimer`). Then Start is refused until
+   * play has started it in this visit, and after that only resumes it
+   */
+  timerStarts: 'BY_HAND' | 'BY_PLAY';
   /** A question's play as it opens, with nothing revealed */
   start: () => Play;
   /**
@@ -110,6 +116,13 @@ export function playTimerSpans(
   roundType: SessionRoundType,
 ): RoundPlay<unknown, object, object>['timerSpans'] {
   return playOf(roundType).timerSpans;
+}
+
+/** How a timer starts in a round of this type. */
+export function playTimerStarts(
+  roundType: SessionRoundType,
+): RoundPlay<unknown, object, object>['timerStarts'] {
+  return playOf(roundType).timerStarts;
 }
 
 /** The steps of a question's play that the main button offers, in order. */

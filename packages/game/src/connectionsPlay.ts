@@ -38,6 +38,8 @@ export const connectionsPlay: RoundPlay<
   // setting, as the host starts it by hand until milestone 4 (#10)
   timerMs: 40_000,
   timerSpans: 'QUESTION',
+  // By hand until milestone 4's automatic timers
+  timerStarts: 'BY_HAND',
 
   start: () => ({ cluesRevealed: 0, connectionRevealed: false, verdicts: [] }),
 

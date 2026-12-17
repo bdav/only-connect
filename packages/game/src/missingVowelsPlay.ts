@@ -47,6 +47,8 @@ export const missingVowelsPlay: RoundPlay<
   // (plan.md §7.2)
   timerMs: 120_000,
   timerSpans: 'ROUND',
+  // Showing a puzzle starts it (`NEXT_PHRASE`), so there's no Start
+  timerStarts: 'BY_PLAY',
 
   start: () => ({ puzzlesShown: 0, phraseRevealed: false, verdicts: [] }),
 

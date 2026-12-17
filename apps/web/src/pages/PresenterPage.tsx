@@ -19,6 +19,7 @@ import {
   currentQuestion,
   hostActionSchema,
   nextAction,
+  playTimerStarts,
   type HostAction,
   type QuestionInPlay,
   type ScoringDecision,
@@ -344,6 +345,7 @@ function Presenter({
 
       <QuestionTimer
         state={state}
+        question={question}
         clock={clock}
         can={can}
         take={take}
@@ -482,12 +484,14 @@ function StepLabel({
  */
 function QuestionTimer({
   state,
+  question,
   clock,
   can,
   take,
   pausedOnReopen,
 }: HostControls & {
   state: SessionState;
+  question: QuestionInPlay;
   clock: ServerClock;
   /** Whether it's still as opening the page paused it */
   pausedOnReopen: boolean;
@@ -538,7 +542,12 @@ function QuestionTimer({
         disabled={!can(startOrPause)}
         className="min-w-24 rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
       >
-        {timer.startedAt !== null ? 'Pause' : partway ? 'Resume' : 'Start'}
+        {timerControlLabel({
+          running: timer.startedAt !== null,
+          byPlay: playTimerStarts(question.roundType) === 'BY_PLAY',
+          timerShown,
+          partway,
+        })}
       </button>
       <button
         type="button"
@@ -573,6 +582,27 @@ function QuestionTimer({
       </span>
     </section>
   );
+}
+
+/**
+ * What the timer's main control does: Pause, Resume or Start. One its round
+ * type's play starts has no Start: it reads Pause, disabled, until play has
+ * started it, then Resume once paused or reset.
+ */
+function timerControlLabel({
+  running,
+  byPlay,
+  timerShown,
+  partway,
+}: {
+  running: boolean;
+  byPlay: boolean;
+  timerShown: boolean;
+  partway: boolean;
+}) {
+  if (running) return 'Pause';
+  if (byPlay) return timerShown ? 'Resume' : 'Pause';
+  return partway ? 'Resume' : 'Start';
 }
 
 /**

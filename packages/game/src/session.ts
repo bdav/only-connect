@@ -13,6 +13,7 @@ import {
   playSteps,
   playTimerMs,
   playTimerSpans,
+  playTimerStarts,
   startPlay,
   takeInPlay,
   type PlayState,
@@ -269,6 +270,10 @@ export function applyAction(
       return { ...state, ...withDecision(state, action, sequence) };
     case 'START_TIMER':
       if (timer.startedAt !== null) refuse('The timer is already running.');
+      // Play starts it, so Start only resumes it once play has (`timerShown`)
+      if (!state.timerShown && startsByPlay(state)) {
+        refuse('The timer starts by itself as play begins.');
+      }
       if (timer.remainingMs === 0) refuse('The time is up. Reset the timer.');
       return {
         ...state,
@@ -342,6 +347,11 @@ function startedIfStopped(
 ): Pick<SessionState, 'timer' | 'timerShown'> | null {
   if (timer.startedAt !== null || timer.remainingMs === 0) return null;
   return { timer: { ...timer, startedAt: at }, timerShown: true };
+}
+
+/** Whether the current question's play starts its timer, with no Start. */
+function startsByPlay(state: SessionState) {
+  return playTimerStarts(currentPlay(state).roundType) === 'BY_PLAY';
 }
 
 function checkTeam(state: SessionState, teamId: string) {

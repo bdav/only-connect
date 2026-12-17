@@ -1717,6 +1717,63 @@ describe('PresenterPage', () => {
       );
     });
 
+    const timerControl = (name: string) =>
+      within(screen.getByRole('region', { name: 'Timer' })).queryByRole(
+        'button',
+        { name },
+      );
+    const twoMinutes = { durationMs: 120_000, remainingMs: 120_000 };
+
+    it('has no Start: Pause is disabled until showing puzzle 1 starts the clock', async () => {
+      await renderPresenter();
+
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Pause')).toBeDisabled();
+      expect(timerControl('Reset')).toBeInTheDocument();
+      expect(timerControl('Set')).toBeInTheDocument();
+    });
+
+    it('pauses the running clock, and resumes it from what it had left', async () => {
+      act.mockResolvedValue(noNews);
+      showing({
+        play: { puzzlesShown: 1 },
+        timer: { ...twoMinutes, startedAt: Date.now() },
+        timerShown: true,
+      });
+      const user = await renderPresenter();
+      await user.click(timerControl('Pause')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'PAUSE_TIMER' },
+      });
+      cleanup();
+
+      showing({
+        play: { puzzlesShown: 1 },
+        timer: { ...twoMinutes, remainingMs: 90_000, startedAt: null },
+        timerShown: true,
+      });
+      const again = await renderPresenter();
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      await again.click(timerControl('Resume')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'START_TIMER' },
+      });
+    });
+
+    it('offers Resume, not Start, once reset after it started', async () => {
+      showing({
+        play: { puzzlesShown: 1 },
+        timer: { ...twoMinutes, startedAt: null },
+        timerShown: true,
+      });
+      await renderPresenter();
+
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Resume')).toBeEnabled();
+    });
+
     it('says no puzzle is out as the category opens', async () => {
       await renderPresenter();
 

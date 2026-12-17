@@ -6,6 +6,7 @@ import {
 } from './hostActions.js';
 import { type PlayState } from './roundPlay.js';
 import {
+  canTake,
   currentPlay,
   nextAction,
   reduce,
@@ -293,7 +294,7 @@ describe("the round's clock", () => {
   });
 
   it('carries on from one category to the next in the round, still shown', () => {
-    const state = timed(snapshot, start, nextQuestion);
+    const state = timed(snapshot, nextPhrase, nextQuestion);
     expect(state.question).toBe(1);
     expect(state.timer).toEqual({ ...twoMinutes, startedAt: 1_000 });
     expect(state.timerShown).toBe(true);
@@ -301,13 +302,13 @@ describe("the round's clock", () => {
 
   it('carries on going to, or skipping to, another category in the round', () => {
     const goTo: HostAction = { type: 'GO_TO_QUESTION', round: 0, question: 1 };
-    expect(timed(snapshot, start, pause, goTo).timer).toEqual({
+    expect(timed(snapshot, nextPhrase, pause, goTo).timer).toEqual({
       ...twoMinutes,
       remainingMs: 119_000,
       startedAt: null,
     });
     expect(
-      timed(snapshot, start, { type: 'SKIP_QUESTION' }).timer.startedAt,
+      timed(snapshot, nextPhrase, { type: 'SKIP_QUESTION' }).timer.startedAt,
     ).toBe(1_000);
   });
 
@@ -341,7 +342,7 @@ describe("the round's clock", () => {
     const back = timed(
       mixed,
       nextQuestion,
-      start,
+      nextPhrase,
       { type: 'GO_TO_QUESTION', round: 0, question: 0 },
       { type: 'GO_TO_QUESTION', round: 1, question: 1 },
     );
@@ -358,7 +359,7 @@ describe("the round's clock", () => {
         { type: 'CONNECTIONS', questions: [connections] },
       ],
     };
-    const state = timed(mixed, start, nextQuestion);
+    const state = timed(mixed, nextPhrase, nextQuestion);
     expect(state.timer).toEqual({
       durationMs: 40_000,
       remainingMs: 40_000,
@@ -440,6 +441,63 @@ describe("the round's clock", () => {
         ['Owls', 0],
         ['Larks', 0],
       ]);
+    });
+  });
+  describe('with no Start: it starts by itself', () => {
+    const can = (action: HostAction, ...before: HostAction[]) =>
+      canTake(snapshot, competitive, timed(snapshot, ...before), action, 0);
+
+    it('refuses Start before the first puzzle has started it', () => {
+      expect(can(start)).toBe(false);
+      expect(() => timed(snapshot, start)).toThrow(InvalidActionError);
+    });
+
+    it('takes Start as Resume once a puzzle has started it and the host paused it', () => {
+      expect(can(start, nextPhrase, pause)).toBe(true);
+      expect(timed(snapshot, nextPhrase, pause, start).timer).toEqual({
+        ...twoMinutes,
+        remainingMs: 119_000,
+        startedAt: 3_000,
+      });
+    });
+
+    it('leaves a reset clock stopped at its full time, still shown, for Resume or the next puzzle', () => {
+      const reset = timed(snapshot, nextPhrase, { type: 'RESET_TIMER' });
+      expect(reset.timer).toEqual({ ...twoMinutes, startedAt: null });
+      expect(reset.timerShown).toBe(true);
+      expect(can(start, nextPhrase, { type: 'RESET_TIMER' })).toBe(true);
+    });
+
+    it('carries on across the round, so Resume works in its next category', () => {
+      expect(can(start, nextPhrase, pause, nextQuestion)).toBe(true);
+    });
+
+    it('refuses Start again as play arrives at the round from another, until a puzzle shows', () => {
+      const connections: SnapshotQuestion = {
+        id: 'c1',
+        codename: 'Codename c1',
+        roundType: 'CONNECTIONS',
+        content: {
+          clues: ['A', 'B', 'C', 'D'].map((text) => ({
+            kind: 'text' as const,
+            text,
+          })),
+          connection: 'Letters',
+          explanation: '',
+        },
+      };
+      const mixed: Snapshot = {
+        rounds: [
+          { type: 'CONNECTIONS', questions: [connections] },
+          snapshot.rounds[0]!,
+        ],
+      };
+      const inMixed = (...before: HostAction[]) =>
+        canTake(mixed, competitive, timed(mixed, ...before), start, 0);
+
+      // Connections keeps its Start
+      expect(inMixed()).toBe(true);
+      expect(inMixed(start, nextQuestion)).toBe(false);
     });
   });
 });

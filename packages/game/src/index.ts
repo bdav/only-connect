@@ -73,6 +73,7 @@ export {
   type StateAction,
 } from './hostActions.js';
 export {
+  playTimerStarts,
   type PlayState,
   type QuestionInPlay,
   type QuestionView,
