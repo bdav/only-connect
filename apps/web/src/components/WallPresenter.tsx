@@ -1,6 +1,12 @@
 import {
+  wallGroupAsked,
+  wallGroupPlaces,
+  wallGroupsInOrder,
   wallRows,
+  wallTileText,
+  wallTilesLeft,
   type HostAction,
+  type PlayTeam,
   type PlayAction,
   type PlayState,
   type QuestionInPlay,
@@ -14,7 +20,6 @@ import { type HostControls } from '@/lib/hostControls';
 import { FOUND_COLOURS, UNFOUND_COLOUR } from '@/lib/wallColours';
 
 type WallPlay = PlayState<'WALL'>;
-type Team = { id: string; name: string };
 
 /** Where play on the wall's tiles is, as the host is told. */
 function wallStatus(play: WallPlay) {
@@ -47,27 +52,15 @@ export function WallToReveal({
   take,
 }: HostControls & {
   question: QuestionInPlay<'WALL'>;
-  teams: readonly Team[];
+  teams: readonly PlayTeam[];
 }) {
   const { groups } = question.content;
   const { layout, play } = question;
   const rows = wallRows(play);
-  const textAt = (place: number) => {
-    const { group, clue } = layout[place]!;
-    return groups[group]!.clues[clue]!.text;
-  };
-  const placesOf = (group: number) =>
-    [...layout.keys()]
-      .filter((place) => layout[place]!.group === group)
-      .sort((one, other) => layout[one]!.clue - layout[other]!.clue);
-  const left = [...layout.keys()].filter(
-    (place) => !rows.includes(layout[place]!.group),
-  );
-  // The rest, after those laid out, for the host's list of connections
-  const listed = [
-    ...rows,
-    ...[0, 1, 2, 3].filter((group) => !rows.includes(group)),
-  ];
+  const textAt = (place: number) =>
+    wallTileText(question.content, layout, place);
+  const left = wallTilesLeft(layout, play);
+  const showSolution: HostAction = { type: 'SHOW_SOLUTION' };
 
   return (
     <>
@@ -113,6 +106,18 @@ export function WallToReveal({
             {wallStatus(play)}
           </p>
           <p className="text-neutral-600">{mistakes(play)}</p>
+          {/* Apart from the main button, which waits while tiles are played,
+              so the wall is never given up by habit */}
+          {play.shown && left.length > 0 && !play.frozen && (
+            <button
+              type="button"
+              onClick={() => void take(showSolution)}
+              disabled={!can(showSolution)}
+              className="ml-auto rounded-md px-2 py-1 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
+            >
+              Show solution now
+            </button>
+          )}
         </div>
         <SlidingTiles
           arrangement={rows.join()}
@@ -134,7 +139,7 @@ export function WallToReveal({
                 {!play.found.includes(group) && ' · not found'}
               </p>
               <ul className="mt-1 grid grid-cols-4 gap-2">
-                {placesOf(group).map((place) => (
+                {wallGroupPlaces(layout, group).map((place) => (
                   <li
                     key={place}
                     data-tile={place}
@@ -182,7 +187,7 @@ export function WallToReveal({
       </section>
 
       <ol aria-label="Connections" className="mt-4 grid gap-3 sm:grid-cols-2">
-        {listed.map((group, order) => {
+        {wallGroupsInOrder(play).map((group, order) => {
           const { connection, explanation, clues } = groups[group]!;
           const laidOut = order < rows.length;
           const name = laidOut ? `Group ${order + 1}` : 'Not found yet';
@@ -240,14 +245,15 @@ export function WallJudging({
 }) {
   const { play } = question;
   if (teamId !== play.teamId) return null;
-  const asked = wallRows(play)[play.connectionsRevealed];
-  const laidOut = wallRows(play).length === 4;
+  const asked = wallGroupAsked(play);
   return (
     <>
       <p className="w-full text-neutral-600">
-        {laidOut && asked !== undefined
+        {asked !== null
           ? `Group ${play.connectionsRevealed + 1}'s connection`
-          : 'Connections are named once the wall is done'}
+          : wallRows(play).length < 4
+            ? 'Connections are named once the wall is done'
+            : 'Every connection is out'}
       </p>
       <AnswerJudging
         verdicts={play.verdicts.filter((verdict) => verdict.group === asked)}
@@ -267,7 +273,7 @@ export function WallStepLabel({
 }: {
   step: PlayAction;
   play: WallPlay;
-  teams: readonly Team[];
+  teams: readonly PlayTeam[];
 }) {
   switch (step.type) {
     case 'CHOOSE_WALL_TEAM':

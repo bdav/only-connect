@@ -31,7 +31,7 @@ export type Snapshot = {
 };
 
 /** A question a session can take, before it's laid out: playable. */
-const takenQuestionSchema = (roundType: SessionRoundType) =>
+const playableQuestionSchema = (roundType: SessionRoundType) =>
   z.object({
     id: z.string(),
     codename: z.string(),
@@ -43,7 +43,7 @@ const takenQuestionSchema = (roundType: SessionRoundType) =>
 const snapshotQuestionSchema = z.union(
   SESSION_ROUND_TYPES.map((roundType) => {
     const layout = layoutSchema(roundType);
-    const taken = takenQuestionSchema(roundType);
+    const taken = playableQuestionSchema(roundType);
     return layout ? taken.extend({ layout }) : taken;
   }),
   // `map` can't type each round type with its own content, but they are
@@ -85,7 +85,8 @@ export type LeftOut = { codename: string } & (
 /**
  * The questions starting a session leaves out of the rounds it plays, by
  * `sessionRounds`' rules, each once, in game order, and why: in a round of
- * another type than theirs, or not Ready yet. Milestone 4's Pre-flight will grow from it.
+ * another type than theirs, or not Ready yet. Milestone 4's Pre-flight
+ * will grow from it.
  */
 export function sessionLeavesOut(
   rounds: {
@@ -119,7 +120,9 @@ export type RoundToSnapshot = {
 };
 
 /** Passed by a question a session can take, before it's laid out. */
-const takenSchema = z.union(SESSION_ROUND_TYPES.map(takenQuestionSchema));
+const anyPlayableQuestionSchema = z.union(
+  SESSION_ROUND_TYPES.map(playableQuestionSchema),
+);
 
 /**
  * Copies the questions a session takes from a game, in their rounds and
@@ -135,7 +138,7 @@ export function takeSnapshot(
   const parsed = rounds.map(({ type, questions }) => ({
     type,
     questions: questions.map((question) => {
-      const { success, data } = takenSchema.safeParse(question);
+      const { success, data } = anyPlayableQuestionSchema.safeParse(question);
       const layout = data && drawLayout(data.roundType, random);
       const copy = layout === undefined ? data : { ...data, layout };
       return {

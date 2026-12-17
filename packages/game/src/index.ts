@@ -82,6 +82,7 @@ export {
   type PlayState,
   type QuestionInPlay,
   type QuestionView,
+  type PlayTeam,
   type Verdict,
 } from './roundPlay.js';
 export {
@@ -125,4 +126,11 @@ export {
   type WallContent,
   type WallTile,
 } from './wall.js';
-export { wallRows } from './wallPlay.js';
+export {
+  wallGroupAsked,
+  wallGroupPlaces,
+  wallGroupsInOrder,
+  wallRows,
+  wallTileText,
+  wallTilesLeft,
+} from './wallPlay.js';

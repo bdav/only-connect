@@ -382,6 +382,12 @@ describe('showing the solution', () => {
     expect(nextAction(snapshot, competitive, frozen)).toEqual(showSolution);
   });
 
+  it('is never offered by the main button while the tiles are played, which waits', () => {
+    const playing = play(owlsPlay, showWall, ...selectGroup(1));
+    expect(nextAction(snapshot, competitive, playing)).toBeNull();
+    expect(can(playing, showSolution)).toBe(true);
+  });
+
   it('is refused before the wall is shown, once shown, and once it is solved', () => {
     expect(can(play(owlsPlay), showSolution)).toBe(false);
     expect(can(play(owlsPlay, showWall, showSolution), showSolution)).toBe(
@@ -512,6 +518,31 @@ describe("a wall's connections", () => {
       ['Larks', 6],
     ]);
     expect(can(undone, judge(larks, true))).toBe(true);
+  });
+});
+
+describe('selecting a tile', () => {
+  it('starts the timer if it is stopped with time left, so tiles are never played untimed', () => {
+    const paused = playAt(
+      [0, owlsPlay],
+      [0, showWall],
+      [30, { type: 'PAUSE_TIMER' }],
+      [60, select(0)],
+    );
+    expect(paused.timer.startedAt).not.toBeNull();
+    expect(leftAt(paused, 70)).toBe(110);
+  });
+
+  it('starts it on coming back to a wall under way, as nothing else would', () => {
+    const back = playAt(
+      [0, owlsPlay],
+      [0, showWall],
+      [0, { type: 'GO_TO_QUESTION', round: 0, question: 1 }],
+      [10, { type: 'GO_TO_QUESTION', round: 0, question: 0 }],
+      [20, select(0)],
+    );
+    expect(back.timerShown).toBe(true);
+    expect(back.timer.startedAt).not.toBeNull();
   });
 });
 

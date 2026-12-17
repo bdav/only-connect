@@ -11,6 +11,7 @@ import {
 } from './hostActions.js';
 import {
   playAtTimeUp,
+  playWaits,
   playSteps,
   playTimerMs,
   playTimerSpans,
@@ -440,13 +441,15 @@ export function canTake(
 /**
  * What the host most likely does next, as the presenter's main button
  * offers: its round type's steps in turn, then the next question, in the next
- * round at a round's end, or finishing after the last. Null once finished.
+ * round at a round's end, or finishing after the last. Null once finished,
+ * or while the room plays the question itself (`waits`), as a wall's tiles.
  */
 export function nextAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
 ): PlayAction | { type: 'NEXT_QUESTION' } | { type: 'FINISH' } | null {
+  if (state.result === null && playWaits(currentPlay(state))) return null;
   const inOrder = [
     ...playSteps(currentPlay(state).roundType, state.teams),
     { type: 'NEXT_QUESTION' as const },

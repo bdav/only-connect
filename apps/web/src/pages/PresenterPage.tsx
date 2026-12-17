@@ -483,8 +483,9 @@ function StepLabel({
   teams: SessionState['teams'];
   endOfRound: boolean;
 }): ReactElement | null {
-  // Only once the session is finished, when there's no main button
-  if (!step) return null;
+  // While the room plays the question itself, as a wall's tiles, or once
+  // the session is finished, when there's no main button
+  if (!step) return question.roundType === 'WALL' ? <>Tiles in play</> : null;
   if (step.type === 'FINISH') return <>Finish</>;
   if (step.type === 'NEXT_QUESTION') {
     return <>{endOfRound ? 'Next round' : 'Next question'}</>;

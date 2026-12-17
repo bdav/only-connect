@@ -569,6 +569,20 @@ test('a presenter closed partway through a wall reopens paused as last saved, pl
   await expect
     .poll(async () => inSeconds(await audienceTimer.textContent()))
     .toBeLessThan(inSeconds(paused));
+  // The clue revealed before the wall is still out, and only it, on both
+  // screens
+  await reopened.getByRole('button', { name: /Seed Delta/ }).click();
+  await expect(
+    reopened.getByRole('list', { name: 'Clues' }).getByRole('listitem'),
+  ).toHaveText([
+    /Io.*Revealed/,
+    /Europa.*Hidden/,
+    /Ganymede.*Hidden/,
+    /Callisto.*Hidden/,
+  ]);
+  const audienceClues = audience.getByRole('list', { name: 'Clues' });
+  await expect(audienceClues).toContainText('Io', promptly);
+  await expect(audienceClues).not.toContainText('Europa');
   await reopened.getByRole('button', { name: 'Finish session' }).click();
   await reopened
     .getByRole('dialog', { name: 'Finish the session?' })

@@ -105,6 +105,11 @@ export type RoundPlay<
    * it freezes a wall
    */
   timeUp?: (play: Play) => Play;
+  /**
+   * Whether the room is playing the question itself, as a wall's tiles are,
+   * so the main button waits, offering no step that would end it
+   */
+  waits?: (play: Play) => boolean;
 };
 
 /**
@@ -213,6 +218,11 @@ export function playSteps(
   teams: readonly PlayTeam[],
 ): readonly PlayAction[] {
   return playOf(roundType).steps(teams);
+}
+
+/** Whether the main button waits while the room plays the question. */
+export function playWaits(play: PlayState): boolean {
+  return playOf(play.roundType).waits?.(play) ?? false;
 }
 
 /** A question's play as the timer running out leaves it. */

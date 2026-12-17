@@ -2024,6 +2024,22 @@ describe('PresenterPage', () => {
       ).toBeInTheDocument();
     });
 
+    it('waits while the tiles are played, showing the solution early only from the wall itself', async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { teamId: 't-larks', shown: true, found: [1] } });
+      const user = await renderPresenter();
+
+      expect(main('Tiles in play')).toBeDisabled();
+      const wall = screen.getByRole('region', { name: 'Wall' });
+      await user.click(
+        within(wall).getByRole('button', { name: 'Show solution now' }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'SHOW_SOLUTION' },
+      });
+    });
+
     it("offers Show solution once time's up, saying so", async () => {
       act.mockResolvedValue(noNews);
       showing({

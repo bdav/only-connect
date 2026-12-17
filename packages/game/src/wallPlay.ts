@@ -89,6 +89,16 @@ function playingTeam(play: WallPlay, teams: readonly PlayTeam[]) {
   return teams.length === 1 ? teams[0]!.id : null;
 }
 
+/** The text of the tile at a place in the layout. */
+export function wallTileText(
+  content: WallContent,
+  layout: WallTile[],
+  place: number,
+) {
+  const { group, clue } = layout[place]!;
+  return content.groups[group]!.clues[clue]!.text;
+}
+
 /** Whether the tiles can still be played. */
 function inPlay(play: WallPlay) {
   return (
@@ -99,9 +109,12 @@ function inPlay(play: WallPlay) {
   );
 }
 
+/** A wall's groups, by their order in its content. */
+const GROUPS = [0, 1, 2, 3];
+
 /** The groups not found yet, in their order in the wall's content. */
 const groupsLeft = (found: number[]) =>
-  [0, 1, 2, 3].filter((group) => !found.includes(group));
+  GROUPS.filter((group) => !found.includes(group));
 
 /**
  * The groups laid out in rows, top down: those found, in that order, then,
@@ -113,15 +126,52 @@ export function wallRows(play: Pick<WallPlay, 'found' | 'solutionShown'>) {
 }
 
 /**
+ * Every group in the order the host lists them: those laid out, in their
+ * rows, then the rest.
+ */
+export function wallGroupsInOrder(
+  play: Pick<WallPlay, 'found' | 'solutionShown'>,
+) {
+  const rows = wallRows(play);
+  return [...rows, ...groupsLeft(rows)];
+}
+
+/** The places of a group's tiles in the layout, in its clues' order. */
+export function wallGroupPlaces(layout: WallTile[], group: number) {
+  return [...layout.keys()]
+    .filter((place) => layout[place]!.group === group)
+    .sort((one, other) => layout[one]!.clue - layout[other]!.clue);
+}
+
+/** The places of the tiles still to be grouped, in the layout's order. */
+export function wallTilesLeft(
+  layout: WallTile[],
+  play: Pick<WallPlay, 'found' | 'solutionShown'>,
+) {
+  const rows = wallRows(play);
+  return [...layout.keys()].filter(
+    (place) => !rows.includes(layout[place]!.group),
+  );
+}
+
+/**
  * The group whose connection is being asked: the next in the rows to be
- * revealed, once every group is laid out. Refused before then, and after the
+ * revealed, once every group is laid out, or null before then and after the
  * last is out.
  */
-function groupAsked(play: WallPlay) {
+export function wallGroupAsked(
+  play: Pick<WallPlay, 'found' | 'solutionShown' | 'connectionsRevealed'>,
+): number | null {
   const rows = wallRows(play);
-  if (rows.length < 4) refuse('The groups are still being found.');
-  const group = rows[play.connectionsRevealed];
-  if (group === undefined) refuse('Every connection is already out.');
+  if (rows.length < 4) return null;
+  return rows[play.connectionsRevealed] ?? null;
+}
+
+/** The group being asked, refusing while there's none. */
+function groupAsked(play: WallPlay) {
+  if (wallRows(play).length < 4) refuse('The groups are still being found.');
+  const group = wallGroupAsked(play);
+  if (group === null) refuse('Every connection is already out.');
   return group;
 }
 
@@ -172,7 +222,8 @@ function checkFour(
       found: solved ? [...found, ...left] : found,
       lives: livesStart ? LIVES : play.lives,
     },
-    ...scoring(play.teamId, solved ? 2 + BONUS : 1, settings),
+    // The group just found, and the 4th with it once the wall's solved
+    ...scoring(play.teamId, solved ? 1 + 1 + BONUS : 1, settings),
     stopsTimer: solved,
   };
 }
@@ -229,9 +280,16 @@ export const wallPlay: RoundPlay<WallContent, WallPlay, WallView, WallTile[]> =
             refuse('That tile is in a group already.');
           }
           if (play.selected.includes(tile)) refuse('That tile is selected.');
+          // The clock runs while tiles are played, as after a pause or on
+          // coming back to the wall, where nothing else would start it
           const selected = [...play.selected, tile];
-          if (selected.length < 4) return { play: { ...play, selected } };
-          return checkFour(play, selected, layout, settings);
+          if (selected.length < 4) {
+            return { play: { ...play, selected }, startsTimer: true };
+          }
+          return {
+            startsTimer: true,
+            ...checkFour(play, selected, layout, settings),
+          };
         }
         case 'DESELECT_TILE':
           if (!inPlay(play)) refuse('No tiles are in play.');
@@ -310,6 +368,10 @@ export const wallPlay: RoundPlay<WallContent, WallPlay, WallView, WallTile[]> =
       { type: 'REVEAL_CONNECTION' },
     ],
 
+    // The main button offers nothing that would end play on the tiles: the
+    // host shows the solution early from the wall itself
+    waits: inPlay,
+
     // Play on the tiles stops, keeping what's selected
     timeUp: (play) =>
       inPlay(play) ? { ...play, frozen: 'TIME_UP' as const } : play,
@@ -317,33 +379,27 @@ export const wallPlay: RoundPlay<WallContent, WallPlay, WallView, WallTile[]> =
     view: ({ content, play, layout }, teams) => {
       const teamId = playingTeam(play, teams);
       const rows = wallRows(play);
-      const textAt = (place: number) => {
-        const { group, clue } = layout[place]!;
-        return content.groups[group]!.clues[clue]!.text;
-      };
-      const places = [...layout.keys()];
+      const textAt = (place: number) => wallTileText(content, layout, place);
       return {
         team: teams.find((team) => team.id === teamId)?.name ?? null,
         shown: play.shown,
         groups: rows.map((group, row) => ({
           found: play.found.includes(group),
-          clues: places
-            .filter((place) => layout[place]!.group === group)
-            .sort((one, other) => layout[one]!.clue - layout[other]!.clue)
-            .map((tile) => ({ tile, text: textAt(tile) })),
+          clues: wallGroupPlaces(layout, group).map((tile) => ({
+            tile,
+            text: textAt(tile),
+          })),
           connection:
             row < play.connectionsRevealed
               ? content.groups[group]!.connection
               : null,
         })),
         tiles: play.shown
-          ? places
-              .filter((place) => !rows.includes(layout[place]!.group))
-              .map((tile) => ({
-                tile,
-                text: textAt(tile),
-                selected: play.selected.includes(tile),
-              }))
+          ? wallTilesLeft(layout, play).map((tile) => ({
+              tile,
+              text: textAt(tile),
+              selected: play.selected.includes(tile),
+            }))
           : [],
         failedAttempts: play.failedAttempts,
         lives: play.lives,
