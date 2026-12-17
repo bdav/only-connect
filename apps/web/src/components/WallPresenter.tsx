@@ -166,7 +166,7 @@ export function WallToReveal({
                     aria-pressed={selected}
                     onClick={() => void take(toggle)}
                     disabled={!can(toggle)}
-                    className={`flex min-h-16 min-w-0 items-center justify-center rounded-md border-2 p-1 text-sm font-medium disabled:cursor-default sm:p-2 ${
+                    className={`flex min-h-16 ${play.shown ? '' : 'opacity-60'} min-w-0 items-center justify-center rounded-md border-2 p-1 text-sm font-medium disabled:cursor-default sm:p-2 ${
                       selected
                         ? 'border-neutral-900 bg-neutral-900 text-white'
                         : 'border-neutral-300 bg-neutral-50 enabled:hover:border-neutral-500'
@@ -194,7 +194,8 @@ export function WallToReveal({
                 ? { type: 'HIDE_CONNECTION' }
                 : null;
           return (
-            <li key={group}>
+            // Two rows, so the card fills what's left above the explanation
+            <li key={group} className="grid grid-rows-[1fr_auto]">
               <Revealable
                 revealed={order < play.connectionsRevealed}
                 label={`${name}'s connection: ${connection}`}

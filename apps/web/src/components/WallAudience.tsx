@@ -51,6 +51,9 @@ export function WallAudience({ view }: { view: QuestionView<'WALL'> }) {
               found ? FOUND_COLOURS[order] : UNFOUND_COLOUR
             }`}
           >
+            <p className="px-1 pb-2 text-xl font-semibold">
+              {found ? `Group ${order + 1}` : 'Not found'}
+            </p>
             <ul className="grid grid-cols-4 gap-3">
               {clues.map(({ tile, text }) => (
                 <li
