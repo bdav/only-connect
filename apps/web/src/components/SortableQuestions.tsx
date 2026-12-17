@@ -24,6 +24,7 @@ import { type RoundType } from 'game';
 import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { type BackTo } from '@/lib/backTo';
+import { QUESTION_OF_TYPE } from '@/lib/questionLabels';
 
 /** What a round shows of each of its questions. */
 export type QuestionSummary = {
@@ -44,14 +45,18 @@ const restrictToVerticalAxis: Modifier = ({ transform }) => ({
  * place by its handle, or moved from the keyboard with Space and the arrows,
  * as clues are (`SortableClues`). A question is in a round at most once, so
  * its id is its sortable id. Each links to its editor, which leads back here.
+ * One of another type than the round's, as one converted since it was added
+ * is, is marked out of place instead of Ready or Draft.
  */
 export function SortableQuestions({
+  roundType,
   questions,
   showTitles,
   backTo,
   onReorder,
   onRemove,
 }: {
+  roundType: RoundType;
   questions: QuestionSummary[];
   showTitles: boolean;
   backTo: BackTo;
@@ -108,6 +113,7 @@ export function SortableQuestions({
               key={question.id}
               index={index}
               question={question}
+              outOfPlace={question.roundType !== roundType}
               showTitles={showTitles}
               backTo={backTo}
               onRemove={() => onRemove(question.id)}
@@ -122,12 +128,14 @@ export function SortableQuestions({
 function SortableQuestion({
   index,
   question,
+  outOfPlace,
   showTitles,
   backTo,
   onRemove,
 }: {
   index: number;
   question: QuestionSummary;
+  outOfPlace: boolean;
   showTitles: boolean;
   backTo: BackTo;
   onRemove: () => void;
@@ -179,7 +187,13 @@ function SortableQuestion({
           showAll={showTitles}
         />
       </span>
-      <PlayableBadge playable={question.playable} />
+      {outOfPlace ? (
+        <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+          Now {QUESTION_OF_TYPE[question.roundType]}
+        </span>
+      ) : (
+        <PlayableBadge playable={question.playable} />
+      )}
       <button
         type="button"
         onClick={onRemove}

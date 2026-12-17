@@ -21,7 +21,7 @@ import { TeamSetup } from '@/components/TeamSetup';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo } from '@/lib/backTo';
-import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
+import { QUESTION_OF_TYPE, ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { trpc } from '@/lib/trpc';
 
 /** A round as it's edited. `key` is for React only and never saved. */
@@ -405,6 +405,7 @@ function Builder({
                     </p>
                   ) : (
                     <SortableQuestions
+                      roundType={round.type}
                       questions={questionsIn(round.questionIds)}
                       showTitles={showTitles}
                       backTo={backTo}
@@ -514,7 +515,10 @@ function Builder({
   );
 }
 
-/** Why a game isn't Ready yet, naming any incomplete questions. */
+/**
+ * Why a game isn't Ready yet, naming any incomplete questions, and any in a
+ * round of another type, with what to do about them.
+ */
 function ReadinessNote({
   readiness,
   canStart,
@@ -533,30 +537,44 @@ function ReadinessNote({
       </p>
     );
   }
-  if (readiness.incomplete.length === 0) return null;
   const idOf = new Map(
     [...questions.values()].map((question) => [question.codename, question.id]),
   );
+  const linkTo = (codename: string) => (
+    <Link
+      to={`/questions/${idOf.get(codename)}`}
+      state={{ backTo }}
+      className="font-medium text-neutral-900 underline"
+    >
+      {codename}
+    </Link>
+  );
+  const leavesOut = (count: number) =>
+    canStart &&
+    ` Starting a session now leaves ${count === 1 ? 'it' : 'them'} out.`;
+  const { incomplete, outOfPlace } = readiness;
   return (
-    <p className="mt-1 text-sm text-neutral-600">
-      Draft until{' '}
-      {readiness.incomplete.length === 1 ? 'this question is' : 'these are'}{' '}
-      finished:{' '}
-      {readiness.incomplete.map((codename, index) => (
-        <span key={codename}>
-          {index > 0 && ', '}
-          <Link
-            to={`/questions/${idOf.get(codename)}`}
-            state={{ backTo }}
-            className="font-medium text-neutral-900 underline"
-          >
-            {codename}
-          </Link>
-        </span>
+    <>
+      {incomplete.length > 0 && (
+        <p className="mt-1 text-sm text-neutral-600">
+          Draft until{' '}
+          {incomplete.length === 1 ? 'this question is' : 'these are'} finished:{' '}
+          {incomplete.map((codename, index) => (
+            <span key={codename}>
+              {index > 0 && ', '}
+              {linkTo(codename)}
+            </span>
+          ))}
+          .{leavesOut(incomplete.length)}
+        </p>
+      )}
+      {outOfPlace.map(({ codename, roundType }) => (
+        <p key={codename} className="mt-1 text-sm text-neutral-600">
+          {linkTo(codename)} is now {QUESTION_OF_TYPE[roundType]}: remove it
+          here and add it to a {ROUND_TYPE_LABELS[roundType]} round.
+          {leavesOut(1)}
+        </p>
       ))}
-      .
-      {canStart &&
-        ` Starting a session now leaves ${readiness.incomplete.length === 1 ? 'it' : 'them'} out.`}
-    </p>
+    </>
   );
 }
