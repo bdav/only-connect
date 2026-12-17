@@ -125,3 +125,4 @@ export {
   type WallContent,
   type WallTile,
 } from './wall.js';
+export { wallRows } from './wallPlay.js';

@@ -6,14 +6,7 @@ import {
   type WallTile,
 } from 'game';
 import { SlidingTiles } from '@/components/SlidingTiles';
-
-/** Found groups' colours, in the order found. Each is labelled too. */
-const FOUND_COLOURS = [
-  'bg-sky-100 border-sky-700',
-  'bg-emerald-100 border-emerald-700',
-  'bg-amber-100 border-amber-700',
-  'bg-violet-100 border-violet-700',
-];
+import { FOUND_COLOURS } from '@/lib/wallColours';
 
 const GUESS_CONNECTIONS = 'Guess each connection, then reveal it.';
 
