@@ -9,9 +9,6 @@ import {
   type ServerAction,
   type StateAction,
 } from './hostActions.js';
-
-/** An action `applyAction` takes: any but undo, which takes the log. */
-type AppliedAction = StateAction | ServerAction;
 import {
   playSteps,
   playTimerMs,
@@ -23,6 +20,9 @@ import {
 import { type GameSettings } from './settings.js';
 import { type Snapshot } from './snapshot.js';
 import { newTimer, timeLeft, type Timer } from './timer.js';
+
+/** An action `applyAction` takes: any but undo, which takes the log. */
+type AppliedAction = StateAction | ServerAction;
 
 /** A team as its session started, known to the reducer by its id. */
 export type Team = { id: string; name: string };
