@@ -41,7 +41,9 @@ export function ModalDialog({
       }}
       // A browser may close it itself on a second Escape, whatever is said
       onClose={(event) => {
-        if (!event.currentTarget.open) onClose();
+        if (event.currentTarget.open) return;
+        if (busy) event.currentTarget.showModal();
+        else onClose();
       }}
       onPointerDown={(event) => {
         pressedBackdrop.current = event.target === event.currentTarget;

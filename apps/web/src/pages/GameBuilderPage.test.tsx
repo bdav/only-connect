@@ -97,9 +97,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Renders the page again, as news from the server does. */
+let renderAgain: () => void;
+
 function renderBuilder() {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  render(
+  const page = () => (
     <StrictMode>
       <MemoryRouter initialEntries={['/games/game-1']}>
         <Routes>
@@ -114,8 +117,10 @@ function renderBuilder() {
           />
         </Routes>
       </MemoryRouter>
-    </StrictMode>,
+    </StrictMode>
   );
+  const { rerender } = render(page());
+  renderAgain = () => rerender(page());
   return user;
 }
 
@@ -467,6 +472,48 @@ describe('GameBuilderPage', () => {
       await user.click(dialog()!);
 
       expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('stays open while a session starts, though the browser closes it', async () => {
+      let fail = () => {};
+      startSession.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('Failed to fetch'));
+        }),
+      );
+      const user = await openSetup();
+      await user.click(screen.getByRole('button', { name: 'Start playing' }));
+
+      // As it does on a second Escape, without asking
+      const shown = dialog() as HTMLDialogElement;
+      shown.close();
+      fireEvent(shown, new Event('close'));
+      await act(async () => fail());
+
+      expect(await within(dialog()!).findByRole('alert')).toHaveTextContent(
+        "Couldn't start the session. Try again.",
+      );
+    });
+
+    it('stays open if nothing is Ready any more, as after an edit in another tab', async () => {
+      const user = await openSetup();
+      const name = screen.getByRole('textbox', { name: 'Team name' });
+      await user.clear(name);
+      trpc.questions.list.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: [{ ...otter, playable: false }, yak],
+      });
+
+      await user.type(name, 'Wrens');
+      renderAgain();
+
+      expect(
+        screen.getByRole('button', { name: 'Start session' }),
+      ).toBeDisabled();
+      expect(
+        within(dialog()!).getByRole('textbox', { name: 'Team name' }),
+      ).toHaveValue('Wrens');
     });
 
     it("says in the dialog when the session couldn't start, and can be tried again", async () => {

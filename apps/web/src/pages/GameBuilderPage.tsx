@@ -313,7 +313,8 @@ function Builder({
           Start session
         </button>
       </div>
-      {settingUpTeams && canStart && (
+      {/* Whatever canStart becomes, so nothing typed or said in it is lost */}
+      {settingUpTeams && (
         <ModalDialog
           title="Start a session"
           onClose={() => setSettingUpTeams(false)}
