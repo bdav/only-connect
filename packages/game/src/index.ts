@@ -46,8 +46,11 @@ export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
   gameReadiness,
   type GameReadiness,
+  type OutOfPlace,
   type QuestionStatus,
+  type RoundStatus,
 } from './games.js';
+export { convertQuestion, convertsTo } from './conversion.js';
 export {
   CUSTOM_DEFAULT_SETTINGS,
   gameSettingsSchema,

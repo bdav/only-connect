@@ -126,17 +126,13 @@ function Builder({
 
   const questionsIn = (ids: string[]) =>
     ids.flatMap((questionId) => questions.get(questionId) ?? []);
-  const readiness = gameReadiness(
-    draft.rounds.map((round) => questionsIn(round.questionIds)),
-  );
+  const shownRounds = draft.rounds.map(({ type, questionIds }) => ({
+    type,
+    questions: questionsIn(questionIds),
+  }));
+  const readiness = gameReadiness(shownRounds);
   // A session plays what's Ready and leaves out the rest
-  const canStart =
-    sessionRounds(
-      draft.rounds.map(({ type, questionIds }) => ({
-        type,
-        questions: questionsIn(questionIds),
-      })),
-    ).length > 0;
+  const canStart = sessionRounds(shownRounds).length > 0;
   const backTo: BackTo = {
     path: `/games/${id}`,
     label: draft.name.trim() || 'Untitled game',
@@ -159,7 +155,7 @@ function Builder({
         ...cached,
         name: saving.name,
         rounds: shown,
-        readiness: gameReadiness(shown.map((round) => round.questions)),
+        readiness: gameReadiness(shown),
       };
     });
     await save.mutateAsync({ id, name: saving.name, rounds });

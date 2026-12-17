@@ -185,6 +185,7 @@ describe("a game's readiness", () => {
       ready: false,
       empty: false,
       incomplete: [unfinished.codename],
+      outOfPlace: [],
     });
 
     await callerFor(author).questions.save({
@@ -196,6 +197,7 @@ describe("a game's readiness", () => {
       ready: true,
       empty: false,
       incomplete: [],
+      outOfPlace: [],
     });
   });
 });
@@ -346,12 +348,22 @@ describe('My Games', () => {
       {
         id: full.id,
         name: 'Full',
-        readiness: { ready: true, empty: false, incomplete: [] },
+        readiness: {
+          ready: true,
+          empty: false,
+          incomplete: [],
+          outOfPlace: [],
+        },
       },
       {
         id: empty.id,
         name: '',
-        readiness: { ready: false, empty: true, incomplete: [] },
+        readiness: {
+          ready: false,
+          empty: true,
+          incomplete: [],
+          outOfPlace: [],
+        },
       },
     ]);
   });

@@ -62,10 +62,13 @@ export const gamesRouter = router({
           rounds: {
             orderBy: { position: 'asc' },
             select: {
+              type: true,
               entries: {
                 orderBy: { position: 'asc' },
                 select: {
-                  question: { select: { codename: true, playable: true } },
+                  question: {
+                    select: { codename: true, roundType: true, playable: true },
+                  },
                 },
               },
             },
@@ -77,9 +80,10 @@ export const gamesRouter = router({
       id: game.id,
       name: game.name,
       readiness: gameReadiness(
-        game.rounds.map((round) =>
-          round.entries.map((entry) => entry.question),
-        ),
+        game.rounds.map((round) => ({
+          type: round.type,
+          questions: round.entries.map((entry) => entry.question),
+        })),
       ),
     }));
   }),
@@ -102,7 +106,7 @@ export const gamesRouter = router({
         id: game.id,
         name: game.name,
         rounds,
-        readiness: gameReadiness(rounds.map((round) => round.questions)),
+        readiness: gameReadiness(rounds),
       };
     }),
 
