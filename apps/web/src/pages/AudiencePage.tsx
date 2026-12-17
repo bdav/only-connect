@@ -1,6 +1,12 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { normalizeAudienceIdentifier, type PublicView, type Timer } from 'game';
+import {
+  normalizeAudienceIdentifier,
+  type PublicView,
+  type QuestionView,
+  type Timer,
+} from 'game';
+import { ConnectionsAudience } from '@/components/ConnectionsAudience';
 import TimerFace from '@/components/TimerFace';
 import { useLiveSession } from '@/hooks/useLiveSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
@@ -71,39 +77,21 @@ function Question({ view, clock }: { view: PublicView; clock: ServerClock }) {
         </p>
         {view.timer && <QuestionTimer timer={view.timer} clock={clock} />}
       </div>
-      <ol
-        aria-label="Clues"
-        className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        {Array.from({ length: view.clueCount }, (_, index) => {
-          const clue = view.clues[index];
-          return (
-            <li
-              key={index}
-              className={`flex min-h-32 items-center justify-center rounded-lg border-2 p-4 text-center text-3xl font-semibold ${
-                clue
-                  ? 'border-neutral-900'
-                  : 'border-dashed border-neutral-300 bg-neutral-50'
-              }`}
-            >
-              {clue?.text}
-            </li>
-          );
-        })}
-      </ol>
-      <section
-        aria-label="Connection"
-        className={`mt-6 flex min-h-24 items-center justify-center rounded-lg border-2 p-4 text-center text-3xl font-bold ${
-          view.connection
-            ? 'border-neutral-900'
-            : 'border-dashed border-neutral-300 bg-neutral-50'
-        }`}
-      >
-        {view.connection}
-      </section>
+      <RevealedQuestion view={view} />
       {view.scoreboard.length > 0 && <Scoreboard scores={view.scoreboard} />}
     </div>
   );
+}
+
+/**
+ * What the room may see of the question, by its round type. With no default,
+ * so one joining SESSION_ROUND_TYPES needs its own case to typecheck.
+ */
+function RevealedQuestion({ view }: { view: QuestionView }): ReactElement {
+  switch (view.roundType) {
+    case 'CONNECTIONS':
+      return <ConnectionsAudience view={view} />;
+  }
 }
 
 function QuestionTimer({ timer, clock }: { timer: Timer; clock: ServerClock }) {

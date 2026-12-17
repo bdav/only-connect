@@ -5,11 +5,9 @@ import {
   takeAction,
   type StoredAction,
 } from './storedSession.js';
-import {
-  InvalidActionError,
-  type ScoringDecision,
-  type SessionState,
-} from './session.js';
+import { InvalidActionError } from './hostActions.js';
+import { type PlayState } from './roundPlay.js';
+import { type ScoringDecision, type SessionState } from './session.js';
 import { CUSTOM_DEFAULT_SETTINGS, type GameSettings } from './settings.js';
 import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
 
@@ -57,7 +55,10 @@ const owlsRight = [
   row(5, 'JUDGE_ANSWER', { teamId: 't-owls', correct: true }),
 ];
 
-/** The state that log leads to, as it was saved once teams were scored. */
+/**
+ * The state that log leads to, as it was saved once teams were scored, with
+ * Connections' play beside the rest, as it was up to version 1.
+ */
 const scoredBeforeUndo = {
   round: 0,
   question: 0,
@@ -85,14 +86,48 @@ const waitingTimer = {
   startedAt: null,
 };
 
+/** The same state as it's held now. */
+const scored: SessionState & { play: PlayState<'CONNECTIONS'> } = {
+  round: 0,
+  question: 0,
+  play: {
+    roundType: 'CONNECTIONS',
+    cluesRevealed: 1,
+    connectionRevealed: false,
+    verdicts: [{ teamId: 't-owls', correct: true, points: 5 }],
+  },
+  teams: [
+    { id: 't-owls', name: 'Owls', score: 5 },
+    { id: 't-larks', name: 'Larks', score: 0 },
+  ],
+  decisions: [owlsDecision],
+  timer: waitingTimer,
+  timerShown: false,
+};
+
 describe('reading a state saved by an older version', () => {
   it('gives one from before the timer a fresh one, its score and decisions kept', () => {
     const state = { ...scoredBeforeUndo, decisions: [owlsDecision] };
 
-    expect(readState({ snapshot, settings, state, log: owlsRight })).toEqual({
-      ...state,
-      timer: waitingTimer,
-      timerShown: false,
+    expect(readState({ snapshot, settings, state, log: owlsRight })).toEqual(
+      scored,
+    );
+  });
+
+  it("replays one from before each round type had its own play into that round type's", () => {
+    const state = {
+      ...scoredBeforeUndo,
+      decisions: [owlsDecision],
+      timer: { ...waitingTimer, startedAt: began + 9_000 },
+      timerShown: true,
+      version: 1,
+    };
+    const log = [...owlsRight, row(9, 'START_TIMER')];
+
+    expect(readState({ snapshot, settings, state, log })).toEqual({
+      ...scored,
+      timer: { ...waitingTimer, startedAt: began + 9_000 },
+      timerShown: true,
     });
   });
 
@@ -104,52 +139,76 @@ describe('reading a state saved by an older version', () => {
         state: scoredBeforeUndo,
         log: owlsRight,
       }),
-    ).toEqual({
-      ...scoredBeforeUndo,
-      decisions: [owlsDecision],
-      timer: waitingTimer,
-      timerShown: false,
-    });
+    ).toEqual(scored);
   });
 
-  it('keeps one from before teams where it was, though its log holds an action since dropped', () => {
-    const state = {
+  describe('from before teams, its log holding an action since dropped', () => {
+    const log = [
+      row(0, 'REVEAL_EXPLANATION'),
+      row(1, 'NEXT_QUESTION'),
+      row(2, 'REVEAL_CLUE'),
+      row(3, 'REVEAL_CLUE'),
+    ];
+    const older = {
       round: 0,
       question: 1,
       cluesRevealed: 2,
-      connectionRevealed: false,
+      connectionRevealed: true,
       teams: [],
       verdicts: [],
     };
-
-    expect(
-      readState({
-        snapshot,
-        settings,
-        state,
-        log: [
-          row(0, 'REVEAL_EXPLANATION'),
-          row(1, 'NEXT_QUESTION'),
-          row(2, 'REVEAL_CLUE'),
-          row(3, 'REVEAL_CLUE'),
-        ],
-      }),
-    ).toEqual({
-      ...state,
+    const current: SessionState = {
+      round: 0,
+      question: 1,
+      play: {
+        roundType: 'CONNECTIONS',
+        cluesRevealed: 2,
+        connectionRevealed: true,
+        verdicts: [],
+      },
+      teams: [],
       decisions: [],
       timer: waitingTimer,
       timerShown: false,
+    };
+
+    it('keeps one where it was', () => {
+      expect(readState({ snapshot, settings, state: older, log })).toEqual(
+        current,
+      );
+    });
+
+    it('keeps one played on since, its timer too', () => {
+      const since = {
+        decisions: [],
+        timer: { ...waitingTimer, startedAt: began + 9_000 },
+        timerShown: true,
+      };
+
+      expect(
+        readState({
+          snapshot,
+          settings,
+          state: { ...older, ...since, version: 1 },
+          log: [...log, row(9, 'START_TIMER')],
+        }),
+      ).toEqual({ ...current, ...since });
+    });
+
+    it("keeps one saved since its play was its round type's own", () => {
+      const state = { ...storeState(current), version: -1 };
+
+      expect(readState({ snapshot, settings, state, log })).toEqual(current);
     });
   });
 });
 
 describe('a state saved by this version', () => {
+  // Not what the log leads to, so a replay would show
   const state: SessionState = {
-    ...scoredBeforeUndo,
-    cluesRevealed: 3,
+    ...scored,
+    play: { ...scored.play, cluesRevealed: 3 },
     decisions: [],
-    timer: waitingTimer,
-    timerShown: false,
   };
 
   it('is read back as it was saved, without replaying the log', () => {
@@ -173,17 +232,11 @@ describe('a state saved by this version', () => {
         state: { ...stored, version: stored.version - 1 },
         log: owlsRight,
       }),
-    ).toEqual({ ...state, cluesRevealed: 1, decisions: [owlsDecision] });
+    ).toEqual(scored);
   });
 });
 
 describe('taking an action', () => {
-  const scored: SessionState = {
-    ...scoredBeforeUndo,
-    decisions: [owlsDecision],
-    timer: waitingTimer,
-    timerShown: false,
-  };
   const session = {
     snapshot,
     settings,
@@ -205,8 +258,7 @@ describe('taking an action', () => {
     const moved = storeState({
       ...scored,
       question: 1,
-      cluesRevealed: 0,
-      verdicts: [],
+      play: { ...scored.play, cluesRevealed: 0, verdicts: [] },
       timer: { ...waitingTimer, startedAt: began + 20_000 },
       timerShown: true,
     });
@@ -221,13 +273,16 @@ describe('taking an action', () => {
     ).toEqual({
       round: 0,
       question: 1,
-      cluesRevealed: 0,
-      connectionRevealed: false,
+      play: {
+        roundType: 'CONNECTIONS',
+        cluesRevealed: 0,
+        connectionRevealed: false,
+        verdicts: [],
+      },
       teams: [
         { id: 't-owls', name: 'Owls', score: 0 },
         { id: 't-larks', name: 'Larks', score: 0 },
       ],
-      verdicts: [],
       decisions: [],
       timer: { ...waitingTimer, startedAt: began + 20_000 },
       timerShown: true,
@@ -248,9 +303,9 @@ describe('taking an action', () => {
     );
 
     expect(state.teams.map((team) => team.score)).toEqual([0, 5]);
-    expect(state.verdicts).toEqual([
-      { teamId: 't-larks', correct: true, points: 5 },
-    ]);
+    expect(state.play).toMatchObject({
+      verdicts: [{ teamId: 't-larks', correct: true, points: 5 }],
+    });
   });
 
   it('refuses one that cannot be taken, undo included', () => {
@@ -272,7 +327,7 @@ describe('taking an action', () => {
 
     expect(takeAction(older, { type: 'REVEAL_CLUE' }, began)).toEqual({
       ...scored,
-      cluesRevealed: 2,
+      play: { ...scored.play, cluesRevealed: 2 },
     });
     expect(takeAction(older, { type: 'UNDO' }, began).teams[0]!.score).toBe(0);
   });

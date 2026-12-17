@@ -43,6 +43,8 @@ const snapshot = {
   ],
 };
 
+const initial = initialState(snapshot, [{ id: 't-owls', name: 'Owls' }]);
+
 /** The session as it's read, after the given number of actions. */
 const read = (sequence: number, shown: Partial<SessionState> = {}) => ({
   id: 'session-1',
@@ -57,8 +59,8 @@ const read = (sequence: number, shown: Partial<SessionState> = {}) => ({
 /** A saved state, each action so far having revealed a clue. */
 const after = (sequence: number, shown: Partial<SessionState> = {}) => ({
   state: {
-    ...initialState([{ id: 't-owls', name: 'Owls' }]),
-    cluesRevealed: sequence,
+    ...initial,
+    play: { ...initial.play, cluesRevealed: sequence },
     ...shown,
   },
   sequence,
@@ -125,15 +127,15 @@ const revealClue = { type: 'REVEAL_CLUE' } as const;
 describe('the newest state', () => {
   it('is what was read, until the server says an action is saved', async () => {
     const { result } = hosting(read(1));
-    expect(result.current.state.cluesRevealed).toBe(1);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
 
     await act(async () => void result.current.take(revealClue));
     expect(sent.map(({ action }) => action)).toEqual([revealClue]);
-    expect(result.current.state.cluesRevealed).toBe(1);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
     expect(result.current.saving).toBe(true);
 
     await sent[0]!.reply(after(2));
-    expect(result.current.state.cluesRevealed).toBe(2);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 2 });
     expect(result.current.saving).toBe(false);
   });
 
@@ -142,7 +144,7 @@ describe('the newest state', () => {
 
     hear(after(1));
 
-    expect(result.current.state.cluesRevealed).toBe(1);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
   });
 
   it('drops a reply older than an update already heard', async () => {
@@ -153,7 +155,7 @@ describe('the newest state', () => {
     hear(after(2));
     await sent[0]!.reply(after(1));
 
-    expect(result.current.state.cluesRevealed).toBe(2);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 2 });
     expect(result.current.saving).toBe(false);
   });
 
@@ -164,7 +166,7 @@ describe('the newest state', () => {
 
     hear(after(1));
 
-    expect(result.current.state.cluesRevealed).toBe(2);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 2 });
   });
 
   it('takes a session read again only if it is newer', () => {
@@ -172,13 +174,13 @@ describe('the newest state', () => {
     hear(after(3));
 
     rerender(read(2));
-    expect(result.current.state.cluesRevealed).toBe(3);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 3 });
 
     rerender(read(4));
-    expect(result.current.state.cluesRevealed).toBe(4);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 4 });
     // And that's then what an update has to be newer than
     hear(after(3));
-    expect(result.current.state.cluesRevealed).toBe(4);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 4 });
   });
 });
 
@@ -197,7 +199,7 @@ describe("the host's actions", () => {
       }),
     );
     expect(result.current.failure).toBe('Every clue is already revealed.');
-    expect(result.current.state.cluesRevealed).toBe(1);
+    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
     expect(result.current.saving).toBe(false);
     expect(refetch).toHaveBeenCalledWith({ id: 'session-1' });
 

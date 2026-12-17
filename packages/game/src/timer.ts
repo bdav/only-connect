@@ -12,13 +12,9 @@ export type Timer = {
   startedAt: number | null;
 };
 
-/**
- * A Connections question's, waiting in full: the traditional 40 seconds
- * (plan.md §7.2), whatever the game's `timers` setting, as the host starts
- * it by hand until milestone 4 (#10).
- */
-export function newTimer(): Timer {
-  return { durationMs: 40_000, remainingMs: 40_000, startedAt: null };
+/** One waiting in full for the host to start it. */
+export function newTimer(durationMs: number): Timer {
+  return { durationMs, remainingMs: durationMs, startedAt: null };
 }
 
 /** What a timer has left `at` a time on the server's clock, in ms. */

@@ -1,12 +1,15 @@
 import {
-  applyAction,
-  canTake,
   hostActionSchema,
-  initialState,
-  reduce,
   refuseUndo,
   type HostAction,
   type LoggedAction,
+} from './hostActions.js';
+import { type PlayState } from './roundPlay.js';
+import {
+  applyAction,
+  canTake,
+  initialState,
+  reduce,
   type SessionState,
 } from './session.js';
 import { type GameSettings } from './settings.js';
@@ -18,11 +21,12 @@ import { type Snapshot } from './snapshot.js';
  * record of what happened (ADR-0002). States saved before they carried a
  * version have none.
  *
- * One from before teams is never replayed, at any version: `readState` lays
- * what it has over a fresh state. So a change that moves or renames a part,
- * rather than adding one, must carry that part over there too.
+ * One from before teams is never replayed, at any version:
+ * `fromBeforeTeams` lays what it has over a fresh state. So a change that
+ * moves or renames a part, rather than adding one, must carry that part over
+ * there too.
  */
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 
 /** A state as it's saved, with the version it was saved at. */
 export type StoredState = SessionState & { version: number };
@@ -52,6 +56,25 @@ export function storeState(state: SessionState): StoredState {
 }
 
 /**
+ * Brings a state from before teams up to date without its log, which may
+ * hold actions since dropped: it plays on from where it was, as nothing can
+ * have been scored. What it lacks it gains as a new session would.
+ */
+function fromBeforeTeams(snapshot: Snapshot, older: object): SessionState {
+  // Up to version 1 these lay beside the rest. They're Connections', which
+  // was all a session could play then
+  const { cluesRevealed, connectionRevealed, verdicts, ...rest } =
+    older as Partial<Omit<PlayState<'CONNECTIONS'>, 'roundType'>>;
+  const fresh = initialState(snapshot, []);
+  return {
+    ...fresh,
+    play: { ...fresh.play, cluesRevealed, connectionRevealed, verdicts },
+    // Its own `play`, if it's been saved since
+    ...rest,
+  } as SessionState;
+}
+
+/**
  * A stored session's state: as it was saved, or brought up to the current
  * version if it was saved at another. It saves nothing: the next action does.
  */
@@ -64,9 +87,7 @@ export function readState(session: StoredSession): SessionState {
   >;
   if (version === STATE_VERSION) return older as SessionState;
 
-  // From before teams, its log may hold actions since dropped, so it's never
-  // replayed: it plays on from where it was, as nothing can have been scored
-  if (older.teams.length === 0) return { ...initialState([]), ...older };
+  if (older.teams.length === 0) return fromBeforeTeams(snapshot, older);
   return reduce(snapshot, settings, older.teams, loggedActions(log));
 }
 

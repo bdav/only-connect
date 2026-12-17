@@ -57,20 +57,28 @@ export {
 } from './snapshot.js';
 export {
   InvalidActionError,
+  hostActionSchema,
+  type HostAction,
+  type LoggedAction,
+  type PlayAction,
+  type StateAction,
+} from './hostActions.js';
+export {
+  type PlayState,
+  type QuestionInPlay,
+  type QuestionView,
+  type Verdict,
+} from './roundPlay.js';
+export {
   applyAction,
   canTake,
   currentQuestion,
-  hostActionSchema,
   initialState,
   nextAction,
   reduce,
-  type HostAction,
-  type LoggedAction,
   type ScoringDecision,
   type SessionState,
-  type StateAction,
   type Team,
-  type Verdict,
 } from './session.js';
 export {
   readState,

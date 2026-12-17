@@ -14,7 +14,10 @@ vi.mock('@/lib/trpc', () => ({ trpc }));
 
 const text = (value: string) => ({ kind: 'text' as const, text: value });
 
-const view = (shown: Partial<PublicView> = {}): PublicView => ({
+/** What the audience gets while a Connections question is played. */
+type ConnectionsView = Extract<PublicView, { roundType: 'CONNECTIONS' }>;
+
+const view = (shown: Partial<ConnectionsView> = {}): ConnectionsView => ({
   round: 0,
   roundType: 'CONNECTIONS',
   question: 1,
@@ -30,7 +33,7 @@ const view = (shown: Partial<PublicView> = {}): PublicView => ({
   ...shown,
 });
 
-function watching(shown: Partial<PublicView>) {
+function watching(shown: Partial<ConnectionsView>) {
   trpc.sessions.watch.useSubscription.mockReturnValue({
     status: 'pending',
     data: view(shown),
@@ -189,7 +192,7 @@ describe('the audience screen', () => {
     let receive: (update: Update) => void;
 
     /** The screen, its clock `fast` ms ahead, as its first view arrives. */
-    function receiving(shown: Partial<PublicView>, fast = 0) {
+    function receiving(shown: Partial<ConnectionsView>, fast = 0) {
       vi.useFakeTimers({ now: serverTime + fast });
       trpc.sessions.watch.useSubscription.mockImplementation(
         function useUpdates(_, options: { onData: (update: Update) => void }) {

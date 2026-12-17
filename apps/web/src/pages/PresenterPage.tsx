@@ -1,10 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
   Copy,
-  Eye,
   EyeOff,
   RefreshCw,
   ShieldAlert,
@@ -19,10 +18,16 @@ import {
   hostActionSchema,
   nextAction,
   type HostAction,
+  type QuestionInPlay,
   type ScoringDecision,
   type SessionState,
   type StateAction,
 } from 'game';
+import {
+  ConnectionsJudging,
+  ConnectionsStepLabel,
+  ConnectionsToReveal,
+} from '@/components/ConnectionsPresenter';
 import TimerFace from '@/components/TimerFace';
 import { useHostedSession } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
@@ -59,20 +64,6 @@ export default function PresenterPage() {
   return <Presenter key={session.data.id} session={session.data} />;
 }
 
-/** The main button's label for the step it takes. */
-function stepLabel(action: HostAction | null, state: SessionState) {
-  switch (action?.type) {
-    case 'REVEAL_CLUE':
-      return `Reveal clue ${state.cluesRevealed + 1}`;
-    case 'REVEAL_CONNECTION':
-      return 'Reveal connection';
-    case 'NEXT_QUESTION':
-      return 'Next question';
-    default:
-      return 'End of the round';
-  }
-}
-
 function Presenter({ session }: { session: PresenterSession }) {
   const {
     state,
@@ -87,22 +78,10 @@ function Presenter({ session }: { session: PresenterSession }) {
   const { snapshot, settings } = session;
   const round = snapshot.rounds[state.round]!;
   const question = currentQuestion(snapshot, state);
-  const { clues, connection, explanation } = question.content;
   const step = nextAction(snapshot, settings, state);
 
   const can = (action: HostAction) =>
     !saving && canTake(snapshot, settings, state, action, clock.now());
-
-  /** The press that toggles a clue: only the next one out, or the latest. */
-  function clueToggle(index: number): HostAction | null {
-    if (index === state.cluesRevealed) return { type: 'REVEAL_CLUE' };
-    if (index === state.cluesRevealed - 1) return { type: 'HIDE_CLUE' };
-    return null;
-  }
-
-  const connectionToggle: HostAction = state.connectionRevealed
-    ? { type: 'HIDE_CONNECTION' }
-    : { type: 'REVEAL_CONNECTION' };
 
   return (
     <>
@@ -142,7 +121,7 @@ function Presenter({ session }: { session: PresenterSession }) {
             disabled={!step || saving}
             className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
           >
-            {stepLabel(step, state)}
+            <StepLabel step={step} question={question} />
           </button>
         )}
       </div>
@@ -157,67 +136,13 @@ function Presenter({ session }: { session: PresenterSession }) {
       {covered ? (
         <Cover onUncover={() => setCovered(false)} />
       ) : (
-        <>
-          <ol aria-label="Clues" className="mt-6 grid gap-3 sm:grid-cols-4">
-            {clues.map((clue, index) => {
-              const toggle = clueToggle(index);
-              return (
-                <li key={index}>
-                  <Revealable
-                    revealed={index < state.cluesRevealed}
-                    label={`Clue ${index + 1}: ${clue.text}`}
-                    onToggle={
-                      toggle && can(toggle) ? () => take(toggle) : undefined
-                    }
-                  >
-                    <span className="text-xs text-neutral-500">
-                      Clue {index + 1}
-                    </span>
-                    <span className="text-lg font-medium">{clue.text}</span>
-                  </Revealable>
-                </li>
-              );
-            })}
-          </ol>
-
-          <section aria-labelledby="connection" className="mt-3">
-            <Revealable
-              revealed={state.connectionRevealed}
-              label={`Connection: ${connection}`}
-              onToggle={
-                can(connectionToggle) ? () => take(connectionToggle) : undefined
-              }
-            >
-              <h2 id="connection" className="text-xs text-neutral-500">
-                Connection
-              </h2>
-              <span className="text-lg font-semibold">{connection}</span>
-            </Revealable>
-          </section>
-
-          <section
-            aria-labelledby="explanation"
-            className="mt-3 rounded-md bg-amber-50 p-3"
-          >
-            <div className="flex items-baseline gap-2 text-xs text-neutral-600">
-              <h2 id="explanation">Explanation</h2>
-              <span className="inline-flex items-center gap-1">
-                <EyeOff className="size-3.5" aria-hidden />
-                Only you see this
-              </span>
-            </div>
-            {explanation.trim() ? (
-              <p className="mt-1">{explanation}</p>
-            ) : (
-              <p className="mt-1 text-neutral-500">No explanation</p>
-            )}
-          </section>
-        </>
+        <QuestionToReveal question={question} can={can} take={take} />
       )}
 
       {state.teams.length > 0 && (
         <Scores
           state={state}
+          question={question}
           can={can}
           take={take}
           outcome={(action) => {
@@ -244,6 +169,61 @@ function Presenter({ session }: { session: PresenterSession }) {
       />
     </>
   );
+}
+
+/**
+ * What the host sees of the question and what reveals it, by its round type.
+ * With no default, so one joining SESSION_ROUND_TYPES needs its own case in
+ * each switch here to typecheck.
+ */
+function QuestionToReveal({
+  question,
+  can,
+  take,
+}: {
+  question: QuestionInPlay;
+  can: (action: HostAction) => boolean;
+  take: (action: HostAction) => Promise<void>;
+}): ReactElement {
+  switch (question.roundType) {
+    case 'CONNECTIONS':
+      return <ConnectionsToReveal question={question} can={can} take={take} />;
+  }
+}
+
+/** Judging a team's answer, by the question's round type. */
+function Judging({
+  question,
+  ...judging
+}: {
+  question: QuestionInPlay;
+  teamId: string;
+  can: (action: HostAction) => boolean;
+  take: (action: HostAction) => Promise<void>;
+  outcome: (action: StateAction) => SessionState | null;
+  /** What else the host can give the team, beside its controls */
+  children: ReactNode;
+}): ReactElement {
+  switch (question.roundType) {
+    case 'CONNECTIONS':
+      return <ConnectionsJudging play={question.play} {...judging} />;
+  }
+}
+
+/** What the main button says it does: a step of the question's, or after it. */
+function StepLabel({
+  step,
+  question,
+}: {
+  step: HostAction | null;
+  question: QuestionInPlay;
+}): ReactElement {
+  if (!step) return <>End of the round</>;
+  if (step.type === 'NEXT_QUESTION') return <>Next question</>;
+  switch (question.roundType) {
+    case 'CONNECTIONS':
+      return <ConnectionsStepLabel step={step} play={question.play} />;
+  }
 }
 
 /**
@@ -352,11 +332,13 @@ function QuestionTimer({
  */
 function Scores({
   state,
+  question,
   can,
   take,
   outcome,
 }: {
   state: SessionState;
+  question: QuestionInPlay;
   can: (action: HostAction) => boolean;
   take: (action: HostAction) => Promise<void>;
   /** The state an action would lead to, or null if it can't be taken now */
@@ -368,88 +350,62 @@ function Scores({
         Scores
       </h2>
       <ul className="mt-2 grid gap-3 sm:grid-cols-2">
-        {state.teams.map((team) => {
-          const verdict = state.verdicts.find((v) => v.teamId === team.id);
-          const judge = (correct: boolean): StateAction => ({
-            type: 'JUDGE_ANSWER',
-            teamId: team.id,
-            correct,
-          });
-          // What the engine would score it, so the rules live in one place
-          const points = outcome(judge(true))?.verdicts.at(-1)?.points;
-          return (
-            <li key={team.id}>
-              <div
-                role="group"
-                aria-label={team.name}
-                className="rounded-md border border-neutral-200 p-3"
-              >
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-lg font-medium break-all">
-                    {team.name}
-                  </span>
-                  <span className="text-3xl font-semibold tabular-nums">
-                    {team.score}
-                  </span>
-                </div>
-                <p className="min-h-5 text-sm text-neutral-600">
-                  {verdict &&
-                    (verdict.correct
-                      ? `Right this question, +${verdict.points}`
-                      : 'Wrong this question')}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                  <button
-                    type="button"
-                    onClick={() => void take(judge(true))}
-                    disabled={!can(judge(true))}
-                    className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
-                  >
-                    Right{points !== undefined && ` +${points}`}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void take(judge(false))}
-                    disabled={!can(judge(false))}
-                    className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800 disabled:opacity-40 disabled:hover:bg-red-700"
-                  >
-                    Wrong
-                  </button>
-                  <PointsByHand
-                    label={`Points for ${team.name}`}
-                    buttonLabel="Award"
-                    initialPoints="1"
-                    min={1}
-                    action={(points) => ({
-                      type: 'AWARD_POINTS',
-                      teamId: team.id,
-                      points,
-                    })}
-                    can={can}
-                    take={take}
-                  />
-                </div>
-                <div className="mt-2 flex text-sm">
-                  <PointsByHand
-                    label={`Correction for ${team.name}`}
-                    // Not "Correct", which reads as judging the answer right
-                    buttonLabel="Make correction"
-                    initialPoints=""
-                    placeholder="±"
-                    min={-100}
-                    action={(points) => ({
-                      type: 'CORRECT_SCORE',
-                      teamId: team.id,
-                      points,
-                    })}
-                    can={can}
-                    take={take}
-                  />
-                </div>
+        {state.teams.map((team) => (
+          <li key={team.id}>
+            <div
+              role="group"
+              aria-label={team.name}
+              className="rounded-md border border-neutral-200 p-3"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-lg font-medium break-all">
+                  {team.name}
+                </span>
+                <span className="text-3xl font-semibold tabular-nums">
+                  {team.score}
+                </span>
               </div>
-            </li>
-          );
-        })}
+              <Judging
+                question={question}
+                teamId={team.id}
+                can={can}
+                take={take}
+                outcome={outcome}
+              >
+                <PointsByHand
+                  label={`Points for ${team.name}`}
+                  buttonLabel="Award"
+                  initialPoints="1"
+                  min={1}
+                  action={(points) => ({
+                    type: 'AWARD_POINTS',
+                    teamId: team.id,
+                    points,
+                  })}
+                  can={can}
+                  take={take}
+                />
+              </Judging>
+              <div className="mt-2 flex text-sm">
+                <PointsByHand
+                  label={`Correction for ${team.name}`}
+                  // Not "Correct", which reads as judging the answer right
+                  buttonLabel="Make correction"
+                  initialPoints=""
+                  placeholder="±"
+                  min={-100}
+                  action={(points) => ({
+                    type: 'CORRECT_SCORE',
+                    teamId: team.id,
+                    points,
+                  })}
+                  can={can}
+                  take={take}
+                />
+              </div>
+            </div>
+          </li>
+        ))}
       </ul>
       <RecentDecisions state={state} can={can} take={take} />
     </section>
@@ -727,85 +683,5 @@ function Cover({ onUncover }: { onUncover: () => void }) {
         Show clues and answers
       </button>
     </div>
-  );
-}
-
-/**
- * Something the host always sees, marked by whether the room has too.
- * Pressing it shows or hides it, when that can be done now.
- */
-function Revealable({
-  revealed,
-  label,
-  onToggle,
-  children,
-}: {
-  revealed: boolean;
-  label: string;
-  onToggle?: () => void;
-  children: ReactNode;
-}) {
-  const look = `flex h-full w-full flex-col gap-1 rounded-md border p-3 text-left ${
-    revealed
-      ? 'border-neutral-900 bg-white'
-      : 'border-dashed border-neutral-300 bg-neutral-50 text-neutral-500'
-  }`;
-  // Pressable ones say what pressing does while hovered or focused, in the
-  // status's place, so the card never changes size
-  const swap = onToggle
-    ? 'group-hover:hidden group-focus-visible:hidden'
-    : undefined;
-  const status = (
-    <span className="mt-auto pt-1 text-xs">
-      <span className={`inline-flex items-center gap-1 ${swap ?? ''}`}>
-        {revealed ? (
-          <>
-            <Eye className="size-3.5" aria-hidden />
-            Revealed
-          </>
-        ) : (
-          <>
-            <EyeOff className="size-3.5" aria-hidden />
-            Hidden
-          </>
-        )}
-      </span>
-      {onToggle && (
-        <span className="hidden items-center gap-1 text-neutral-950 group-hover:inline-flex group-focus-visible:inline-flex">
-          {revealed ? (
-            <>
-              <EyeOff className="size-3.5" aria-hidden />
-              Hide from the room
-            </>
-          ) : (
-            <>
-              <Eye className="size-3.5" aria-hidden />
-              Show to the room
-            </>
-          )}
-        </span>
-      )}
-    </span>
-  );
-
-  if (!onToggle) {
-    return (
-      <div className={look}>
-        {children}
-        {status}
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={revealed}
-      onClick={onToggle}
-      className={`${look} group cursor-pointer hover:border-solid hover:border-neutral-900 hover:shadow-sm`}
-    >
-      {children}
-      {status}
-    </button>
   );
 }

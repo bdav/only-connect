@@ -29,7 +29,7 @@ export type Snapshot = {
 };
 
 /** Passed by a question a session can take: playable, of a type it plays. */
-const snapshotQuestionSchema: z.ZodType<SnapshotQuestion> = z.union(
+const snapshotQuestionSchema = z.union(
   SESSION_ROUND_TYPES.map((roundType) =>
     z.object({
       id: z.string(),
@@ -38,7 +38,8 @@ const snapshotQuestionSchema: z.ZodType<SnapshotQuestion> = z.union(
       content: ROUND_CONTENT[roundType].playableSchema,
     }),
   ),
-);
+  // `map` can't type each round type with its own content, but they are
+) as unknown as z.ZodType<SnapshotQuestion>;
 
 /** A Snapshot as it's stored, checked as it's read. */
 export const snapshotSchema: z.ZodType<Snapshot> = z.object({

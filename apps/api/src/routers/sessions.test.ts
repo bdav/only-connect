@@ -144,7 +144,7 @@ describe('playing a session', () => {
 
     const { id } = await sessions.start({ gameId, ...twoTeams });
     expect(await sessions.act({ id, action: revealClue })).toMatchObject({
-      state: { cluesRevealed: 1 },
+      state: { play: { cluesRevealed: 1 } },
     });
     await sessions.act({ id, action: revealClue });
     expect(
@@ -153,13 +153,12 @@ describe('playing a session', () => {
       state: {
         round: 0,
         question: 0,
-        cluesRevealed: 2,
-        connectionRevealed: true,
+        play: { cluesRevealed: 2, connectionRevealed: true },
       },
     });
     expect(
       await sessions.act({ id, action: { type: 'NEXT_QUESTION' } }),
-    ).toMatchObject({ state: { question: 1, cluesRevealed: 0 } });
+    ).toMatchObject({ state: { question: 1, play: { cluesRevealed: 0 } } });
   });
 
   it('shows the same state when the presenter reloads', async () => {
@@ -630,7 +629,7 @@ describe('the question timer', () => {
       await sessions.act({ id, action: { type: 'START_TIMER' } }),
     ).toMatchObject({
       state: {
-        cluesRevealed: 1,
+        play: { cluesRevealed: 1 },
         timer: { remainingMs: 40_000, startedAt: expect.any(Number) },
         timerShown: true,
       },
@@ -664,7 +663,11 @@ describe('a session saved by an older version', () => {
     expect(current).toEqual(expect.any(Number));
     const { state: revealed } = await sessions.act({ id, action: revealClue });
     // A version the engine has never had, holding what only a replay can fix
-    const older = { ...(await savedState(id)), version: -1, cluesRevealed: 3 };
+    const older = {
+      ...(await savedState(id)),
+      version: -1,
+      play: { ...revealed.play, cluesRevealed: 3 },
+    };
     await prisma.gameSession.update({ where: { id }, data: { state: older } });
 
     expect((await sessions.get({ id })).state).toEqual(revealed);
@@ -673,12 +676,15 @@ describe('a session saved by an older version', () => {
     const nextView = await following(
       callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
     );
-    expect((await nextView()).clues).toEqual([text('Mercury')]);
+    expect(await nextView()).toMatchObject({ clues: [text('Mercury')] });
     expect(await savedState(id)).toEqual(older);
 
     const { state: next } = await sessions.act({ id, action: revealClue });
 
-    expect(next).toEqual({ ...revealed, cluesRevealed: 2 });
+    expect(next).toEqual({
+      ...revealed,
+      play: { ...revealed.play, cluesRevealed: 2 },
+    });
     expect(await savedState(id)).toEqual({ ...next, version: current });
   });
 });
@@ -728,7 +734,7 @@ describe('a session saved before its state listed scoring decisions', () => {
 
     expect((await sessions.get({ id })).state.decisions).toEqual([]);
     expect(await sessions.act({ id, action: revealClue })).toMatchObject({
-      state: { cluesRevealed: 1, decisions: [] },
+      state: { play: { cluesRevealed: 1 }, decisions: [] },
     });
   });
 });
@@ -752,7 +758,9 @@ describe('refusing an action', () => {
         message: 'Every clue is already revealed.',
       }),
     );
-    expect((await sessions.get({ id })).state.cluesRevealed).toBe(4);
+    expect((await sessions.get({ id })).state.play).toMatchObject({
+      cluesRevealed: 4,
+    });
     expect(await prisma.sessionAction.count({ where: { sessionId: id } })).toBe(
       4,
     );
@@ -772,7 +780,9 @@ describe('refusing an action', () => {
     );
 
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(4);
-    expect((await sessions.get({ id })).state.cluesRevealed).toBe(4);
+    expect((await sessions.get({ id })).state.play).toMatchObject({
+      cluesRevealed: 4,
+    });
     expect(
       (
         await prisma.sessionAction.findMany({
@@ -900,8 +910,8 @@ describe('privacy', () => {
       );
     }
     expect(
-      (await callerFor(author).sessions.get({ id })).state.cluesRevealed,
-    ).toBe(0);
+      (await callerFor(author).sessions.get({ id })).state.play,
+    ).toMatchObject({ cluesRevealed: 0 });
   });
 
   it('needs someone signed in', async () => {
@@ -986,13 +996,13 @@ describe('the audience screen', () => {
     await nextView();
 
     await sessions.act({ id, action: revealClue });
-    expect((await nextView()).clues).toEqual([text('Mercury')]);
+    expect(await nextView()).toMatchObject({ clues: [text('Mercury')] });
     await sessions.act({ id, action: { type: 'HIDE_CLUE' } });
-    expect((await nextView()).clues).toEqual([]);
+    expect(await nextView()).toMatchObject({ clues: [] });
     await sessions.act({ id, action: { type: 'REVEAL_CONNECTION' } });
-    expect((await nextView()).connection).toBe('Rocky planets');
+    expect(await nextView()).toMatchObject({ connection: 'Rocky planets' });
     await sessions.act({ id, action: { type: 'HIDE_CONNECTION' } });
-    expect((await nextView()).connection).toBeNull();
+    expect(await nextView()).toMatchObject({ connection: null });
   });
 
   it('never sends a hidden clue, the connection before it is out, or the explanation', async () => {
@@ -1080,8 +1090,10 @@ describe("the presenter's updates", () => {
       state: expect.objectContaining({
         round: 0,
         question: 0,
-        cluesRevealed: 0,
-        connectionRevealed: false,
+        play: expect.objectContaining({
+          cluesRevealed: 0,
+          connectionRevealed: false,
+        }),
       }),
       sequence: 0,
       audienceIdentifier,
@@ -1092,8 +1104,10 @@ describe("the presenter's updates", () => {
       state: expect.objectContaining({
         round: 0,
         question: 0,
-        cluesRevealed: 1,
-        connectionRevealed: false,
+        play: expect.objectContaining({
+          cluesRevealed: 1,
+          connectionRevealed: false,
+        }),
       }),
       sequence: 1,
       serverTime: expect.any(Number),
@@ -1117,7 +1131,7 @@ describe("the presenter's updates", () => {
         action: revealClue,
       });
 
-      expect(state.cluesRevealed).toBe(sequence);
+      expect(state.play).toMatchObject({ cluesRevealed: sequence });
       expect(numbered).toEqual({ sequence });
       expect(await nextUpdate()).toMatchObject({ state, sequence });
       expect(await sessions.get({ id })).toMatchObject({ state, sequence });
@@ -1130,7 +1144,7 @@ describe("the presenter's updates", () => {
 
     const reopened = await following(sessions.updates({ id }));
     expect(await reopened()).toMatchObject({
-      state: { cluesRevealed: 2 },
+      state: { play: { cluesRevealed: 2 } },
       sequence: 2,
     });
   });
