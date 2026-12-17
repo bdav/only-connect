@@ -5,6 +5,7 @@ import {
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
   playsInSessions,
+  sessionLeavesOut,
   sessionRounds,
   type GameReadiness,
   type SessionTeams,
@@ -326,6 +327,7 @@ function Builder({
               lastTeams={
                 sessions.data?.[0]?.teams.map((team) => team.name) ?? []
               }
+              leftOut={sessionLeavesOut(shownRounds)}
               onStart={(teams) => void start(teams)}
               onCancel={() => setSettingUpTeams(false)}
               starting={starting}

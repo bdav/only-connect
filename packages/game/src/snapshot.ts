@@ -71,6 +71,39 @@ export function sessionRounds<
   });
 }
 
+/** A question a session leaves out, and why, as the host is told. */
+export type LeftOut = { codename: string } & (
+  { why: 'OUT_OF_PLACE'; roundType: RoundType } | { why: 'INCOMPLETE' }
+);
+
+/**
+ * The questions starting a session leaves out of the rounds it plays, by
+ * `sessionRounds`' rules, each once, in game order, and why: in a round of
+ * another type than theirs, or not Ready yet. Rounds of a type sessions
+ * can't play yet aren't named, as the builder says so of the round.
+ * Milestone 4's Pre-flight will grow from it.
+ */
+export function sessionLeavesOut(
+  rounds: {
+    type: RoundType;
+    questions: { codename: string; roundType: RoundType; playable: boolean }[];
+  }[],
+): LeftOut[] {
+  const leftOut = new Map<string, LeftOut>();
+  for (const round of rounds) {
+    if (!playsInSessions(round.type)) continue;
+    for (const { codename, roundType, playable } of round.questions) {
+      if (leftOut.has(codename)) continue;
+      if (!fitsRound(round, { roundType })) {
+        leftOut.set(codename, { codename, why: 'OUT_OF_PLACE', roundType });
+      } else if (!playable) {
+        leftOut.set(codename, { codename, why: 'INCOMPLETE' });
+      }
+    }
+  }
+  return [...leftOut.values()];
+}
+
 /** A game's rounds of questions as they are now. */
 export type RoundToSnapshot = {
   type: RoundType;

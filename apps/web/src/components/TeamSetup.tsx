@@ -4,8 +4,10 @@ import {
   TEAM_NAME_MAX,
   sessionTeamsSchema,
   type GameSettings,
+  type LeftOut,
   type SessionTeams,
 } from 'game';
+import { QUESTION_OF_TYPE } from '@/lib/questionLabels';
 
 type Competition = GameSettings['competition'];
 
@@ -20,20 +22,29 @@ const SUGGESTED: Record<Competition, string[]> = {
   COMPETITIVE: ['Team 1', 'Team 2'],
 };
 
+/** Why a session leaves a question out, as the host reads it. */
+const why = (left: LeftOut) =>
+  left.why === 'OUT_OF_PLACE'
+    ? `now ${QUESTION_OF_TYPE[left.roundType]}`
+    : 'not Ready yet';
+
 /**
  * Sets up a session's teams before it starts: playing together as one
  * team, or two teams competing, and their names, starting from the teams
- * that last played the game, if any. Tracked players come in
- * milestone 8.
+ * that last played the game, if any, and names any questions it will leave
+ * out, without stopping it starting. Tracked players come in milestone 8.
  */
 export function TeamSetup({
   lastTeams,
+  leftOut,
   onStart,
   onCancel,
   starting,
 }: {
   /** The names of the game's latest session's teams, none before there's one */
   lastTeams: string[];
+  /** What starting now leaves out, as the engine's `sessionLeavesOut` says */
+  leftOut: LeftOut[];
   onStart: (teams: SessionTeams) => void;
   onCancel: () => void;
   starting: boolean;
@@ -113,6 +124,12 @@ export function TeamSetup({
         })}
       </div>
       {problem && <p className="mt-2 text-sm text-red-700">{problem}</p>}
+      {leftOut.length > 0 && (
+        <p className="mt-4 text-sm text-neutral-600">
+          Left out of this session:{' '}
+          {leftOut.map((left) => `${left.codename}, ${why(left)}`).join('; ')}.
+        </p>
+      )}
 
       <div className="mt-6 flex justify-end gap-2">
         <button

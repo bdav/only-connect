@@ -461,6 +461,49 @@ describe('GameBuilderPage', () => {
       expect(startSession).not.toHaveBeenCalled();
     });
 
+    /** The game holding these questions in one Connections round. */
+    function holding(...questions: object[]) {
+      trpc.games.get.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: {
+          id: 'game-1',
+          name: 'Friday night',
+          rounds: [{ type: 'CONNECTIONS', questions }],
+        },
+      });
+      trpc.questions.list.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: questions,
+      });
+    }
+
+    it('names what the session will leave out, and why, above Start playing', async () => {
+      const badger = {
+        ...question('q-badger', 'Swift Badger'),
+        roundType: 'SEQUENCES' as const,
+      };
+      holding(otter, badger, yak);
+      await openSetup();
+
+      expect(
+        within(dialog()!).getByText(/Left out of this session/),
+      ).toHaveTextContent(
+        'Left out of this session: Swift Badger, now a Sequence; Calm Yak, not Ready yet.',
+      );
+      expect(
+        within(dialog()!).getByRole('button', { name: 'Start playing' }),
+      ).toBeEnabled();
+    });
+
+    it('names nothing when the session takes every question', async () => {
+      holding(otter, toucan);
+      await openSetup();
+
+      expect(within(dialog()!).queryByText(/Left out/)).not.toBeInTheDocument();
+    });
+
     it('is only ever opened by Start session, never closed', async () => {
       const user = await openSetup();
 

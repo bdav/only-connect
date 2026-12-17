@@ -58,9 +58,11 @@ export {
   type GameSettings,
 } from './settings.js';
 export {
+  sessionLeavesOut,
   sessionRounds,
   snapshotSchema,
   takeSnapshot,
+  type LeftOut,
   type RoundToSnapshot,
   type Snapshot,
   type SnapshotQuestion,

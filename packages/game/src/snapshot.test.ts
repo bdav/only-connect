@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  sessionLeavesOut,
   sessionRounds,
   snapshotSchema,
   takeSnapshot,
@@ -130,6 +131,75 @@ describe('which rounds a session takes', () => {
       expect(takeSnapshot(rounds).rounds.length > 0).toBe(startable);
     },
   );
+});
+
+describe('what a session leaves out', () => {
+  const ready = (codename: string) => ({
+    codename,
+    roundType: 'CONNECTIONS' as RoundType,
+    playable: true,
+  });
+  const draft = (codename: string) => ({ ...ready(codename), playable: false });
+  const sequence = (codename: string) => ({
+    ...ready(codename),
+    roundType: 'SEQUENCES' as RoundType,
+  });
+
+  it('names the questions out of place, with their type, and those not Ready, in game order, each once', () => {
+    expect(
+      sessionLeavesOut([
+        {
+          type: 'CONNECTIONS',
+          questions: [ready('Calm Yak'), sequence('Seed Alpha')],
+        },
+        {
+          type: 'CONNECTIONS',
+          questions: [draft('Swift Badger'), sequence('Seed Alpha')],
+        },
+      ]),
+    ).toEqual([
+      { codename: 'Seed Alpha', why: 'OUT_OF_PLACE', roundType: 'SEQUENCES' },
+      { codename: 'Swift Badger', why: 'INCOMPLETE' },
+    ]);
+  });
+
+  it('gives being out of place as the reason for a draft out of place', () => {
+    expect(
+      sessionLeavesOut([
+        {
+          type: 'CONNECTIONS',
+          questions: [{ ...sequence('Seed Alpha'), playable: false }],
+        },
+      ]),
+    ).toEqual([
+      { codename: 'Seed Alpha', why: 'OUT_OF_PLACE', roundType: 'SEQUENCES' },
+    ]);
+  });
+
+  it("names nothing in rounds sessions can't play yet, which say so themselves", () => {
+    expect(
+      sessionLeavesOut([
+        {
+          type: 'MISSING_VOWELS',
+          questions: [
+            {
+              codename: 'Brave Otter',
+              roundType: 'MISSING_VOWELS',
+              playable: false,
+            },
+          ],
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('names nothing when the session takes everything', () => {
+    expect(
+      sessionLeavesOut([
+        { type: 'CONNECTIONS', questions: [ready('Calm Yak')] },
+      ]),
+    ).toEqual([]);
+  });
 });
 
 describe('a stored Snapshot', () => {
