@@ -12,7 +12,7 @@ const WHAT_MOVES: Partial<Record<SupportedRoundType, string>> = {
     'Its clues stay in their places: the 4th item becomes the 4th clue, and the rule the connection.',
 };
 
-const games = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+const listOf = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
 /**
  * Asks before converting a question to another round type, in a dialog,
@@ -57,10 +57,10 @@ export function ConfirmConvert({
         {holding.isPending
           ? "Checking which games it's in…"
           : !holding.data
-            ? "Couldn't check which games it's in."
+            ? "Couldn't check which games it's in, so it can't be changed yet. Cancel, then try again."
             : holding.data.length === 0
               ? "It isn't in any game."
-              : `It's in ${games.format(
+              : `It's in ${listOf.format(
                   holding.data.map(
                     (game) => game.name.trim() || 'Untitled game',
                   ),
@@ -85,7 +85,8 @@ export function ConfirmConvert({
         <button
           type="button"
           onClick={() => void convert()}
-          disabled={converting || holding.isPending}
+          // Only once the games it's in have been named
+          disabled={converting || !holding.data}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
           {converting ? 'Changing…' : 'Change'}

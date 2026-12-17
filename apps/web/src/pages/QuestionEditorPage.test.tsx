@@ -1045,6 +1045,24 @@ describe('converting between Connections and Sequences', () => {
     );
   });
 
+  it("can't convert until it knows which games hold it, saying when it couldn't find out", async () => {
+    trpc.questions.gamesHolding.useQuery.mockReturnValue({
+      isPending: false,
+      isError: true,
+      data: undefined,
+    });
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      "Couldn't check which games it's in, so it can't be changed yet.",
+    );
+    expect(screen.getByRole('button', { name: 'Change' })).toBeDisabled();
+  });
+
   it('saves the latest edit before converting', async () => {
     saveQuestion.mockResolvedValue({ playable: true });
     const user = renderEditor();
