@@ -142,17 +142,6 @@ export function wallRows(play: Pick<WallPlay, 'found' | 'solutionShown'>) {
   return solutionShown ? [...found, ...groupsLeft(found)] : found;
 }
 
-/**
- * Every group in the order the host lists them: those laid out, in their
- * rows, then the rest.
- */
-export function wallGroupsInOrder(
-  play: Pick<WallPlay, 'found' | 'solutionShown'>,
-) {
-  const rows = wallRows(play);
-  return [...rows, ...groupsLeft(rows)];
-}
-
 /** The places of a group's tiles in the layout, in its clues' order. */
 export function wallGroupPlaces(layout: WallTile[], group: number) {
   return [...layout.keys()]
@@ -176,7 +165,7 @@ export function wallTilesLeft(
  * revealed, once every group is laid out, or null before then and after the
  * last is out.
  */
-export function wallGroupAsked(
+function wallGroupAsked(
   play: Pick<WallPlay, 'found' | 'solutionShown' | 'connectionsRevealed'>,
 ): number | null {
   const rows = wallRows(play);

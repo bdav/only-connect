@@ -1,7 +1,6 @@
+import { useState } from 'react';
 import {
-  wallGroupAsked,
   wallGroupPlaces,
-  wallGroupsInOrder,
   wallRows,
   wallTileText,
   wallTilesLeft,
@@ -13,7 +12,7 @@ import {
   type SessionState,
   type StateAction,
 } from 'game';
-import { AnswerJudging } from '@/components/HostQuestion';
+import { ModalDialog } from '@/components/ModalDialog';
 import { Revealable } from '@/components/Revealable';
 import { SlidingTiles } from '@/components/SlidingTiles';
 import { type HostControls } from '@/lib/hostControls';
@@ -38,21 +37,27 @@ function mistakes({ failedAttempts, lives }: WallPlay) {
   return `${attempts} · ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
 }
 
+/** Points with their sign. */
+const signed = (points: number) => (points < 0 ? `−${-points}` : `+${points}`);
+
 /**
  * A Connecting Wall for the host: who plays it, chosen before it's shown,
  * then its tiles to select as the team says, the groups found locked into
- * rows, labelled by the order found, and every group's connection and
- * explanation, which the host reveals to the room in turn once the wall is
- * done.
+ * rows, labelled by the order found. Once every group is laid out, each row
+ * holds its connection and explanation, and the playing team's connection
+ * is judged there, in the rows' order, which reveals it to the room.
  */
 export function WallToReveal({
   question,
   teams,
   can,
   take,
+  outcome,
 }: HostControls & {
   question: QuestionInPlay<'WALL'>;
   teams: readonly PlayTeam[];
+  /** The state an action would lead to, or null if it can't be taken now */
+  outcome: (action: StateAction) => SessionState | null;
 }) {
   const { groups } = question.content;
   const { layout, play } = question;
@@ -61,6 +66,11 @@ export function WallToReveal({
     wallTileText(question.content, layout, place);
   const left = wallTilesLeft(layout, play);
   const showSolution: HostAction = { type: 'SHOW_SOLUTION' };
+  const [asking, setAsking] = useState(false);
+  const [showing, setShowing] = useState(false);
+  const playingTeam = teams.find((team) => team.id === play.teamId);
+  // Named once every group is laid out, the playing team's alone
+  const judging = rows.length === 4 && play.teamId !== null;
 
   return (
     <>
@@ -111,7 +121,12 @@ export function WallToReveal({
           {play.shown && left.length > 0 && !play.frozen && (
             <button
               type="button"
-              onClick={() => void take(showSolution)}
+              onClick={(event) => {
+                // Safari doesn't focus a clicked button, which the dialog
+                // gives the focus back to
+                event.currentTarget.focus();
+                setAsking(true);
+              }}
               disabled={!can(showSolution)}
               className="ml-auto rounded-md px-2 py-1 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
             >
@@ -149,6 +164,25 @@ export function WallToReveal({
                   </li>
                 ))}
               </ul>
+              {judging && (
+                <ConnectionInRow
+                  name={`Group ${order + 1}`}
+                  group={groups[group]!}
+                  revealed={order < play.connectionsRevealed}
+                  judge={(correct) => ({
+                    type: 'JUDGE_CONNECTION',
+                    teamId: play.teamId!,
+                    group,
+                    correct,
+                  })}
+                  verdict={play.verdicts.find(
+                    (verdict) => verdict.group === group,
+                  )}
+                  can={can}
+                  take={take}
+                  outcome={outcome}
+                />
+              )}
             </div>
           ))}
           {left.length > 0 && (
@@ -186,82 +220,113 @@ export function WallToReveal({
         </SlidingTiles>
       </section>
 
-      <ol aria-label="Connections" className="mt-4 grid gap-3 sm:grid-cols-2">
-        {wallGroupsInOrder(play).map((group, order) => {
-          const { connection, explanation, clues } = groups[group]!;
-          const laidOut = order < rows.length;
-          const name = laidOut ? `Group ${order + 1}` : 'Not found yet';
-          const toggle: HostAction | null = !laidOut
-            ? null
-            : order === play.connectionsRevealed
-              ? { type: 'REVEAL_CONNECTION' }
-              : order === play.connectionsRevealed - 1
-                ? { type: 'HIDE_CONNECTION' }
-                : null;
-          return (
-            // Two rows, so the card fills what's left above the explanation
-            <li key={group} className="grid grid-rows-[1fr_auto]">
-              <Revealable
-                revealed={order < play.connectionsRevealed}
-                label={`${name}'s connection: ${connection}`}
-                onToggle={
-                  toggle && can(toggle) ? () => void take(toggle) : undefined
-                }
-              >
-                <span className="text-xs text-neutral-500">{name}</span>
-                <span className="text-sm">
-                  {clues.map((clue) => clue.text).join(' · ')}
-                </span>
-                <span className="text-lg font-medium">{connection}</span>
-              </Revealable>
-              <p className="mt-1 rounded-md bg-amber-50 p-2 text-sm">
-                <span className="text-xs text-neutral-600">
-                  Explanation, only you see this:{' '}
-                </span>
-                {explanation.trim() || (
-                  <span className="text-neutral-500">None</span>
-                )}
-              </p>
-            </li>
-          );
-        })}
-      </ol>
+      {asking && (
+        <ModalDialog
+          title="Show the solution?"
+          onClose={() => setAsking(false)}
+          busy={showing}
+        >
+          <p className="mt-2 text-neutral-700">
+            This ends play on the wall for {playingTeam?.name ?? 'the team'},
+            and lays out the rest of its groups for nothing.
+          </p>
+          {/* Cancel first, so the dialog opens with the focus on it */}
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAsking(false)}
+              disabled={showing}
+              className="rounded-md px-4 py-2 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowing(true);
+                void take(showSolution).finally(() => {
+                  setShowing(false);
+                  setAsking(false);
+                });
+              }}
+              disabled={showing || !can(showSolution)}
+              className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
+            >
+              Show solution
+            </button>
+          </div>
+        </ModalDialog>
+      )}
     </>
   );
 }
 
 /**
- * Judging the playing team's connection for the group being asked, in the
- * order the rows are laid out: nothing for any other team.
+ * A row's connection and explanation, which only the host sees until it's
+ * out, and the playing team's judgement of it: Correct or Incorrect, either
+ * of which reveals it, or what it was judged.
  */
-export function WallJudging({
-  question,
-  teamId,
-  ...judging
+function ConnectionInRow({
+  name,
+  group,
+  revealed,
+  judge,
+  verdict,
+  can,
+  take,
+  outcome,
 }: HostControls & {
-  question: QuestionInPlay<'WALL'>;
-  teamId: string;
+  name: string;
+  group: { connection: string; explanation: string };
+  revealed: boolean;
+  judge: (correct: boolean) => StateAction;
+  verdict: { correct: boolean; points: number } | undefined;
   outcome: (action: StateAction) => SessionState | null;
 }) {
-  const { play } = question;
-  if (teamId !== play.teamId) return null;
-  const asked = wallGroupAsked(play);
+  // What the engine would score it, bonus included, so the rules live there
+  const right = outcome(judge(true))?.decisions.at(-1)?.points;
   return (
-    <>
-      <p className="w-full text-neutral-600">
-        {asked !== null
-          ? `Group ${play.connectionsRevealed + 1}'s connection`
-          : wallRows(play).length < 4
-            ? 'Connections are named once the wall is done'
-            : 'Every connection is out'}
+    <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+      <Revealable revealed={revealed} label={`${name}'s connection`}>
+        <span className="text-lg font-medium">{group.connection}</span>
+      </Revealable>
+      <p className="rounded-md bg-amber-50 p-2 text-sm">
+        <span className="text-xs text-neutral-600">
+          Explanation, only you see this:{' '}
+        </span>
+        {group.explanation.trim() || (
+          <span className="text-neutral-500">None</span>
+        )}
       </p>
-      <AnswerJudging
-        verdicts={play.verdicts.filter((verdict) => verdict.group === asked)}
-        answering="connection"
-        teamId={teamId}
-        {...judging}
-      />
-    </>
+      <div className="flex flex-wrap items-center gap-2 self-center text-sm">
+        {verdict ? (
+          <p className="font-medium">
+            {verdict.correct
+              ? `Named right, ${signed(verdict.points)}`
+              : 'Named wrong'}
+          </p>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => void take(judge(true))}
+              disabled={!can(judge(true))}
+              className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
+            >
+              Correct {signed(right ?? 1)}
+            </button>
+            <button
+              type="button"
+              onClick={() => void take(judge(false))}
+              disabled={!can(judge(false))}
+              className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800 disabled:opacity-40 disabled:hover:bg-red-700"
+            >
+              Incorrect
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -271,10 +336,18 @@ export function WallStepLabel({
   play,
   teams,
 }: {
-  step: PlayAction;
+  step: PlayAction | null;
   play: WallPlay;
   teams: readonly PlayTeam[];
 }) {
+  // It waits while the room plays: the tiles, then naming the connections
+  if (step === null) {
+    return wallRows(play).length === 4 ? (
+      <>Connections to judge</>
+    ) : (
+      <>Tiles in play</>
+    );
+  }
   switch (step.type) {
     case 'CHOOSE_WALL_TEAM':
       return (
@@ -284,8 +357,6 @@ export function WallStepLabel({
       return <>Show the wall</>;
     case 'SHOW_SOLUTION':
       return <>Show solution</>;
-    case 'REVEAL_CONNECTION':
-      return <>Reveal group {play.connectionsRevealed + 1}&apos;s connection</>;
     // No other is one of its steps
     default:
       return null;

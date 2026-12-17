@@ -127,9 +127,7 @@ export {
   type WallTile,
 } from './wall.js';
 export {
-  wallGroupAsked,
   wallGroupPlaces,
-  wallGroupsInOrder,
   wallRows,
   wallTileText,
   wallTilesLeft,

@@ -42,11 +42,7 @@ import {
   SequencesToReveal,
 } from '@/components/SequencesPresenter';
 import { SessionQuestions } from '@/components/SessionQuestions';
-import {
-  WallJudging,
-  WallStepLabel,
-  WallToReveal,
-} from '@/components/WallPresenter';
+import { WallStepLabel, WallToReveal } from '@/components/WallPresenter';
 import TimerFace from '@/components/TimerFace';
 import { useHostedSession, type PausedBy } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
@@ -366,6 +362,7 @@ function Presenter({
           teams={state.teams}
           can={can}
           take={take}
+          outcome={outcome}
         />
       )}
 
@@ -419,9 +416,11 @@ function QuestionToReveal({
   teams,
   can,
   take,
+  outcome,
 }: HostControls & {
   question: QuestionInPlay;
   teams: SessionState['teams'];
+  outcome: (action: StateAction) => SessionState | null;
 }): ReactElement {
   switch (question.roundType) {
     case 'CONNECTIONS':
@@ -430,7 +429,13 @@ function QuestionToReveal({
       return <SequencesToReveal question={question} can={can} take={take} />;
     case 'WALL':
       return (
-        <WallToReveal question={question} teams={teams} can={can} take={take} />
+        <WallToReveal
+          question={question}
+          teams={teams}
+          can={can}
+          take={take}
+          outcome={outcome}
+        />
       );
     case 'MISSING_VOWELS':
       return (
@@ -450,7 +455,7 @@ function Judging({
   question: QuestionInPlay;
   teamId: string;
   outcome: (action: StateAction) => SessionState | null;
-}): ReactElement {
+}): ReactElement | null {
   switch (question.roundType) {
     // Each team answers once, right or wrong, as Connections and Sequences do
     case 'CONNECTIONS':
@@ -465,9 +470,9 @@ function Judging({
           {...judging}
         />
       );
-    // The playing team names each group's connection, once the wall is done
+    // The playing team names each group's connection in its row of the wall
     case 'WALL':
-      return <WallJudging question={question} {...judging} />;
+      return null;
   }
 }
 
@@ -485,7 +490,11 @@ function StepLabel({
 }): ReactElement | null {
   // While the room plays the question itself, as a wall's tiles, or once
   // the session is finished, when there's no main button
-  if (!step) return question.roundType === 'WALL' ? <>Tiles in play</> : null;
+  if (!step) {
+    return question.roundType === 'WALL' ? (
+      <WallStepLabel step={step} play={question.play} teams={teams} />
+    ) : null;
+  }
   if (step.type === 'FINISH') return <>Finish</>;
   if (step.type === 'NEXT_QUESTION') {
     return <>{endOfRound ? 'Next round' : 'Next question'}</>;
