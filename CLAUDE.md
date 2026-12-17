@@ -37,7 +37,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [ ] #11 Move between questions and rounds, skip, finish, and play a game again
    - [ ] #31 Append to the Action Log through one API module
    - [ ] #12 Reopen an interrupted session paused where it stopped
-   - [ ] #29 Follow a live session from one hook on both screens
+   - [x] #29 Follow a live session from one hook on both screens
    - [ ] #13 Keep the presenter and audience going through a dropped connection
 3. The other rounds
    - [ ] #14 Write and play a Sequences question
