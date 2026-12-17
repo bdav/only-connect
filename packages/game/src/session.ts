@@ -99,7 +99,7 @@ export type LoggedAction = { action: HostAction; at: number };
 
 /**
  * An action whose effect follows from the state alone. Undo's doesn't: it
- * takes the Action Log, replayed by `reduce`.
+ * takes the Action Log, so a session's actions go through `takeAction`.
  */
 export type StateAction = Exclude<HostAction, { type: 'UNDO' }>;
 
@@ -110,6 +110,11 @@ export class InvalidActionError extends Error {
 
 function refuse(message: string): never {
   throw new InvalidActionError(message);
+}
+
+/** Refuses an undo with no scoring decision left to void. */
+export function refuseUndo(): never {
+  refuse('There is no scoring decision to undo.');
 }
 
 /** What starts afresh with each question. */
@@ -348,7 +353,7 @@ function withoutVoided(log: LoggedAction[]) {
       const latest = counting.findLastIndex(
         (made) => made.action.type in SCORING_DECISIONS,
       );
-      if (latest === -1) refuse('There is no scoring decision to undo.');
+      if (latest === -1) refuseUndo();
       counting.splice(latest, 1);
     } else {
       counting.push({ action, at });

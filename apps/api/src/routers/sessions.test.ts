@@ -634,16 +634,50 @@ describe('the question timer', () => {
   });
 });
 
-/** Puts a saved state back as it was before it held the parts named. */
-async function forget(id: string, ...parts: string[]) {
+/** A session's state as it's saved, its version included. */
+async function savedState(id: string) {
   const { state } = await prisma.gameSession.findUniqueOrThrow({
     where: { id },
     select: { state: true },
   });
-  const older = { ...(state as Prisma.JsonObject) };
-  for (const part of parts) delete older[part];
+  return state as Prisma.JsonObject;
+}
+
+/**
+ * Puts a saved state back as it was before it held the parts named, which
+ * was before it carried a version.
+ */
+async function forget(id: string, ...parts: string[]) {
+  const older = await savedState(id);
+  for (const part of ['version', ...parts]) delete older[part];
   await prisma.gameSession.update({ where: { id }, data: { state: older } });
 }
+
+describe('a session saved by an older version', () => {
+  it('is replayed as it is read, and saved at the current version only by the next action', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const current = (await savedState(id)).version;
+    expect(current).toEqual(expect.any(Number));
+    const revealed = await sessions.act({ id, action: revealClue });
+    // A version the engine has never had, holding what only a replay can fix
+    const older = { ...(await savedState(id)), version: -1, cluesRevealed: 3 };
+    await prisma.gameSession.update({ where: { id }, data: { state: older } });
+
+    expect((await sessions.get({ id })).state).toEqual(revealed);
+    const nextUpdate = await following(sessions.updates({ id }));
+    expect((await nextUpdate()).state).toEqual(revealed);
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    expect((await nextView()).clues).toEqual([text('Mercury')]);
+    expect(await savedState(id)).toEqual(older);
+
+    const next = await sessions.act({ id, action: revealClue });
+
+    expect(next).toEqual({ ...revealed, cluesRevealed: 2 });
+    expect(await savedState(id)).toEqual({ ...next, version: current });
+  });
+});
 
 describe('a session saved before its state listed scoring decisions', () => {
   it('lists them from its log, and undoes them', async () => {
