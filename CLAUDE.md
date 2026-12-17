@@ -48,6 +48,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [ ] #18 Play a Connecting Wall
    - [ ] #41 Let the team play the wall themselves in a tab on the host's laptop
    - [ ] #40 Start Connections and Sequences clocks as the first clue is revealed
+   - [ ] #38 Design: rethink the Quizmaster view's layout, scoring especially (with the maintainer; stop and ask)
 4. Game builder and rulesets
    - [ ] Break milestone 4 into tickets, checking `plan.md` §7's rules against the show's (the plan may be wrong; the wall's bonus already was, #18), including the tie-break and Missing Vowels count details (with the maintainer; stop and ask)
    - Tentative: the Classic template and its validation; renaming, duplicating and reordering rounds; mixed rounds and casual lists; settings and automatic timers; Selection Symbols, steals and ties; Pre-flight; preview; duplicating games; archiving, restoring and deleting games
@@ -78,7 +79,6 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
 - #34 Page a game's list of sessions (with milestone 8's History)
 - #35 Make adding a round to a game clearer (for milestone 4's breakdown)
 - #37 Ask before removing a round in a dialog, not the browser's confirm (for milestone 4's breakdown)
-- #38 Rethink the Quizmaster view's layout, scoring especially (a design session with the maintainer)
 - #39 Let the playing team select a wall's tiles from a team control link (to design with milestone 7)
 
 Work planned and deliberately not being built is listed under Parked in `docs/architecture/plan.md` §15.
