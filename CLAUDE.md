@@ -41,7 +41,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #13 Keep the presenter and audience going through a dropped connection
 3. The other rounds
    - [x] #14 Write and play a Sequences question
-   - [ ] #36 Convert a question between Connections and Sequences
+   - [x] #36 Convert a question between Connections and Sequences
    - [x] #15 Write a Missing Vowels question with generated spacing
    - [ ] #16 Play a Missing Vowels category
    - [x] #17 Write a Connecting Wall
