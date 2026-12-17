@@ -9,7 +9,7 @@ const explanation = 'The four inner planets of the Solar System';
 // A reveal reaches the audience within a second (#7)
 const promptly = { timeout: 1_000 };
 
-/** The team setup, opened from a game's page. */
+/** The team setup, opened in its dialog from a game's page. */
 async function openTeams(presenter: Page) {
   await presenter.getByRole('button', { name: 'Start session' }).click();
   return presenter.getByRole('form', { name: 'Teams' });
@@ -27,7 +27,7 @@ async function startSession(browser: Browser) {
   await teams.getByRole('radio', { name: /two teams/ }).check();
   await teams.getByRole('textbox', { name: 'Team 1' }).fill('Owls');
   await teams.getByRole('textbox', { name: 'Team 2' }).fill('Larks');
-  await teams.getByRole('button', { name: 'Start' }).click();
+  await teams.getByRole('button', { name: 'Start playing' }).click();
   await expect(
     presenter.getByRole('heading', { name: 'Quizmaster view' }),
   ).toBeVisible();
@@ -360,9 +360,23 @@ test('a game plays across its rounds, out of order and to a finish, then is play
   await expect(listedAt(sessionPath)).toContainText(
     /Completed.*Owls 5 · Larks 0/,
   );
+  // The setup takes the focus, and gives it back however it's cancelled
+  const startAgain = presenter.getByRole('button', { name: 'Start session' });
+  const dialog = presenter.getByRole('dialog', { name: 'Start a session' });
+  for (const cancel of [
+    () => dialog.getByRole('button', { name: 'Cancel' }).click(),
+    () => presenter.keyboard.press('Escape'),
+    () => presenter.mouse.click(5, 5),
+  ]) {
+    const form = await openTeams(presenter);
+    await expect(form.locator(':focus')).toBeVisible();
+    await cancel();
+    await expect(dialog).toHaveCount(0);
+    await expect(startAgain).toBeFocused();
+  }
   const teams = await openTeams(presenter);
   await teams.getByRole('radio', { name: /two teams/ }).check();
-  await teams.getByRole('button', { name: 'Start' }).click();
+  await teams.getByRole('button', { name: 'Start playing' }).click();
   await expect(
     presenter.getByRole('heading', { name: 'Quizmaster view' }),
   ).toBeVisible();

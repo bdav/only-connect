@@ -12,6 +12,7 @@ import {
 } from 'game';
 import { type BankQuestion, BankPicker } from '@/components/BankPicker';
 import { GameSessions } from '@/components/GameSessions';
+import { ModalDialog } from '@/components/ModalDialog';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SlideOpen } from '@/components/SlideOpen';
@@ -301,30 +302,42 @@ function Builder({
         <SaveIndicator status={status} refusal={refusal} />
         <button
           type="button"
-          onClick={() => setSettingUpTeams((open) => !open)}
+          onClick={() => {
+            setStartFailure(null);
+            setSettingUpTeams(true);
+          }}
           disabled={!canStart || starting}
-          aria-expanded={settingUpTeams}
+          aria-haspopup="dialog"
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
           Start session
         </button>
       </div>
-      {/* Once the sessions are known, as it starts from the latest's teams */}
-      {settingUpTeams && canStart && sessions.isPending && (
-        <p className="mt-3 text-neutral-600">Loading…</p>
-      )}
-      {settingUpTeams && canStart && !sessions.isPending && (
-        <TeamSetup
-          lastTeams={sessions.data?.[0]?.teams.map((team) => team.name) ?? []}
-          onStart={(teams) => void start(teams)}
-          onCancel={() => setSettingUpTeams(false)}
-          starting={starting}
-        />
-      )}
-      {startFailure && (
-        <p role="alert" className="mt-1 text-sm text-red-700">
-          {startFailure}
-        </p>
+      {settingUpTeams && canStart && (
+        <ModalDialog
+          title="Start a session"
+          onClose={() => setSettingUpTeams(false)}
+          busy={starting}
+        >
+          {/* Once the sessions are known: it starts from the latest's teams */}
+          {sessions.isPending ? (
+            <p className="mt-4 text-neutral-600">Loading…</p>
+          ) : (
+            <TeamSetup
+              lastTeams={
+                sessions.data?.[0]?.teams.map((team) => team.name) ?? []
+              }
+              onStart={(teams) => void start(teams)}
+              onCancel={() => setSettingUpTeams(false)}
+              starting={starting}
+            />
+          )}
+          {startFailure && (
+            <p role="alert" className="mt-3 text-sm text-red-700">
+              {startFailure}
+            </p>
+          )}
+        </ModalDialog>
       )}
       <ReadinessNote
         readiness={readiness}

@@ -22,7 +22,7 @@ function renderSetup({ starting = false, lastTeams = [] as string[] } = {}) {
   return user;
 }
 
-const start = () => screen.getByRole('button', { name: 'Start' });
+const start = () => screen.getByRole('button', { name: 'Start playing' });
 
 describe('TeamSetup', () => {
   it('starts cooperatively by default, with one team to name', async () => {

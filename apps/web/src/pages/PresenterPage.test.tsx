@@ -362,6 +362,21 @@ describe('PresenterPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('opens the audience screen in a new tab', async () => {
+    await renderPresenter({ uncover: false });
+
+    const open = within(
+      screen.getByRole('region', { name: 'Audience view' }),
+    ).getByRole('link', { name: 'Open audience screen in a new tab' });
+    expect(open).toHaveAttribute(
+      'href',
+      `${window.location.origin}/watch/frosty-toucan`,
+    );
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(open).toHaveAttribute('title', 'Open audience screen in a new tab');
+  });
+
   it('makes a new audience link once the host confirms, cutting off the old one', async () => {
     newAudienceIdentifier.mockResolvedValue({
       audienceIdentifier: 'brave-narwhal',

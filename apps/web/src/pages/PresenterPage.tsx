@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  ExternalLink,
   EyeOff,
   Flag,
   RefreshCw,
@@ -733,21 +734,32 @@ function AudienceLink({
       <div className="min-w-0 flex-1">
         {heading}
         <p className="text-4xl font-semibold break-all">{identifier}</p>
-        {/* Copies it, to open the audience view in another window here */}
-        <button
-          type="button"
-          onClick={copyLink}
-          title="Copy link"
-          className="-mx-2 mt-1 flex w-fit max-w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950"
-        >
-          <span className="break-all">{url.replace(/^https?:\/\//, '')}</span>
-          {copied ? (
-            <Check className="size-3.5 shrink-0" aria-hidden />
-          ) : (
-            <Copy className="size-3.5 shrink-0" aria-hidden />
-          )}
-          <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
-        </button>
+        <div className="-mx-2 mt-1 flex items-center text-neutral-600">
+          <button
+            type="button"
+            onClick={copyLink}
+            title="Copy link"
+            className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            <span className="break-all">{url.replace(/^https?:\/\//, '')}</span>
+            {copied ? (
+              <Check className="size-3.5 shrink-0" aria-hidden />
+            ) : (
+              <Copy className="size-3.5 shrink-0" aria-hidden />
+            )}
+            <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
+          </button>
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open audience screen in a new tab"
+            title="Open audience screen in a new tab"
+            className="rounded-md p-1.5 hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        </div>
         <button
           type="button"
           onClick={() => setConfirming(true)}

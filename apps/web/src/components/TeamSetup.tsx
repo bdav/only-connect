@@ -71,13 +71,9 @@ export function TeamSetup({
   }
 
   return (
-    <form
-      aria-label="Teams"
-      onSubmit={submit}
-      className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4"
-    >
+    <form aria-label="Teams" onSubmit={submit} className="mt-4">
       <fieldset>
-        <legend className="font-semibold">How will the room play?</legend>
+        <legend className="font-medium">How will the room play?</legend>
         <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
           {CHOICES.map((choice) => (
             <label
@@ -118,20 +114,21 @@ export function TeamSetup({
       </div>
       {problem && <p className="mt-2 text-sm text-red-700">{problem}</p>}
 
-      <div className="mt-4 flex gap-2">
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={starting}
+          className="rounded-md px-4 py-2 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+        >
+          Cancel
+        </button>
         <button
           type="submit"
           disabled={problem !== null || starting}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
-          {starting ? 'Starting…' : 'Start'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-md px-4 py-2 text-neutral-700 hover:bg-neutral-100"
-        >
-          Cancel
+          {starting ? 'Starting…' : 'Start playing'}
         </button>
       </div>
     </form>

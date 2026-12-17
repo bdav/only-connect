@@ -1,5 +1,12 @@
 import { StrictMode } from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +49,9 @@ const played = (sessions: object[]) =>
     isError: false,
     data: sessions,
   });
+
+/** The dialog the teams are set up in, if it's open. */
+const dialog = () => screen.queryByRole('dialog', { name: 'Start a session' });
 
 const saveGame = vi.fn();
 const createQuestion = vi.fn();
@@ -362,7 +372,9 @@ describe('GameBuilderPage', () => {
     const teams = screen.getByRole('form', { name: 'Teams' });
     await user.click(within(teams).getByRole('radio', { name: /two teams/ }));
     expect(startSession).not.toHaveBeenCalled();
-    await user.click(within(teams).getByRole('button', { name: 'Start' }));
+    await user.click(
+      within(teams).getByRole('button', { name: 'Start playing' }),
+    );
 
     expect(saveGame).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -389,16 +401,91 @@ describe('GameBuilderPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start session' }));
     const teams = screen.getByRole('form', { name: 'Teams' });
-    await user.click(within(teams).getByRole('button', { name: 'Start' }));
+    await user.click(
+      within(teams).getByRole('button', { name: 'Start playing' }),
+    );
     await user.click(within(teams).getByRole('button', { name: /Start/ }));
-    // Nor can the form be closed under it
+    // Nor can the dialog be closed under it
     expect(
-      screen.getByRole('button', { name: 'Start session' }),
+      within(teams).getByRole('button', { name: 'Cancel' }),
     ).toBeDisabled();
+    fireEvent(dialog()!, new Event('cancel', { cancelable: true }));
+    expect(dialog()).toBeInTheDocument();
     await act(async () => saved());
 
     expect(await screen.findByText('Presenting a session')).toBeInTheDocument();
     expect(startSession).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the team setup', () => {
+    async function openSetup() {
+      const user = renderBuilder();
+      await user.click(screen.getByRole('button', { name: 'Start session' }));
+      return user;
+    }
+
+    it('opens in a dialog over the page, which its Cancel closes', async () => {
+      const user = await openSetup();
+      expect(
+        within(dialog()!).getByRole('form', { name: 'Teams' }),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(dialog()).not.toBeInTheDocument();
+      expect(startSession).not.toHaveBeenCalled();
+    });
+
+    it('is only ever opened by Start session, never closed', async () => {
+      const user = await openSetup();
+
+      await user.click(screen.getByRole('button', { name: 'Start session' }));
+
+      expect(dialog()).toBeInTheDocument();
+    });
+
+    it('closes on Escape', async () => {
+      await openSetup();
+
+      // What the browser sends for it
+      fireEvent(dialog()!, new Event('cancel', { cancelable: true }));
+
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('closes on a press of the backdrop, but not one that began in the form', async () => {
+      const user = await openSetup();
+      const name = screen.getByRole('textbox', { name: 'Team name' });
+
+      // A press on the backdrop lands on the dialog itself
+      await user.pointer([
+        { keys: '[MouseLeft>]', target: name },
+        { keys: '[/MouseLeft]', target: dialog()! },
+      ]);
+      await user.click(name);
+      expect(dialog()).toBeInTheDocument();
+      await user.click(dialog()!);
+
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it("says in the dialog when the session couldn't start, and can be tried again", async () => {
+      startSession.mockRejectedValueOnce(new Error('Failed to fetch'));
+      startSession.mockResolvedValue({ id: 'session-1' });
+      const user = await openSetup();
+      const startPlaying = () =>
+        user.click(screen.getByRole('button', { name: 'Start playing' }));
+
+      await startPlaying();
+      expect(await within(dialog()!).findByRole('alert')).toHaveTextContent(
+        "Couldn't start the session. Try again.",
+      );
+      await startPlaying();
+
+      expect(
+        await screen.findByText('Presenting a session'),
+      ).toBeInTheDocument();
+    });
   });
 
   it('says a session leaves out the questions not yet Ready', () => {
@@ -524,7 +611,7 @@ describe("the game's sessions", () => {
     const user = renderBuilder();
 
     await user.click(screen.getByRole('button', { name: 'Start session' }));
-    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await user.click(screen.getByRole('button', { name: 'Start playing' }));
 
     expect(startSession).toHaveBeenCalledWith({
       gameId: 'game-1',
