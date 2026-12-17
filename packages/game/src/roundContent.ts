@@ -135,8 +135,9 @@ export function emptyContent(roundType: SupportedRoundType): QuestionContent {
 /**
  * What a question's author recognises it by, worked out from its content
  * and never typed: a Connections question's connection, a Sequence's rule,
- * the connections a wall has so far, joined, or a Missing Vowels category. Null while there's
- * nothing to work it from. It gives the answer away, so lists hide it.
+ * the connections a wall has so far, joined, or a Missing Vowels category.
+ * Null while there's nothing to work it from. It gives the answer away, so
+ * lists hide it.
  */
 export function questionTitle<T extends SupportedRoundType>(
   roundType: T,

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { filledIn, textClue } from './fields.js';
 
+/** How many clues a Sequence reveals before its 4th item. */
+export const SEQUENCE_CLUES = 3;
+
 /**
  * Any Sequences question as it's being written, which every save passes,
  * so autosave never fails because a question is incomplete. Its parts map
@@ -9,7 +12,7 @@ import { filledIn, textClue } from './fields.js';
  */
 export const sequencesDraftSchema = z.object({
   /** The clues, in their order */
-  clues: z.array(textClue).max(3),
+  clues: z.array(textClue).max(SEQUENCE_CLUES),
   /** What comes next, which the teams name */
   fourthItem: textClue,
   /** What orders them, shown to the audience as a connection is */
@@ -22,7 +25,10 @@ export type SequencesContent = z.infer<typeof sequencesDraftSchema>;
 /** A question that hasn't been written yet: 3 empty clues and an empty 4th. */
 export function emptySequencesContent(): SequencesContent {
   return {
-    clues: Array.from({ length: 3 }, () => ({ kind: 'text', text: '' })),
+    clues: Array.from({ length: SEQUENCE_CLUES }, () => ({
+      kind: 'text',
+      text: '',
+    })),
     fourthItem: { kind: 'text', text: '' },
     rule: '',
     explanation: '',
@@ -34,7 +40,7 @@ export function emptySequencesContent(): SequencesContent {
  * of them blank. The explanation is optional.
  */
 export const sequencesPlayableSchema = sequencesDraftSchema.extend({
-  clues: z.array(textClue.extend({ text: filledIn })).length(3),
+  clues: z.array(textClue.extend({ text: filledIn })).length(SEQUENCE_CLUES),
   fourthItem: textClue.extend({ text: filledIn }),
   rule: filledIn,
 });

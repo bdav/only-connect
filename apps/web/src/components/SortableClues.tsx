@@ -28,12 +28,11 @@ const freshKeys = (count: number) =>
   Array.from({ length: count }, () => `clue-key-${nextKey++}`);
 
 /**
- * A question's clues in the order they're revealed, as a row of tiles, 4
- * across, or 2 by 2 where 4 can't fit, each dragged to a new place by its
- * grip, or moved from the keyboard with Space and the arrows. A tile's
- * label, Clue 1 onwards, is its place, so it changes as it's dropped.
- * `after` is a tile that stays last and never moves, such as a Sequence's
- * 4th item.
+ * A question's clues in the order they're revealed, side by side, 4 across,
+ * or 2 by 2 where 4 can't fit, each dragged to a new place by its grip, or
+ * moved from the keyboard with Space and the arrows. A clue's label, Clue 1
+ * onwards, is its place, so it changes as it's dropped. `after` is a field
+ * that stays last and never moves, such as a Sequence's 4th item.
  */
 export function SortableClues({
   clues,

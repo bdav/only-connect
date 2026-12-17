@@ -12,6 +12,7 @@ export {
   type ConnectionsContent,
 } from './connections.js';
 export {
+  SEQUENCE_CLUES,
   emptySequencesContent,
   sequencesDraftSchema,
   sequencesPlayableSchema,

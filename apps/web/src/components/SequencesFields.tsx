@@ -2,7 +2,7 @@ import { type SequencesContent } from 'game';
 import { SortableClues } from '@/components/SortableClues';
 
 /**
- * A Sequence's clues and 4th item, as a row of tiles, with its rule beneath.
+ * A Sequence's clues and 4th item, side by side, with its rule beneath.
  * The clues move; the 4th item stays last, as it's what the teams name.
  */
 export function SequencesFields({
