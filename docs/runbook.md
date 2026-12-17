@@ -55,7 +55,7 @@ A push to `main` goes through these, in order. If one fails, the ones after it d
 4. **Migrate:** `pnpm db:deploy`, Railway's pre-deploy step, runs `prisma migrate deploy`. A failed migration stops the deploy.
 5. **Start:** `pnpm start`. Railway's health check waits for `/health` to answer `{"ok":true}`.
 
-The two hosts finish at different times, and a presenter left open keeps running the web app it loaded. So when a push changes the shape of the state the presenter gets (`STATE_VERSION` goes up in `packages/game/src/storedSession.ts`), push while nobody is hosting: until both are deployed and the page is reloaded, a presenter can crash. Nothing saved is lost.
+The two hosts finish at different times, and a screen left open keeps running the web app it loaded. Both screens go through the API's restart by themselves, reconnecting once it's back. When a push changes the shape of what they're sent (`SCREENS_VERSION` in `packages/game/src/screensVersion.ts`), an older page notices instead of crashing: the audience screen reloads itself, and the presenter pauses its controls and offers Reload, at most once a minute each, as a reload gets the same page until Vercel finishes too. Nothing saved is lost. A session being hosted is interrupted for those few minutes, so a quiet time is still kinder.
 
 The web app's build on Vercel is:
 

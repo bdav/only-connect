@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   hostActionSchema,
   type HostAction,
@@ -26,13 +27,24 @@ import { type Snapshot } from './snapshot.js';
  * moves or renames a part, rather than adding one, must carry that part over
  * there too.
  */
-const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
 /** A state as it's saved, with the version it was saved at. */
 export type StoredState = SessionState & { version: number };
 
 /** The Action Log's row for one action, as the API stores it. */
-export type StoredAction = { type: string; payload: unknown; createdAt: Date };
+export type StoredAction = {
+  sequence: number;
+  type: string;
+  payload: unknown;
+  createdAt: Date;
+};
+
+/** An action as it's logged, or an undo from before it named its decision. */
+const loggedActionSchema = z.union([
+  hostActionSchema,
+  z.strictObject({ type: z.literal('UNDO') }),
+]);
 
 /** A session as the API stores it, with its whole Action Log, in order. */
 export type StoredSession = {
@@ -44,9 +56,10 @@ export type StoredSession = {
 };
 
 function loggedActions(log: StoredAction[]): LoggedAction[] {
-  return log.map(({ type, payload, createdAt }) => ({
-    action: hostActionSchema.parse({ type, ...(payload as object) }),
+  return log.map(({ sequence, type, payload, createdAt }) => ({
+    action: loggedActionSchema.parse({ type, ...(payload as object) }),
     at: createdAt.getTime(),
+    sequence,
   }));
 }
 
@@ -111,24 +124,25 @@ export function readState(session: StoredSession): SessionState {
 }
 
 /**
- * The state after one action taken `at` that time, or InvalidActionError if
- * it can't be.
+ * The state after one action taken `at` that time, to be logged with that
+ * sequence, or InvalidActionError if it can't be.
  */
 export function takeAction(
   session: StoredSession,
   action: HostAction,
   at: number,
+  sequence: number,
 ): SessionState {
   const { snapshot, settings, log } = session;
   const state = readState(session);
   if (action.type !== 'UNDO') {
-    return applyAction(snapshot, settings, state, action, at);
+    return applyAction(snapshot, settings, state, action, at, sequence);
   }
   // Refused without the log, which may be from before teams
-  checkUndo(state);
+  checkUndo(state, action);
   // What it voids is in the log, not the state
   return reduce(snapshot, settings, state.teams, [
     ...loggedActions(log),
-    { action, at },
+    { action, at, sequence },
   ]);
 }

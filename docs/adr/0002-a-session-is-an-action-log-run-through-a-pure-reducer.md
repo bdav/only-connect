@@ -13,7 +13,7 @@ The PRD asks for saving after every meaningful action, resuming exactly where pl
 
 ## Consequences
 
-- Undo is an action that voids the latest scoring decision not already voided; the reducer replays the log without voided actions.
+- Undo is an action that voids the latest scoring decision not already voided, naming it by its action's sequence so one sent from a stale screen is refused; the reducer replays the log without voided actions.
 - Statistics are worked out from the log, so their definitions (still to be designed) can change without migrating data.
 - Every rule is a reducer test, which is where TDD pays off most.
 - The reducer must stay pure and deterministic: no clocks, randomness or I/O inside it. Times come from action timestamps, and the wall's shuffle is decided when the Snapshot is taken.

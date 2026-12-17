@@ -212,9 +212,14 @@ model SessionAction {
   type      String
   /// The rest of the action, if it has more than its type
   payload   Json        @default("{}")
+  /// The presenter's own, made for each action, so one sent again after its
+  /// reply was lost is never applied twice. Null for the server's own actions
+  /// and those from before keys
+  key       String?
   /// When the server took it, written by `act` with the time the reducer was
   /// given, so replaying the log counts timers the same
   createdAt DateTime    @default(now())
 
   @@unique([sessionId, sequence])
+  @@unique([sessionId, key])
 }

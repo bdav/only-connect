@@ -3,6 +3,7 @@ import {
   InvalidActionError,
   hostActionSchema,
   type HostAction,
+  type LoggedAction,
 } from './hostActions.js';
 import {
   canTake,
@@ -50,11 +51,14 @@ const competitive: GameSettings = {
   competition: 'COMPETITIVE',
 };
 
-/** Actions as the log holds them, for when their times don't matter. */
-const logged = (...actions: HostAction[]) =>
-  actions.map((action) => ({ action, at: 0 }));
+/**
+ * Actions as the log holds them, in sequence from 1, for when their times
+ * don't matter.
+ */
+const logged = (...actions: LoggedAction['action'][]) =>
+  actions.map((action, index) => ({ action, at: 0, sequence: index + 1 }));
 
-const play = (...actions: HostAction[]) =>
+const play = (...actions: LoggedAction['action'][]) =>
   reduce(snapshot, competitive, [owls, larks], logged(...actions));
 
 /** The current question's play: Connections', as every question here is. */
@@ -270,13 +274,16 @@ describe('awarding points by hand', () => {
   });
 });
 
-const undo: HostAction = { type: 'UNDO' };
+/** Voids the decision the action with that sequence made, the first being 1. */
+const undo = (decision: number): HostAction => ({ type: 'UNDO', decision });
 
 describe('undoing a scoring decision', () => {
   it('voids a judgement: its points go, and the team can be judged again', () => {
-    expect(play(revealClue, judge(owls, true), undo)).toEqual(play(revealClue));
+    expect(play(revealClue, judge(owls, true), undo(2))).toEqual(
+      play(revealClue),
+    );
     expect(
-      scores(play(revealClue, judge(owls, true), undo, judge(larks, true))),
+      scores(play(revealClue, judge(owls, true), undo(2), judge(larks, true))),
     ).toEqual([
       ['Owls', 0],
       ['Larks', 5],
@@ -291,11 +298,11 @@ describe('undoing a scoring decision', () => {
       award(owls, 2),
     ];
 
-    expect(scores(play(...decided, undo))).toEqual([
+    expect(scores(play(...decided, undo(4)))).toEqual([
       ['Owls', 0],
       ['Larks', 5],
     ]);
-    const twice = play(...decided, undo, undo);
+    const twice = play(...decided, undo(4), undo(3));
     expect(scores(twice)).toEqual([
       ['Owls', 0],
       ['Larks', 0],
@@ -309,10 +316,10 @@ describe('undoing a scoring decision', () => {
     const state = play(
       award(owls, 1),
       award(owls, 2),
-      undo,
+      undo(2),
       award(owls, 4),
-      undo,
-      undo,
+      undo(4),
+      undo(1),
     );
 
     expect(scores(state)[0]).toEqual(['Owls', 0]);
@@ -326,7 +333,7 @@ describe('undoing a scoring decision', () => {
       revealConnection,
       nextQuestion,
       revealClue,
-      undo,
+      undo(3),
     );
 
     expect(state).toEqual(
@@ -340,7 +347,7 @@ describe('undoing a scoring decision', () => {
     const state = play(
       revealClue,
       judge(owls, true),
-      undo,
+      undo(2),
       revealClue,
       judge(owls, true),
       hideClue,
@@ -350,23 +357,69 @@ describe('undoing a scoring decision', () => {
   });
 
   it('is refused with nothing left to void', () => {
-    expect(() => play(undo)).toThrow(InvalidActionError);
-    expect(() => play(revealClue, revealConnection, undo)).toThrow(
+    expect(() => play(undo(1))).toThrow(InvalidActionError);
+    expect(() => play(revealClue, revealConnection, undo(1))).toThrow(
       InvalidActionError,
     );
-    expect(() => play(award(owls, 1), undo, undo)).toThrow(InvalidActionError);
+    expect(() => play(award(owls, 1), undo(1), undo(1))).toThrow(
+      InvalidActionError,
+    );
+  });
+
+  it('is refused unless it names the latest decision still counting', () => {
+    const decided = [award(owls, 1), revealClue, award(owls, 2)];
+
+    // An earlier one, an action that decided nothing, one already voided
+    // and one that isn't there
+    for (const stale of [1, 2, 9]) {
+      expect(() => play(...decided, undo(stale))).toThrow(
+        new InvalidActionError(
+          'The latest scoring decision has changed. Check it, then undo again.',
+        ),
+      );
+    }
+    expect(() => play(...decided, undo(3), undo(3))).toThrow(
+      InvalidActionError,
+    );
+    expect(scores(play(...decided, undo(3), undo(1)))[0]).toEqual(['Owls', 0]);
+  });
+
+  it('names its decision by the sequence that decision carries', () => {
+    const state = play(revealClue, judge(owls, false), award(larks, 2));
+
+    expect(state.decisions.map(({ sequence }) => sequence)).toEqual([2, 3]);
+    expect(
+      scores(
+        play(
+          revealClue,
+          judge(owls, false),
+          award(larks, 2),
+          undo(state.decisions.at(-1)!.sequence),
+        ),
+      )[1],
+    ).toEqual(['Larks', 0]);
+  });
+
+  it('voids the latest in a log from before it named one', () => {
+    const older = { type: 'UNDO' } as const;
+
+    expect(
+      scores(play(award(owls, 1), award(owls, 2), older, award(owls, 4))),
+    ).toContainEqual(['Owls', 5]);
+    expect(() => play(older)).toThrow(InvalidActionError);
   });
 
   it('can be taken only while a decision is left to void', () => {
-    const can = (...actions: HostAction[]) =>
-      canTake(snapshot, competitive, play(...actions), undo, 0);
+    const can = (decision: number, ...actions: HostAction[]) =>
+      canTake(snapshot, competitive, play(...actions), undo(decision), 0);
 
-    expect(can()).toBe(false);
-    expect(can(revealClue)).toBe(false);
-    expect(can(revealClue, judge(owls, false))).toBe(true);
-    expect(can(award(owls, 1), nextQuestion)).toBe(true);
-    expect(can(award(owls, 1), award(owls, 1), undo)).toBe(true);
-    expect(can(award(owls, 1), undo)).toBe(false);
+    expect(can(1)).toBe(false);
+    expect(can(1, revealClue)).toBe(false);
+    expect(can(2, revealClue, judge(owls, false))).toBe(true);
+    expect(can(1, award(owls, 1), nextQuestion)).toBe(true);
+    expect(can(1, award(owls, 1), award(owls, 1), undo(2))).toBe(true);
+    expect(can(1, award(owls, 1), award(owls, 1))).toBe(false);
+    expect(can(1, award(owls, 1), undo(1))).toBe(false);
   });
 });
 
@@ -404,8 +457,9 @@ describe('correcting a score by hand', () => {
       points: -4,
       round: 0,
       question: 0,
+      sequence: 2,
     });
-    expect(play(award(owls, 1), correctScore(owls, -4), undo)).toEqual(
+    expect(play(award(owls, 1), correctScore(owls, -4), undo(2))).toEqual(
       play(award(owls, 1)),
     );
   });
@@ -448,6 +502,7 @@ describe('the scoring decisions', () => {
         points: 0,
         round: 0,
         question: 0,
+        sequence: 2,
       },
       {
         type: 'JUDGE_ANSWER',
@@ -456,6 +511,7 @@ describe('the scoring decisions', () => {
         points: 3,
         round: 0,
         question: 0,
+        sequence: 4,
       },
       {
         type: 'AWARD_POINTS',
@@ -463,12 +519,13 @@ describe('the scoring decisions', () => {
         points: 2,
         round: 0,
         question: 1,
+        sequence: 6,
       },
     ]);
   });
 
   it('leaves out the voided ones', () => {
-    const state = play(award(owls, 1), award(larks, 2), undo);
+    const state = play(award(owls, 1), award(larks, 2), undo(2));
 
     expect(state.decisions).toEqual([
       expect.objectContaining({ teamId: 't-owls', points: 1 }),
@@ -632,7 +689,7 @@ describe('going to a question', () => {
   });
 
   it("voids an earlier question's judgement there, not on the current one", () => {
-    const state = play(revealClue, judge(owls, true), nextQuestion, undo);
+    const state = play(revealClue, judge(owls, true), nextQuestion, undo(2));
 
     expect(playNow(state).verdicts).toEqual([]);
     expect(state).toEqual(play(revealClue, nextQuestion));
@@ -767,7 +824,7 @@ describe('finishing', () => {
       judge(larks, true),
       award(owls, 1),
       correctScore(owls, 1),
-      undo,
+      undo(2),
       startTimer,
       setTimer(10),
       timeUp,
@@ -791,8 +848,8 @@ describe('finishing', () => {
       nextQuestion,
       award(larks, 1),
       nextQuestion,
-      undo,
-      undo,
+      undo(4),
+      undo(2),
       finish,
     );
 
@@ -867,9 +924,10 @@ const playAt = (...actions: [number, HostAction][]) =>
     snapshot,
     competitive,
     [owls, larks],
-    actions.map(([seconds, action]) => ({
+    actions.map(([seconds, action], index) => ({
       action,
       at: began + seconds * 1000,
+      sequence: index + 1,
     })),
   );
 
@@ -1049,13 +1107,13 @@ describe('the question timer', () => {
       [0, startTimer],
       [10, judge(owls, true)],
       [12, pauseTimer],
-      [13, undo],
+      [13, undo(3)],
     );
 
     expect(leftAt(judged, 20)).toBe(28);
     expect(judged.decisions).toEqual([]);
     // Undo passes over the timer's actions, to the latest scoring decision
-    expect(() => playAt([0, startTimer], [1, undo])).toThrow(
+    expect(() => playAt([0, startTimer], [1, undo(1)])).toThrow(
       InvalidActionError,
     );
   });

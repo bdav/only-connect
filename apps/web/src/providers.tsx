@@ -10,7 +10,22 @@ const withCredentials: typeof fetch = (url, options) =>
   fetch(url, { ...options, credentials: 'include' });
 
 export function AppProviders({ children }: PropsWithChildren) {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          // Otherwise one made offline is held until the browser is back
+          // online, as nothing ever is here (ADR-0001): it's to fail at once,
+          // for whatever made it to show
+          queries: {
+            networkMode: 'always',
+            // Which that would turn off
+            refetchOnReconnect: true,
+          },
+          mutations: { networkMode: 'always' },
+        },
+      }),
+  );
   const [trpcClient] = useState(() =>
     trpc.createClient({
       links: [

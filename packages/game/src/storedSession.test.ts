@@ -43,21 +43,21 @@ const settings: GameSettings = {
 const began = Date.parse('2026-12-16T20:00:00.000Z');
 
 /** A row of the Action Log, as stored, `seconds` after the session began. */
-const row = (
-  seconds: number,
-  type: string,
-  payload: object = {},
-): StoredAction => ({
+const row = (seconds: number, type: string, payload: object = {}) => ({
   type,
   payload,
   createdAt: new Date(began + seconds * 1000),
 });
 
+/** Those rows in order, so in sequence. */
+const inLog = (...rows: Omit<StoredAction, 'sequence'>[]): StoredAction[] =>
+  rows.map((logged, index) => ({ ...logged, sequence: index + 1 }));
+
 /** One right answer for the Owls on the first clue: 5 points. */
-const owlsRight = [
+const owlsRight = inLog(
   row(0, 'REVEAL_CLUE'),
   row(5, 'JUDGE_ANSWER', { teamId: 't-owls', correct: true }),
-];
+);
 
 /**
  * The state that log leads to, as it was saved once teams were scored, with
@@ -82,6 +82,7 @@ const owlsDecision: ScoringDecision = {
   points: 5,
   round: 0,
   question: 0,
+  sequence: 2,
 };
 
 const waitingTimer = {
@@ -144,7 +145,7 @@ describe('reading a state saved by an older version', () => {
       timerShown: true,
       version: 1,
     };
-    const log = [...owlsRight, row(9, 'START_TIMER')];
+    const log = inLog(...owlsRight, row(9, 'START_TIMER'));
 
     expect(readState({ snapshot, settings, state, log })).toEqual({
       ...scored,
@@ -165,13 +166,13 @@ describe('reading a state saved by an older version', () => {
       timerShown: false,
       version: 2,
     };
-    const log = [
+    const log = inLog(
       ...owlsRight,
       row(10, 'REVEAL_CONNECTION'),
       row(11, 'NEXT_QUESTION'),
       row(12, 'REVEAL_CLUE'),
       row(13, 'REVEAL_CLUE'),
-    ];
+    );
 
     expect(readState({ snapshot, settings, state, log })).toEqual({
       ...scored,
@@ -203,13 +204,26 @@ describe('reading a state saved by an older version', () => {
     ).toEqual(scored);
   });
 
+  it('names the decisions of one from before undo did, each undo having voided the latest', () => {
+    // As it was saved at version 3, its decisions with no sequence
+    const unnamed = { ...owlsDecision, sequence: undefined };
+    const state = { ...scored, decisions: [unnamed], version: 3 };
+    const log = inLog(
+      ...owlsRight,
+      row(6, 'AWARD_POINTS', { teamId: 't-larks', points: 3 }),
+      row(7, 'UNDO'),
+    );
+
+    expect(readState({ snapshot, settings, state, log })).toEqual(scored);
+  });
+
   describe('from before teams, its log holding an action since dropped', () => {
-    const log = [
+    const log = inLog(
       row(0, 'REVEAL_EXPLANATION'),
       row(1, 'NEXT_QUESTION'),
       row(2, 'REVEAL_CLUE'),
       row(3, 'REVEAL_CLUE'),
-    ];
+    );
     const older = {
       round: 0,
       question: 1,
@@ -256,7 +270,7 @@ describe('reading a state saved by an older version', () => {
           snapshot,
           settings,
           state: { ...older, ...since, version: 1 },
-          log: [...log, row(9, 'START_TIMER')],
+          log: inLog(...log, row(9, 'START_TIMER')),
         }),
       ).toEqual({ ...current, ...since });
     });
@@ -318,6 +332,7 @@ describe('a state saved by this version', () => {
 });
 
 describe('taking an action', () => {
+  const undoOwls = { type: 'UNDO', decision: 2 } as const;
   const session = {
     snapshot,
     settings,
@@ -326,13 +341,13 @@ describe('taking an action', () => {
   };
 
   it('gives the state it leads to, by the time it was taken', () => {
-    expect(takeAction(session, { type: 'START_TIMER' }, began + 9_000)).toEqual(
-      {
-        ...scored,
-        timer: { ...waitingTimer, startedAt: began + 9_000 },
-        timerShown: true,
-      },
-    );
+    expect(
+      takeAction(session, { type: 'START_TIMER' }, began + 9_000, 3),
+    ).toEqual({
+      ...scored,
+      timer: { ...waitingTimer, startedAt: began + 9_000 },
+      timerShown: true,
+    });
   });
 
   it('undoes the latest decision that counts in the log, however long ago', () => {
@@ -343,14 +358,14 @@ describe('taking an action', () => {
       timer: { ...waitingTimer, startedAt: began + 20_000 },
       timerShown: true,
     });
-    const log = [
+    const log = inLog(
       ...owlsRight,
       row(10, 'NEXT_QUESTION'),
       row(20, 'START_TIMER'),
-    ];
+    );
 
     expect(
-      takeAction({ ...session, state: moved, log }, { type: 'UNDO' }, 0),
+      takeAction({ ...session, state: moved, log }, undoOwls, 0, 5),
     ).toEqual({
       round: 0,
       question: 1,
@@ -369,34 +384,37 @@ describe('taking an action', () => {
   });
 
   it('takes one after an undo, in the state that led to', () => {
-    const undone = takeAction(session, { type: 'UNDO' }, began + 10_000);
+    const undone = takeAction(session, undoOwls, began + 10_000, 3);
 
     const state = takeAction(
       {
         ...session,
         state: storeState(undone),
-        log: [...owlsRight, row(10, 'UNDO')],
+        log: inLog(...owlsRight, row(10, 'UNDO', { decision: 2 })),
       },
       { type: 'JUDGE_ANSWER', teamId: 't-larks', correct: true },
       began + 15_000,
+      4,
     );
 
     expect(state.teams.map((team) => team.score)).toEqual([0, 5]);
     expect(currentPlay(state)).toMatchObject({
       verdicts: [{ teamId: 't-larks', correct: true, points: 5 }],
     });
+    // Which the next undo is to name it by
+    expect(state.decisions).toMatchObject([{ sequence: 4 }]);
   });
 
   it('refuses one that cannot be taken, undo included', () => {
-    expect(() => takeAction(session, { type: 'TIME_UP' }, began)).toThrow(
+    expect(() => takeAction(session, { type: 'TIME_UP' }, began, 3)).toThrow(
       new InvalidActionError("The timer isn't running."),
     );
     const undone = {
       ...session,
-      state: storeState(takeAction(session, { type: 'UNDO' }, began)),
-      log: [...owlsRight, row(10, 'UNDO')],
+      state: storeState(takeAction(session, undoOwls, began, 3)),
+      log: inLog(...owlsRight, row(10, 'UNDO', { decision: 2 })),
     };
-    expect(() => takeAction(undone, { type: 'UNDO' }, began)).toThrow(
+    expect(() => takeAction(undone, undoOwls, began, 4)).toThrow(
       new InvalidActionError('There is no scoring decision to undo.'),
     );
   });
@@ -404,12 +422,12 @@ describe('taking an action', () => {
   it('refuses everything once finished, undo with a decision left included', () => {
     const finished = {
       ...session,
-      state: storeState(takeAction(session, { type: 'FINISH' }, began)),
-      log: [...owlsRight, row(10, 'FINISH')],
+      state: storeState(takeAction(session, { type: 'FINISH' }, began, 3)),
+      log: inLog(...owlsRight, row(10, 'FINISH')),
     };
 
-    for (const type of ['UNDO', 'REVEAL_CLUE'] as const) {
-      expect(() => takeAction(finished, { type }, began)).toThrow(
+    for (const action of [undoOwls, { type: 'REVEAL_CLUE' }] as const) {
+      expect(() => takeAction(finished, action, began, 4)).toThrow(
         new InvalidActionError('The session is finished.'),
       );
     }
@@ -418,7 +436,7 @@ describe('taking an action', () => {
   it('plays on from a state saved by an older version, undo included', () => {
     const older = { ...session, state: scoredBeforeUndo };
 
-    expect(takeAction(older, { type: 'REVEAL_CLUE' }, began)).toEqual({
+    expect(takeAction(older, { type: 'REVEAL_CLUE' }, began, 3)).toEqual({
       ...scored,
       progress: [
         [
@@ -430,17 +448,17 @@ describe('taking an action', () => {
         ],
       ],
     });
-    expect(takeAction(older, { type: 'UNDO' }, began).teams[0]!.score).toBe(0);
+    expect(takeAction(older, undoOwls, began, 3).teams[0]!.score).toBe(0);
   });
 
   it('finds nothing to undo in a session from before teams', () => {
     const beforeTeams = {
       ...session,
       state: { ...scoredBeforeUndo, teams: [], verdicts: [] },
-      log: [row(0, 'REVEAL_EXPLANATION'), row(1, 'REVEAL_CLUE')],
+      log: inLog(row(0, 'REVEAL_EXPLANATION'), row(1, 'REVEAL_CLUE')),
     };
 
-    expect(() => takeAction(beforeTeams, { type: 'UNDO' }, began)).toThrow(
+    expect(() => takeAction(beforeTeams, undoOwls, began, 3)).toThrow(
       new InvalidActionError('There is no scoring decision to undo.'),
     );
   });

@@ -1,3 +1,4 @@
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { PRESENTER_LOGIN } from './presenter.js';
 
@@ -428,4 +429,118 @@ test('a game plays across its rounds, out of order and to a finish, then is play
   ).toBeVisible();
   await audience.reload();
   await expect(finalScores).toBeVisible();
+});
+
+/**
+ * A network between screens and the API that the test can drop, as
+ * Playwright's own going offline leaves an open subscription be.
+ */
+async function networkToTheApi(...screens: Page[]) {
+  const apiPort = Number(process.env.PORT) || 3002;
+  const open = new Set<Socket>();
+  let up = true;
+  const network = createServer((screen) => {
+    if (!up) return void screen.destroy();
+    const api = connect(apiPort, '127.0.0.1');
+    for (const [from, to] of [
+      [screen, api],
+      [api, screen],
+    ] as const) {
+      open.add(from);
+      from.pipe(to);
+      // One end going takes the other with it
+      from.on('error', () => {});
+      from.on('close', () => {
+        open.delete(from);
+        to.destroy();
+      });
+    }
+  });
+  await new Promise<void>((listening) =>
+    network.listen(0, '127.0.0.1', listening),
+  );
+  const { port } = network.address() as AddressInfo;
+  for (const screen of screens) {
+    await screen.route('**/trpc/**', (route) => {
+      const url = new URL(route.request().url());
+      url.port = String(port);
+      return route.continue({ url: url.href });
+    });
+  }
+  return {
+    drop: () => {
+      up = false;
+      for (const socket of open) socket.destroy();
+    },
+    restore: () => {
+      up = true;
+    },
+    close: () => {
+      for (const socket of open) socket.destroy();
+      network.close();
+    },
+  };
+}
+
+test('both screens come back by themselves once a dropped network does, with nothing taken twice', async ({
+  browser,
+}) => {
+  const presenter = await startSession(browser);
+  const identifier = await audienceIdentifier(presenter);
+  const audience = await (await browser.newContext()).newPage();
+  const network = await networkToTheApi(presenter, audience);
+  await presenter.reload();
+  await audience.goto(`/watch/${identifier}`);
+  const audienceClues = audience.getByRole('list', { name: 'Clues' });
+  const main = (name: string) => presenter.getByRole('button', { name });
+  const banner = presenter.getByText('Reconnecting, controls paused');
+  const indicator = audience.getByText('Reconnecting…');
+  await main('Show clues and answers').click();
+  await main('Reveal clue 1').click();
+  await expect(audienceClues).toContainText('Mercury');
+  // Neither is loaded again from here on
+  for (const page of [presenter, audience]) {
+    await page.evaluate(() => Object.assign(window, { still: 'here' }));
+  }
+
+  network.drop();
+
+  await expect(banner).toBeVisible();
+  await expect(main('Reveal clue 2')).toBeDisabled();
+  await expect(main('End session early')).toBeDisabled();
+  await expect(presenter.getByRole('list', { name: 'Clues' })).toContainText(
+    /Mercury\s*Revealed/,
+  );
+  await expect(indicator).toBeVisible();
+  await expect(audienceClues).toContainText('Mercury');
+
+  network.restore();
+
+  await expect(banner).toBeHidden({ timeout: 15_000 });
+  await expect(indicator).toBeHidden({ timeout: 15_000 });
+  await main('Reveal clue 2').click();
+  await expect(audienceClues).toContainText('Venus', promptly);
+
+  // Drops again just as the server has saved an action, so its reply is lost
+  const taken: string[] = [];
+  await presenter.route('**/trpc/sessions.act*', async (route) => {
+    taken.push(route.request().postData() ?? '');
+    if (taken.length > 1) return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+  await main('Reveal clue 3').click();
+  await expect(banner).toBeVisible();
+  await expect(audienceClues).toContainText('Earth');
+
+  await expect(banner).toBeHidden();
+  await expect(main('Reveal clue 4')).toBeEnabled();
+  await expect(audienceClues).not.toContainText('Mars');
+  // The same action, key and all
+  expect(taken).toHaveLength(2);
+  expect(taken[1]).toBe(taken[0]);
+  for (const page of [presenter, audience]) {
+    expect(await page.evaluate(() => 'still' in window)).toBe(true);
+  }
+  network.close();
 });

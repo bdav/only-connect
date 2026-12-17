@@ -141,6 +141,26 @@ describe('GameBuilderPage', () => {
     ).toHaveTextContent('Calm Yak');
   });
 
+  it('keeps the game open, edits and all, when reading it again fails', async () => {
+    const user = renderBuilder();
+    const name = screen.getByDisplayValue('Friday night');
+    await user.type(name, ' quiz');
+
+    trpc.games.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: true,
+      data: { id: 'game-1', name: 'Friday night', rounds: [] },
+    });
+    trpc.questions.list.useQuery.mockReturnValue({
+      isPending: false,
+      isError: true,
+      data: [toucan, otter, yak],
+    });
+    renderAgain();
+
+    expect(screen.getByDisplayValue('Friday night quiz')).toBeInTheDocument();
+  });
+
   it('saves a new round with a question added from the bank', async () => {
     const user = renderBuilder();
 

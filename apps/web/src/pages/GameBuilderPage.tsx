@@ -46,7 +46,8 @@ export default function GameBuilderPage() {
   if (game.isPending || bank.isPending) {
     return <p className="text-neutral-600">Loading…</p>;
   }
-  if (game.isError) {
+  // One that fails only when it's read again leaves the edits here be
+  if (!game.data) {
     return (
       <p>
         No such game.{' '}
@@ -56,7 +57,7 @@ export default function GameBuilderPage() {
       </p>
     );
   }
-  if (bank.isError) {
+  if (!bank.data) {
     return <p className="text-red-700">Couldn&apos;t load your questions.</p>;
   }
 

@@ -64,6 +64,31 @@ describe('pages for signed-in users', () => {
   });
 });
 
+describe('while the server cannot be reached', () => {
+  const failing = { data: undefined, isPending: true, failureCount: 1 };
+
+  it('says so, and keeps trying, rather than sending anyone to sign in', () => {
+    me.useQuery.mockReturnValue(failing);
+    renderAt('/');
+
+    expect(screen.getByText(/Can't reach the server/)).toBeInTheDocument();
+    expect(screen.queryByText('Sign-in page')).not.toBeInTheDocument();
+    expect(me.useQuery.mock.lastCall![1]).toMatchObject({ retry: true });
+  });
+
+  it('keeps the page when only checking again fails', () => {
+    me.useQuery.mockReturnValue({
+      ...failing,
+      isPending: false,
+      isError: true,
+      data: { user: { id: 'user-1', email: 'a@example.com', isAdmin: false } },
+    });
+    renderAt('/');
+
+    expect(screen.getByText('My Games page')).toBeInTheDocument();
+  });
+});
+
 describe('admin pages', () => {
   it('sends a user who is not the administrator to My Games', () => {
     signedInAs({ email: 'author@example.com', isAdmin: false });

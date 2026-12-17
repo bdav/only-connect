@@ -164,6 +164,141 @@ describe('appending an action', () => {
   });
 });
 
+describe('an action sent again with its key', () => {
+  const award = (teamId: string) =>
+    ({ type: 'AWARD_POINTS', teamId, points: 2 }) as const;
+
+  it('is applied once, and gives the session as it is now', async () => {
+    const { byServer, byHost } = await startedSession();
+    const { state } = await readSession(prisma, byHost);
+    const action = award(state.teams[0]!.id);
+    const key = crypto.randomUUID();
+    const first = await appendAction(prisma, byHost, action, key);
+    // Saved since, as from another of the host's tabs
+    const since = await appendAction(prisma, byServer, revealClue);
+    const nextChange = following(byHost);
+    await nextChange();
+
+    const again = await appendAction(prisma, byHost, action, key);
+
+    expect(first.state.teams[0]!.score).toBe(2);
+    expect(again).toEqual(since);
+    expect(await readSession(prisma, byHost)).toMatchObject(since);
+    // Nothing more is told, and the log goes straight on
+    const after = await appendAction(prisma, byHost, revealClue, 'another');
+    expect(after).toMatchObject({
+      sequence: 3,
+      state: outSoFar({ cluesRevealed: 2 }),
+    });
+    expect((await nextChange()).changed).toEqual(after);
+  });
+
+  it('is applied once when sent twice at the same time', async () => {
+    const { byHost } = await startedSession();
+    const key = crypto.randomUUID();
+
+    const replies = await Promise.all(
+      [1, 2, 3].map(() => appendAction(prisma, byHost, revealClue, key)),
+    );
+
+    expect(replies.map(({ sequence }) => sequence)).toEqual([1, 1, 1]);
+    expect(await readSession(prisma, byHost)).toMatchObject({
+      sequence: 1,
+      state: outSoFar({ cluesRevealed: 1 }),
+    });
+  });
+
+  it('is applied if it was refused before, when nothing was saved', async () => {
+    const { byHost } = await startedSession();
+    const key = crypto.randomUUID();
+    const hideClue = { type: 'HIDE_CLUE' } as const;
+    await expect(appendAction(prisma, byHost, hideClue, key)).rejects.toThrow(
+      InvalidActionError,
+    );
+    await appendAction(prisma, byHost, revealClue);
+
+    const saved = await appendAction(prisma, byHost, hideClue, key);
+
+    expect(saved).toMatchObject({
+      sequence: 2,
+      state: outSoFar({ cluesRevealed: 0 }),
+    });
+  });
+
+  it("is another session's own, whatever its key", async () => {
+    const { byHost } = await startedSession();
+    const { byHost: another } = await startedSession();
+    await appendAction(prisma, byHost, revealClue, 'same');
+
+    expect(
+      await appendAction(prisma, another, revealClue, 'same'),
+    ).toMatchObject({ sequence: 1, state: outSoFar({ cluesRevealed: 1 }) });
+  });
+});
+
+describe('undoing the decision it names', () => {
+  it('voids it for one of two undos sent at once, refusing the other', async () => {
+    const { byHost } = await startedSession();
+    const { state } = await readSession(prisma, byHost);
+    const teamId = state.teams[0]!.id;
+    for (const points of [1, 2, 4]) {
+      await appendAction(prisma, byHost, {
+        type: 'AWARD_POINTS',
+        teamId,
+        points,
+      });
+    }
+    const undo = { type: 'UNDO', decision: 3 } as const;
+
+    const results = await Promise.allSettled(
+      ['one tab', 'another'].map((key) =>
+        appendAction(prisma, byHost, undo, key),
+      ),
+    );
+
+    expect(results.map(({ status }) => status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect((await readSession(prisma, byHost)).state.teams[0]!.score).toBe(3);
+  });
+
+  it('still reads, and undoes, a log from before keys and named undos', async () => {
+    const { byHost } = await startedSession();
+    const { state: begun } = await readSession(prisma, byHost);
+    const teamId = begun.teams[0]!.id;
+    const { id } = byHost;
+    const rows = [
+      ['AWARD_POINTS', { teamId, points: 1 }],
+      ['AWARD_POINTS', { teamId, points: 2 }],
+      ['UNDO', {}],
+      ['AWARD_POINTS', { teamId, points: 4 }],
+    ] as const;
+    await prisma.sessionAction.createMany({
+      data: rows.map(([type, payload], index) => ({
+        sessionId: id,
+        sequence: index + 1,
+        type,
+        payload,
+      })),
+    });
+    await prisma.gameSession.update({
+      where: { id },
+      data: { lastSequence: 4, state: { ...begun, version: 3 } },
+    });
+
+    const { state } = await readSession(prisma, byHost);
+
+    expect(state.teams[0]!.score).toBe(5);
+    expect(state.decisions.map(({ sequence }) => sequence)).toEqual([1, 4]);
+    const undone = await appendAction(prisma, byHost, {
+      type: 'UNDO',
+      decision: 4,
+    });
+    expect(undone.state.teams[0]!.score).toBe(1);
+  });
+});
+
 describe('following a session', () => {
   it('misses nothing saved as it starts, and never goes back to an older state', async () => {
     const { byServer } = await startedSession();
