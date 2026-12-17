@@ -17,3 +17,7 @@ The PRD asks for saving after every meaningful action, resuming exactly where pl
 - Statistics are worked out from the log, so their definitions (still to be designed) can change without migrating data.
 - Every rule is a reducer test, which is where TDD pays off most.
 - The reducer must stay pure and deterministic: no clocks, randomness or I/O inside it. Times come from action timestamps, and the wall's shuffle is decided when the Snapshot is taken.
+
+## Note (#12)
+
+The log holds more than the host's actions: a timer running out, which the presenter reports, and actions the server takes itself, never the host, so far pausing a running timer as the presenter reopens after an interruption. It takes effect as of the action logged before it, so a replay gives the same. The decision itself is unchanged: the log is still the one record, run through the same reducer.

@@ -74,8 +74,16 @@ function callerFor(user: SignedInUser | null) {
     { prisma, user, authSessionToken: null },
     { signal: screensOpen.signal },
   );
-  const { start, get, list, act, newAudienceIdentifier, updates, watch } =
-    sessions;
+  const {
+    start,
+    get,
+    list,
+    act,
+    reopen,
+    newAudienceIdentifier,
+    updates,
+    watch,
+  } = sessions;
   return {
     questions,
     games,
@@ -83,6 +91,7 @@ function callerFor(user: SignedInUser | null) {
       start,
       get,
       list,
+      reopen,
       newAudienceIdentifier,
       updates,
       watch,
@@ -767,6 +776,99 @@ const withClues = (state: SessionState, cluesRevealed: number) => ({
   progress: [[{ play: { ...currentPlay(state), cluesRevealed }, left: null }]],
 });
 
+describe('reopening the presenter', () => {
+  /** The session's Action Log, each action's type, key and time since `began`. */
+  async function logged(id: string, began: number) {
+    const log = await prisma.sessionAction.findMany({
+      where: { sessionId: id },
+      orderBy: { sequence: 'asc' },
+    });
+    return log.map(({ type, key, createdAt }) => ({
+      type,
+      key,
+      at: createdAt.getTime() - began,
+    }));
+  }
+
+  it('pauses a running timer at what it had left at the last save, once, on both screens', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const began = serverClockAt('2026-12-16T20:00:00.000Z');
+    await sessions.act({ id, action: { type: 'START_TIMER' } });
+    vi.setSystemTime(began + 15_000);
+    await sessions.act({ id, action: revealClue });
+    const nextUpdate = await following(sessions.updates({ id }));
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    await nextUpdate();
+    await nextView();
+
+    // The presenter was closed, and opened again a minute later
+    vi.setSystemTime(began + 75_000);
+    expect(await sessions.reopen({ id })).toEqual({ paused: true });
+
+    const timer = { durationMs: 40_000, remainingMs: 25_000, startedAt: null };
+    expect(await nextUpdate()).toMatchObject({ state: { timer } });
+    expect(await nextView()).toMatchObject({ timer });
+    const { state } = await sessions.get({ id });
+    expect(state.timer).toEqual(timer);
+    expect(currentPlay(state)).toMatchObject({ cluesRevealed: 1 });
+    // Opened twice, as by StrictMode or a reply that was lost
+    expect(await sessions.reopen({ id })).toEqual({ paused: false });
+    expect(await logged(id, began)).toEqual([
+      { type: 'START_TIMER', key: expect.any(String), at: 0 },
+      { type: 'REVEAL_CLUE', key: expect.any(String), at: 15_000 },
+      { type: 'PAUSE_AFTER_INTERRUPTION', key: null, at: 75_000 },
+    ]);
+
+    vi.setSystemTime(began + 80_000);
+    const resumed = await sessions.act({ id, action: { type: 'START_TIMER' } });
+    expect(resumed.state.timer).toEqual({
+      ...timer,
+      startedAt: began + 80_000,
+    });
+  });
+
+  it('appends nothing while the timer is stopped', async () => {
+    const { id, sessions } = await startedSession();
+    const began = serverClockAt('2026-12-16T20:00:00.000Z');
+    await sessions.act({ id, action: { type: 'START_TIMER' } });
+    await sessions.act({ id, action: { type: 'PAUSE_TIMER' } });
+
+    expect(await sessions.reopen({ id })).toEqual({ paused: false });
+    expect(await logged(id, began)).toMatchObject([
+      { type: 'START_TIMER' },
+      { type: 'PAUSE_TIMER' },
+    ]);
+  });
+
+  it('appends nothing once the session is finished', async () => {
+    const { id, sessions } = await startedSession();
+    const began = serverClockAt('2026-12-16T20:00:00.000Z');
+    await sessions.act({ id, action: { type: 'START_TIMER' } });
+    await sessions.act({ id, action: { type: 'FINISH' } });
+
+    expect(await sessions.reopen({ id })).toEqual({ paused: false });
+    expect(await logged(id, began)).toMatchObject([
+      { type: 'START_TIMER' },
+      { type: 'FINISH' },
+    ]);
+  });
+
+  it("can't be sent as one of the host's actions", async () => {
+    const { id, sessions } = await startedSession();
+    await sessions.act({ id, action: { type: 'START_TIMER' } });
+
+    await expect(
+      sessions.act({
+        id,
+        action: { type: 'PAUSE_AFTER_INTERRUPTION' } as unknown as HostAction,
+      }),
+    ).rejects.toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect((await sessions.get({ id })).state.timer.startedAt).not.toBeNull();
+  });
+});
+
 describe('a session saved by an older version', () => {
   it('is replayed as it is read, and saved at the current version only by the next action', async () => {
     const { id, sessions, audienceIdentifier } = await startedSession();
@@ -1244,6 +1346,7 @@ describe('privacy', () => {
       await expect(sessions.act({ id, action: revealClue })).rejects.toThrow(
         notFound,
       );
+      await expect(sessions.reopen({ id })).rejects.toThrow(notFound);
     }
     expect(
       currentPlay((await callerFor(author).sessions.get({ id })).state),
@@ -1267,6 +1370,7 @@ describe('privacy', () => {
     await expect(sessions.newAudienceIdentifier({ id: 'any' })).rejects.toThrow(
       unauthorized,
     );
+    await expect(sessions.reopen({ id: 'any' })).rejects.toThrow(unauthorized);
     await expect(sessions.updates({ id: 'any' })).rejects.toThrow(unauthorized);
   });
 

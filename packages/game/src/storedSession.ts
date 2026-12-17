@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import {
   hostActionSchema,
-  type HostAction,
+  serverActionSchema,
+  type LoggableAction,
   type LoggedAction,
 } from './hostActions.js';
 import { type PlayState } from './roundPlay.js';
@@ -10,6 +11,7 @@ import {
   checkUndo,
   initialState,
   reduce,
+  takesEffectAt,
   type QuestionProgress,
   type SessionState,
 } from './session.js';
@@ -40,9 +42,13 @@ export type StoredAction = {
   createdAt: Date;
 };
 
-/** An action as it's logged, or an undo from before it named its decision. */
+/**
+ * An action as it's logged, the host's or the server's own, or an undo from
+ * before it named its decision.
+ */
 const loggedActionSchema = z.union([
   hostActionSchema,
+  serverActionSchema,
   z.strictObject({ type: z.literal('UNDO') }),
 ]);
 
@@ -124,19 +130,22 @@ export function readState(session: StoredSession): SessionState {
 }
 
 /**
- * The state after one action taken `at` that time, to be logged with that
- * sequence, or InvalidActionError if it can't be.
+ * The state after one action, the host's or the server's own, taken `at`
+ * that time, to be logged with that sequence, or InvalidActionError if it
+ * can't be.
  */
 export function takeAction(
   session: StoredSession,
-  action: HostAction,
+  action: LoggableAction,
   at: number,
   sequence: number,
 ): SessionState {
   const { snapshot, settings, log } = session;
   const state = readState(session);
   if (action.type !== 'UNDO') {
-    return applyAction(snapshot, settings, state, action, at, sequence);
+    const lastSavedAt = log.at(-1)?.createdAt.getTime();
+    const effective = takesEffectAt(action, at, lastSavedAt);
+    return applyAction(snapshot, settings, state, action, effective, sequence);
   }
   // Refused without the log, which may be from before teams
   checkUndo(state, action);

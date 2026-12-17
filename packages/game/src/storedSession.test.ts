@@ -5,7 +5,7 @@ import {
   takeAction,
   type StoredAction,
 } from './storedSession.js';
-import { InvalidActionError } from './hostActions.js';
+import { InvalidActionError, hostActionSchema } from './hostActions.js';
 import { type PlayState } from './roundPlay.js';
 import {
   currentPlay,
@@ -461,5 +461,103 @@ describe('taking an action', () => {
     expect(() => takeAction(beforeTeams, undoOwls, began, 3)).toThrow(
       new InvalidActionError('There is no scoring decision to undo.'),
     );
+  });
+});
+
+describe('pausing after an interruption', () => {
+  const pause = { type: 'PAUSE_AFTER_INTERRUPTION' } as const;
+  // The timer started 9 s in, and the clue revealed 15 s in was the last save
+  const log = inLog(
+    ...owlsRight,
+    row(9, 'START_TIMER'),
+    row(15, 'REVEAL_CLUE'),
+  );
+  const running: SessionState = {
+    ...scored,
+    progress: [
+      [
+        {
+          play: played({ cluesRevealed: 2, verdicts: [owlsVerdict] }),
+          left: null,
+        },
+        unopened,
+      ],
+    ],
+    timer: { ...waitingTimer, startedAt: began + 9_000 },
+    timerShown: true,
+  };
+  const session = { snapshot, settings, state: storeState(running), log };
+
+  it('stops the timer at what it had left at the last save, however long ago', () => {
+    expect(takeAction(session, pause, began + 90_000, 5)).toEqual({
+      ...running,
+      timer: { ...waitingTimer, remainingMs: 34_000, startedAt: null },
+    });
+  });
+
+  it('gives the same when its log is replayed, an undo since included', () => {
+    const paused = takeAction(session, pause, began + 90_000, 5);
+    const replayed = {
+      ...session,
+      // Saved by another version, so its log is replayed
+      state: { ...storeState(paused), version: -1 },
+      log: inLog(...log, row(90, 'PAUSE_AFTER_INTERRUPTION')),
+    };
+
+    expect(readState(replayed)).toEqual(paused);
+    // The undo isn't the last save before the pause, so changes nothing of it
+    const undone = takeAction(
+      replayed,
+      { type: 'UNDO', decision: 2 },
+      began + 95_000,
+      6,
+    );
+    expect(undone.timer).toEqual(paused.timer);
+    expect(
+      readState({
+        ...replayed,
+        log: inLog(...replayed.log, row(95, 'UNDO', { decision: 2 })),
+      }),
+    ).toEqual(undone);
+  });
+
+  it('is refused while the timer is stopped, as once paused already', () => {
+    const paused = {
+      ...session,
+      state: storeState(takeAction(session, pause, began + 90_000, 5)),
+      log: inLog(...log, row(90, 'PAUSE_AFTER_INTERRUPTION')),
+    };
+
+    expect(() => takeAction(paused, pause, began + 91_000, 6)).toThrow(
+      new InvalidActionError("The timer isn't running."),
+    );
+  });
+
+  it('is refused once the session is finished', () => {
+    const finished = {
+      ...session,
+      state: storeState(takeAction(session, { type: 'FINISH' }, began, 5)),
+      log: inLog(...log, row(20, 'FINISH')),
+    };
+
+    expect(() => takeAction(finished, pause, began + 90_000, 6)).toThrow(
+      new InvalidActionError('The session is finished.'),
+    );
+  });
+
+  it("is refused if the time was up by the last save, as time's up is due", () => {
+    // Revealed 45 s in, after the countdown's end but before time's up
+    const ranOut = {
+      ...session,
+      log: inLog(...owlsRight, row(9, 'START_TIMER'), row(50, 'REVEAL_CLUE')),
+    };
+
+    expect(() => takeAction(ranOut, pause, began + 90_000, 5)).toThrow(
+      new InvalidActionError('The time is up.'),
+    );
+  });
+
+  it('can never be sent by the host', () => {
+    expect(hostActionSchema.safeParse(pause).success).toBe(false);
   });
 });
