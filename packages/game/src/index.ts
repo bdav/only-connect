@@ -3,7 +3,6 @@ export {
   SUPPORTED_ROUND_TYPES,
   playsInSessions,
   type RoundType,
-  type SessionRoundType,
   type SupportedRoundType,
 } from './roundTypes.js';
 export {

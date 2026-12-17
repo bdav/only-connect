@@ -5,6 +5,7 @@ import {
   takeSnapshot,
   type RoundToSnapshot,
 } from './snapshot.js';
+import { isPlayable, parseDraft } from './roundContent.js';
 import { type RoundType } from './roundTypes.js';
 
 const text = (value: string) => ({ kind: 'text' as const, text: value });
@@ -116,14 +117,13 @@ describe('which rounds a session takes', () => {
   it.each(games)(
     'finds something to start in a game with %s just when its Snapshot has a round',
     (_, rounds, startable) => {
-      // As the game builder has them: each question's stored flag, no content
+      // As the game builder has them: with the flag the bank stores on saving
       const flagged = rounds.map(({ type, questions }) => ({
         type,
-        questions: questions.map(({ id, roundType, content }) => ({
-          roundType,
-          playable: content !== unfinished,
-          id,
-        })),
+        questions: questions.map(({ roundType, content }) => {
+          const saved = parseDraft(roundType, content);
+          return { roundType, playable: saved !== null && isPlayable(saved) };
+        }),
       }));
 
       expect(sessionRounds(flagged).length > 0).toBe(startable);

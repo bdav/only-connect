@@ -4,6 +4,7 @@ import {
   refuseUndo,
   type HostAction,
   type LoggedAction,
+  type PlayAction,
   type StateAction,
 } from './hostActions.js';
 import {
@@ -225,10 +226,10 @@ export function nextAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
-): HostAction | null {
-  const inOrder: HostAction[] = [
+): PlayAction | { type: 'NEXT_QUESTION' } | null {
+  const inOrder = [
     ...playSteps(state.play.roundType),
-    { type: 'NEXT_QUESTION' },
+    { type: 'NEXT_QUESTION' as const },
   ];
   // None of these depends on when it's taken
   return (

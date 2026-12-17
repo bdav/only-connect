@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -32,6 +32,7 @@ import TimerFace from '@/components/TimerFace';
 import { useHostedSession } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
 import { type ServerClock } from '@/hooks/useServerClock';
+import { type HostControls } from '@/lib/hostControls';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { refusal } from '@/lib/refusal';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
@@ -180,10 +181,8 @@ function QuestionToReveal({
   question,
   can,
   take,
-}: {
+}: HostControls & {
   question: QuestionInPlay;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
 }): ReactElement {
   switch (question.roundType) {
     case 'CONNECTIONS':
@@ -191,18 +190,17 @@ function QuestionToReveal({
   }
 }
 
-/** Judging a team's answer, by the question's round type. */
+/**
+ * Judging a team's answer, by the question's round type: what it was judged,
+ * on a line of its own, then the controls.
+ */
 function Judging({
   question,
   ...judging
-}: {
+}: HostControls & {
   question: QuestionInPlay;
   teamId: string;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
   outcome: (action: StateAction) => SessionState | null;
-  /** What else the host can give the team, beside its controls */
-  children: ReactNode;
 }): ReactElement {
   switch (question.roundType) {
     case 'CONNECTIONS':
@@ -215,7 +213,7 @@ function StepLabel({
   step,
   question,
 }: {
-  step: HostAction | null;
+  step: ReturnType<typeof nextAction>;
   question: QuestionInPlay;
 }): ReactElement {
   if (!step) return <>End of the round</>;
@@ -236,11 +234,9 @@ function QuestionTimer({
   clock,
   can,
   take,
-}: {
+}: HostControls & {
   state: SessionState;
   clock: ServerClock;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
 }) {
   const { timer, timerShown } = state;
   const [seconds, setSeconds] = useState('');
@@ -336,11 +332,9 @@ function Scores({
   can,
   take,
   outcome,
-}: {
+}: HostControls & {
   state: SessionState;
   question: QuestionInPlay;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
   /** The state an action would lead to, or null if it can't be taken now */
   outcome: (action: StateAction) => SessionState | null;
 }) {
@@ -365,13 +359,14 @@ function Scores({
                   {team.score}
                 </span>
               </div>
-              <Judging
-                question={question}
-                teamId={team.id}
-                can={can}
-                take={take}
-                outcome={outcome}
-              >
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Judging
+                  question={question}
+                  teamId={team.id}
+                  can={can}
+                  take={take}
+                  outcome={outcome}
+                />
                 <PointsByHand
                   label={`Points for ${team.name}`}
                   buttonLabel="Award"
@@ -385,7 +380,7 @@ function Scores({
                   can={can}
                   take={take}
                 />
-              </Judging>
+              </div>
               <div className="mt-2 flex text-sm">
                 <PointsByHand
                   label={`Correction for ${team.name}`}
@@ -439,10 +434,8 @@ function RecentDecisions({
   state,
   can,
   take,
-}: {
+}: HostControls & {
   state: SessionState;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
 }) {
   const recent = state.decisions.slice(-5).reverse();
   return (
@@ -489,7 +482,7 @@ function PointsByHand({
   action,
   can,
   take,
-}: {
+}: HostControls & {
   label: string;
   buttonLabel: string;
   initialPoints: string;
@@ -497,8 +490,6 @@ function PointsByHand({
   min: number;
   /** The action that many points make */
   action: (points: number) => HostAction;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
 }) {
   const [points, setPoints] = useState(initialPoints);
   const given = action(Number(points));

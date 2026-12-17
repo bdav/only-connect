@@ -1,13 +1,14 @@
-import { type ReactNode } from 'react';
 import { EyeOff } from 'lucide-react';
 import {
   type HostAction,
+  type PlayAction,
   type PlayState,
   type QuestionInPlay,
   type SessionState,
   type StateAction,
 } from 'game';
 import { Revealable } from '@/components/Revealable';
+import { type HostControls } from '@/lib/hostControls';
 
 /**
  * A Connections question for the host: every clue and the connection, which
@@ -18,10 +19,8 @@ export function ConnectionsToReveal({
   question,
   can,
   take,
-}: {
+}: HostControls & {
   question: QuestionInPlay<'CONNECTIONS'>;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
 }) {
   const { clues, connection, explanation } = question.content;
   const { cluesRevealed, connectionRevealed } = question.play;
@@ -102,12 +101,18 @@ export function ConnectionsStepLabel({
   step,
   play,
 }: {
-  step: HostAction;
+  step: PlayAction;
   play: PlayState<'CONNECTIONS'>;
 }) {
-  return step.type === 'REVEAL_CLUE'
-    ? `Reveal clue ${play.cluesRevealed + 1}`
-    : 'Reveal connection';
+  switch (step.type) {
+    case 'REVEAL_CLUE':
+      return `Reveal clue ${play.cluesRevealed + 1}`;
+    case 'REVEAL_CONNECTION':
+      return 'Reveal connection';
+    // No other is one of its steps
+    default:
+      return null;
+  }
 }
 
 /**
@@ -120,16 +125,11 @@ export function ConnectionsJudging({
   can,
   take,
   outcome,
-  children,
-}: {
+}: HostControls & {
   play: PlayState<'CONNECTIONS'>;
   teamId: string;
-  can: (action: HostAction) => boolean;
-  take: (action: HostAction) => Promise<void>;
   /** The state an action would lead to, or null if it can't be taken now */
   outcome: (action: StateAction) => SessionState | null;
-  /** More controls for the team, beside these */
-  children: ReactNode;
 }) {
   const verdict = play.verdicts.find((v) => v.teamId === teamId);
   const judge = (correct: boolean): StateAction => ({
@@ -142,31 +142,28 @@ export function ConnectionsJudging({
 
   return (
     <>
-      <p className="min-h-5 text-sm text-neutral-600">
+      <p className="min-h-5 w-full text-neutral-600">
         {verdict &&
           (verdict.correct
             ? `Right this question, +${verdict.points}`
             : 'Wrong this question')}
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        <button
-          type="button"
-          onClick={() => void take(judge(true))}
-          disabled={!can(judge(true))}
-          className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
-        >
-          Right{points !== undefined && ` +${points}`}
-        </button>
-        <button
-          type="button"
-          onClick={() => void take(judge(false))}
-          disabled={!can(judge(false))}
-          className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800 disabled:opacity-40 disabled:hover:bg-red-700"
-        >
-          Wrong
-        </button>
-        {children}
-      </div>
+      <button
+        type="button"
+        onClick={() => void take(judge(true))}
+        disabled={!can(judge(true))}
+        className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
+      >
+        Right{points !== undefined && ` +${points}`}
+      </button>
+      <button
+        type="button"
+        onClick={() => void take(judge(false))}
+        disabled={!can(judge(false))}
+        className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800 disabled:opacity-40 disabled:hover:bg-red-700"
+      >
+        Wrong
+      </button>
     </>
   );
 }
