@@ -126,7 +126,7 @@ export const sessionsRouter = router({
           });
           await tx.gameSession.update({
             where: { id: created.id },
-            data: { state: storeState(initialState(created.teams)) },
+            data: { state: storeState(initialState(snapshot, created.teams)) },
           });
           return created;
         }),

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   InvalidActionError,
-  canTake,
   hostActionSchema,
+  type HostAction,
+} from './hostActions.js';
+import {
+  canTake,
   initialState,
   nextAction,
   reduce,
-  type HostAction,
   type SessionState,
 } from './session.js';
+import { type PlayState } from './roundPlay.js';
 import { timeLeft } from './timer.js';
 import { CUSTOM_DEFAULT_SETTINGS, type GameSettings } from './settings.js';
 import { type Snapshot, type SnapshotQuestion } from './snapshot.js';
@@ -49,8 +52,16 @@ const competitive: GameSettings = {
 const logged = (...actions: HostAction[]) =>
   actions.map((action) => ({ action, at: 0 }));
 
+/** A session's state on a Connections question, as all of these are. */
+type ConnectionsState = SessionState & { play: PlayState<'CONNECTIONS'> };
+
 const play = (...actions: HostAction[]) =>
-  reduce(snapshot, competitive, [owls, larks], logged(...actions));
+  reduce(
+    snapshot,
+    competitive,
+    [owls, larks],
+    logged(...actions),
+  ) as ConnectionsState;
 
 const revealClue: HostAction = { type: 'REVEAL_CLUE' };
 const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
@@ -60,21 +71,24 @@ const hideConnection: HostAction = { type: 'HIDE_CONNECTION' };
 
 describe('a session', () => {
   it('starts on the first question with nothing revealed and no score', () => {
-    expect(initialState([owls, larks])).toEqual({
+    expect(initialState(snapshot, [owls, larks])).toEqual({
       round: 0,
       question: 0,
-      cluesRevealed: 0,
-      connectionRevealed: false,
+      play: {
+        roundType: 'CONNECTIONS',
+        cluesRevealed: 0,
+        connectionRevealed: false,
+        verdicts: [],
+      },
       teams: [
         { id: 't-owls', name: 'Owls', score: 0 },
         { id: 't-larks', name: 'Larks', score: 0 },
       ],
-      verdicts: [],
       decisions: [],
       timer: { durationMs: 40_000, remainingMs: 40_000, startedAt: null },
       timerShown: false,
     });
-    expect(play()).toEqual(initialState([owls, larks]));
+    expect(play()).toEqual(initialState(snapshot, [owls, larks]));
   });
 });
 
@@ -116,12 +130,12 @@ describe('judging a Connections answer', () => {
       ['Owls', 0],
       ['Larks', 0],
     ]);
-    expect(state.verdicts).toEqual([
+    expect(state.play.verdicts).toEqual([
       { teamId: 't-owls', correct: false, points: 0 },
     ]);
-    expect(play(revealClue, judge(owls, false), revealClue).cluesRevealed).toBe(
-      2,
-    );
+    expect(
+      play(revealClue, judge(owls, false), revealClue).play.cluesRevealed,
+    ).toBe(2);
     expect(play(revealClue, judge(owls, false), nextQuestion).question).toBe(1);
   });
 
@@ -163,13 +177,15 @@ describe('judging a Connections answer', () => {
   });
 
   it('never reveals the connection; the host does', () => {
-    expect(play(revealClue, judge(owls, true)).connectionRevealed).toBe(false);
+    expect(play(revealClue, judge(owls, true)).play.connectionRevealed).toBe(
+      false,
+    );
   });
 
   it('keeps the points judged when a clue is hidden again', () => {
     const state = play(revealClue, revealClue, judge(owls, true), hideClue);
 
-    expect(state.cluesRevealed).toBe(1);
+    expect(state.play.cluesRevealed).toBe(1);
     expect(scores(state)[0]).toEqual(['Owls', 3]);
   });
 
@@ -183,7 +199,7 @@ describe('judging a Connections answer', () => {
       judge(owls, true),
     );
 
-    expect(state.verdicts).toEqual([
+    expect(state.play.verdicts).toEqual([
       { teamId: 't-owls', correct: true, points: 3 },
     ]);
     expect(scores(state)[0]).toEqual(['Owls', 8]);
@@ -227,7 +243,7 @@ describe('awarding points by hand', () => {
   it('leaves judging as it was', () => {
     const state = play(revealClue, award(owls, 1), judge(owls, true));
 
-    expect(state.verdicts).toEqual([
+    expect(state.play.verdicts).toEqual([
       { teamId: 't-owls', correct: true, points: 5 },
     ]);
   });
@@ -281,7 +297,7 @@ describe('undoing a scoring decision', () => {
       ['Owls', 0],
       ['Larks', 0],
     ]);
-    expect(twice.verdicts).toEqual([
+    expect(twice.play.verdicts).toEqual([
       { teamId: 't-owls', correct: false, points: 0 },
     ]);
   });
@@ -313,7 +329,7 @@ describe('undoing a scoring decision', () => {
     expect(state).toEqual(
       play(revealClue, revealClue, revealConnection, nextQuestion, revealClue),
     );
-    expect(state).toMatchObject({ question: 1, cluesRevealed: 1 });
+    expect(state).toMatchObject({ question: 1, play: { cluesRevealed: 1 } });
   });
 
   it('keeps the points of a judgement made after an undone one', () => {
@@ -370,7 +386,7 @@ describe('correcting a score by hand', () => {
       ['Owls', 3],
       ['Larks', -2],
     ]);
-    expect(state.verdicts).toEqual([
+    expect(state.play.verdicts).toEqual([
       { teamId: 't-owls', correct: true, points: 5 },
     ]);
   });
@@ -466,16 +482,16 @@ describe("the session's settings", () => {
     );
 
     expect(scores(state)[0]).toEqual(['Owls', 0]);
-    expect(state.verdicts).toEqual([
-      { teamId: 't-owls', correct: true, points: 0 },
-    ]);
+    expect(state.play).toMatchObject({
+      verdicts: [{ teamId: 't-owls', correct: true, points: 0 }],
+    });
   });
 });
 
 describe('revealing the next clue', () => {
   it('reveals one clue at a time', () => {
-    expect(play(revealClue).cluesRevealed).toBe(1);
-    expect(play(revealClue, revealClue, revealClue).cluesRevealed).toBe(3);
+    expect(play(revealClue).play.cluesRevealed).toBe(1);
+    expect(play(revealClue, revealClue, revealClue).play.cluesRevealed).toBe(3);
   });
 
   it('refuses a 5th clue', () => {
@@ -488,8 +504,7 @@ describe('revealing the next clue', () => {
 describe('revealing the connection', () => {
   it('reveals it, whether or not every clue is out', () => {
     expect(play(revealClue, revealConnection)).toMatchObject({
-      cluesRevealed: 1,
-      connectionRevealed: true,
+      play: { cluesRevealed: 1, connectionRevealed: true },
     });
   });
 
@@ -502,7 +517,7 @@ describe('revealing the connection', () => {
 
 describe('hiding a reveal again', () => {
   it('hides the latest clue revealed, so clues stay in order', () => {
-    expect(play(revealClue, revealClue, hideClue).cluesRevealed).toBe(1);
+    expect(play(revealClue, revealClue, hideClue).play.cluesRevealed).toBe(1);
   });
 
   it('refuses to hide a clue when none is out', () => {
@@ -510,7 +525,7 @@ describe('hiding a reveal again', () => {
   });
 
   it('hides the connection', () => {
-    expect(play(revealConnection, hideConnection).connectionRevealed).toBe(
+    expect(play(revealConnection, hideConnection).play.connectionRevealed).toBe(
       false,
     );
   });
@@ -532,7 +547,7 @@ describe('moving to the next question', () => {
   it('moves on in the round, with nothing of the next one revealed', () => {
     expect(
       play(revealClue, revealClue, revealConnection, nextQuestion),
-    ).toEqual({ ...initialState([owls, larks]), question: 1 });
+    ).toEqual({ ...initialState(snapshot, [owls, larks]), question: 1 });
   });
 
   it('refuses at the end of a round', () => {
@@ -761,7 +776,10 @@ describe('the question timer', () => {
   it('starts afresh, hidden, on the next question, even while running', () => {
     const state = playAt([0, startTimer], [10, nextQuestion]);
 
-    expect(state).toEqual({ ...initialState([owls, larks]), question: 1 });
+    expect(state).toEqual({
+      ...initialState(snapshot, [owls, larks]),
+      question: 1,
+    });
   });
 
   it('is left alone by judging, and by undoing it', () => {

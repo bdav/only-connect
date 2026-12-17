@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { publicView } from './publicView.js';
-import { reduce, type HostAction } from './session.js';
+import { publicView, type PublicView } from './publicView.js';
+import { type HostAction } from './hostActions.js';
+import { reduce } from './session.js';
 import { CUSTOM_DEFAULT_SETTINGS } from './settings.js';
 import { type Snapshot } from './snapshot.js';
 
@@ -46,6 +47,7 @@ const teams = [
   { id: 't-larks', name: 'Larks' },
 ];
 
+/** What the audience sees of a Connections question, as these both are. */
 const viewAfter = (...actions: HostAction[]) =>
   publicView(
     snapshot,
@@ -55,7 +57,7 @@ const viewAfter = (...actions: HostAction[]) =>
       teams,
       actions.map((action) => ({ action, at: 0 })),
     ),
-  );
+  ) as Extract<PublicView, { roundType: 'CONNECTIONS' }>;
 
 /** Everything the view holds, however deep, as one string to search. */
 const everything = (value: unknown) => JSON.stringify(value);

@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import {
   gameSettingsSchema,
   readState,
+  snapshotSchema,
   storeState,
   takeAction,
   type GameSettings,
@@ -64,8 +65,7 @@ function asStored(
 ): StoredSession {
   return {
     settings: gameSettingsSchema.parse(session.settings),
-    // Written only by `start`, from the engine's own type
-    snapshot: session.snapshot as unknown as Snapshot,
+    snapshot: snapshotSchema.parse(session.snapshot),
     state: session.state,
     log: session.actions,
   };

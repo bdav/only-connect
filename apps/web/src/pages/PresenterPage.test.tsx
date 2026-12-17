@@ -11,7 +11,12 @@ import userEvent from '@testing-library/user-event';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CUSTOM_DEFAULT_SETTINGS, initialState, type SessionState } from 'game';
+import {
+  CUSTOM_DEFAULT_SETTINGS,
+  initialState,
+  type PlayState,
+  type SessionState,
+} from 'game';
 import PresenterPage from './PresenterPage';
 
 const trpc = vi.hoisted(() => ({
@@ -52,20 +57,25 @@ const teams = [
   { id: 't-owls', name: 'Owls' },
   { id: 't-larks', name: 'Larks' },
 ];
-const start = () => initialState(teams);
+const start = () => initialState(snapshot, teams);
+
+/** What differs from the start, in the state or the question's own play. */
+type Shown = Partial<Omit<SessionState, 'play'>> & {
+  play?: Partial<PlayState<'CONNECTIONS'>>;
+};
 
 const act = vi.fn();
 const newAudienceIdentifier = vi.fn();
 
 /** A saved state by its sequence. What's shown first is on 0. */
-const saved = (state: Partial<SessionState>, sequence: number) => ({
-  state: { ...start(), ...state },
+const saved = ({ play, ...state }: Shown, sequence: number) => ({
+  state: { ...start(), ...state, play: { ...start().play, ...play } },
   sequence,
 });
 /** A reply no newer than what's shown, for tests only of what's sent. */
 const noNews = saved({}, 0);
 
-function showing(state: Partial<SessionState>) {
+function showing(state: Shown) {
   trpc.sessions.get.useQuery.mockReturnValue({
     isPending: false,
     isError: false,
@@ -147,7 +157,7 @@ describe('PresenterPage', () => {
   });
 
   it('shows every clue and the connection, marking what the room has seen', async () => {
-    showing({ cluesRevealed: 2 });
+    showing({ play: { cluesRevealed: 2 } });
     await renderPresenter();
 
     expect(clues().map((clue) => clue.textContent)).toEqual([
@@ -183,12 +193,15 @@ describe('PresenterPage', () => {
   });
 
   it('offers one main step: each clue in turn, then the connection, then the next question', async () => {
-    const steps: [Partial<SessionState>, string][] = [
+    const steps: [Shown, string][] = [
       [{}, 'Reveal clue 1'],
-      [{ cluesRevealed: 1 }, 'Reveal clue 2'],
-      [{ cluesRevealed: 3 }, 'Reveal clue 4'],
-      [{ cluesRevealed: 4 }, 'Reveal connection'],
-      [{ cluesRevealed: 4, connectionRevealed: true }, 'Next question'],
+      [{ play: { cluesRevealed: 1 } }, 'Reveal clue 2'],
+      [{ play: { cluesRevealed: 3 } }, 'Reveal clue 4'],
+      [{ play: { cluesRevealed: 4 } }, 'Reveal connection'],
+      [
+        { play: { cluesRevealed: 4, connectionRevealed: true } },
+        'Next question',
+      ],
     ];
     for (const [state, label] of steps) {
       showing(state);
@@ -199,14 +212,17 @@ describe('PresenterPage', () => {
   });
 
   it('ends the round with nothing more to do', async () => {
-    showing({ question: 1, cluesRevealed: 4, connectionRevealed: true });
+    showing({
+      question: 1,
+      play: { cluesRevealed: 4, connectionRevealed: true },
+    });
     await renderPresenter();
 
     expect(main('End of the round')).toBeDisabled();
   });
 
   it('sends the main step, and shows the state the server returns', async () => {
-    act.mockResolvedValue(saved({ cluesRevealed: 1 }, 1));
+    act.mockResolvedValue(saved({ play: { cluesRevealed: 1 } }, 1));
     const user = await renderPresenter();
 
     await user.click(main('Reveal clue 1'));
@@ -221,7 +237,7 @@ describe('PresenterPage', () => {
 
   it('shows the next clue, or hides the latest, from the clues themselves', async () => {
     act.mockResolvedValue(noNews);
-    showing({ cluesRevealed: 2 });
+    showing({ play: { cluesRevealed: 2 } });
     const user = await renderPresenter();
 
     // Clues go out in order, so only these two can be pressed
@@ -267,7 +283,7 @@ describe('PresenterPage', () => {
 
   it('hides the connection again', async () => {
     act.mockResolvedValue(noNews);
-    showing({ connectionRevealed: true });
+    showing({ play: { connectionRevealed: true } });
     const user = await renderPresenter();
 
     await user.click(
@@ -376,7 +392,9 @@ describe('PresenterPage', () => {
     const link = screen.getByRole('region', { name: 'Audience view' });
     const serverTime = Date.now();
 
-    settle(() => onData({ ...saved({ cluesRevealed: 1 }, 1), serverTime }));
+    settle(() =>
+      onData({ ...saved({ play: { cluesRevealed: 1 } }, 1), serverTime }),
+    );
     expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
     expect(link).toHaveTextContent('frosty-toucan');
     settle(() => onData({ audienceIdentifier: 'brave-narwhal', serverTime }));
@@ -408,7 +426,7 @@ describe('PresenterPage', () => {
 
     it("judges a team's answer right, for the points the clues showing give", async () => {
       act.mockResolvedValue(noNews);
-      showing({ cluesRevealed: 2 });
+      showing({ play: { cluesRevealed: 2 } });
       const user = await renderPresenter();
 
       await user.click(button('Larks', /Right/));
@@ -422,7 +440,7 @@ describe('PresenterPage', () => {
 
     it("judges a team's answer wrong", async () => {
       act.mockResolvedValue(noNews);
-      showing({ cluesRevealed: 1 });
+      showing({ play: { cluesRevealed: 1 } });
       const user = await renderPresenter();
 
       await user.click(button('Owls', 'Wrong'));
@@ -441,8 +459,10 @@ describe('PresenterPage', () => {
       cleanup();
 
       showing({
-        cluesRevealed: 2,
-        verdicts: [{ teamId: 't-owls', correct: false, points: 0 }],
+        play: {
+          cluesRevealed: 2,
+          verdicts: [{ teamId: 't-owls', correct: false, points: 0 }],
+        },
       });
       await renderPresenter();
       expect(button('Owls', /Right/)).toBeDisabled();
@@ -451,8 +471,10 @@ describe('PresenterPage', () => {
       cleanup();
 
       showing({
-        cluesRevealed: 2,
-        verdicts: [{ teamId: 't-larks', correct: true, points: 3 }],
+        play: {
+          cluesRevealed: 2,
+          verdicts: [{ teamId: 't-larks', correct: true, points: 3 }],
+        },
       });
       await renderPresenter();
       expect(button('Owls', /Right/)).toBeDisabled();
@@ -576,7 +598,7 @@ describe('PresenterPage', () => {
     it('works the same for one cooperative team', async () => {
       act.mockResolvedValue(noNews);
       showing({
-        cluesRevealed: 4,
+        play: { cluesRevealed: 4 },
         teams: [{ id: 't-all', name: 'Everyone', score: 0 }],
       });
       const user = await renderPresenter();
@@ -607,7 +629,7 @@ describe('PresenterPage', () => {
     const pass = (ms: number) => settle(() => vi.advanceTimersByTimeAsync(ms));
 
     /** The presenter with its clock `fast` ms ahead of the server's. */
-    function timing(state: Partial<SessionState>, fast = 0) {
+    function timing(state: Shown, fast = 0) {
       vi.useFakeTimers({ now: serverTime + fast });
       showing(state);
       render(
@@ -754,7 +776,7 @@ describe('PresenterPage', () => {
     it("holds time's up until the host's own action is saved", async () => {
       const finish = savingSlowly();
       act.mockResolvedValue(noNews);
-      timing({ timer: running, timerShown: true, cluesRevealed: 1 });
+      timing({ timer: running, timerShown: true, play: { cluesRevealed: 1 } });
       await pass(40_000);
       fireEvent.click(right());
       await pass(5_000);
@@ -770,7 +792,7 @@ describe('PresenterPage', () => {
     it("takes what the host presses while time's up is being saved, after it", async () => {
       const finish = savingSlowly();
       act.mockResolvedValue(noNews);
-      timing({ timer: running, timerShown: true, cluesRevealed: 1 });
+      timing({ timer: running, timerShown: true, play: { cluesRevealed: 1 } });
       await pass(40_250);
       expect(act).toHaveBeenCalledExactlyOnceWith(timeUp);
 

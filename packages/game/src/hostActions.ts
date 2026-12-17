@@ -1,0 +1,93 @@
+import { z } from 'zod';
+
+/** Everything the host can do, checked where it arrives from outside. */
+export const hostActionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('REVEAL_CLUE') }),
+  z.object({ type: z.literal('REVEAL_CONNECTION') }),
+  z.object({ type: z.literal('HIDE_CLUE') }),
+  z.object({ type: z.literal('HIDE_CONNECTION') }),
+  z.object({ type: z.literal('NEXT_QUESTION') }),
+  /** A team's spoken answer, judged right or wrong by the host */
+  z.object({
+    type: z.literal('JUDGE_ANSWER'),
+    teamId: z.string().max(100),
+    correct: z.boolean(),
+  }),
+  /** Points the host gives a team by hand, whatever has been judged */
+  z.object({
+    type: z.literal('AWARD_POINTS'),
+    teamId: z.string().max(100),
+    points: z.number().int().min(1).max(100),
+  }),
+  /** A score put right by hand: points added, or taken away if negative */
+  z.object({
+    type: z.literal('CORRECT_SCORE'),
+    teamId: z.string().max(100),
+    points: z
+      .number()
+      .int()
+      .min(-100)
+      .max(100)
+      .refine((points) => points !== 0),
+  }),
+  /** Voids the latest scoring decision not already voided */
+  z.object({ type: z.literal('UNDO') }),
+  /** Starts the question's timer, or carries on from where it's paused */
+  z.object({ type: z.literal('START_TIMER') }),
+  z.object({ type: z.literal('PAUSE_TIMER') }),
+  /** Stops it at its full time, to be started again */
+  z.object({ type: z.literal('RESET_TIMER') }),
+  /** Changes what it has left, running or not, but not its full time */
+  z.object({
+    type: z.literal('SET_TIMER'),
+    remainingMs: z.number().int().min(1_000).max(600_000),
+  }),
+  /** The countdown reached nothing: sent by the presenter, not the host */
+  z.object({ type: z.literal('TIME_UP') }),
+]);
+
+export type HostAction = z.infer<typeof hostActionSchema>;
+
+/**
+ * An action as the Action Log holds it, with when the server took it, in
+ * milliseconds since the epoch: the only time the reducer ever sees.
+ */
+export type LoggedAction = { action: HostAction; at: number };
+
+/**
+ * An action whose effect follows from the state alone. Undo's doesn't: it
+ * takes the Action Log, so a session's actions go through `takeAction`.
+ */
+export type StateAction = Exclude<HostAction, { type: 'UNDO' }>;
+
+/**
+ * The actions a round type's play takes (`ROUND_PLAY`): each belongs to one
+ * or more of them, and the rest refuse it. Every other is the session's own,
+ * the same whatever is being played.
+ */
+export type PlayAction = Extract<
+  StateAction,
+  {
+    type:
+      | 'REVEAL_CLUE'
+      | 'REVEAL_CONNECTION'
+      | 'HIDE_CLUE'
+      | 'HIDE_CONNECTION'
+      | 'JUDGE_ANSWER';
+  }
+>;
+
+/** An action that can't be taken in the state it was sent in. */
+export class InvalidActionError extends Error {
+  override name = 'InvalidActionError';
+}
+
+/** Refuses an action that can't be taken now, saying why. */
+export function refuse(message: string): never {
+  throw new InvalidActionError(message);
+}
+
+/** Refuses an undo with no scoring decision left to void. */
+export function refuseUndo(): never {
+  refuse('There is no scoring decision to undo.');
+}

@@ -89,7 +89,10 @@ describe('appending an action', () => {
 
     const saved = await appendAction(prisma, byServer, revealClue);
 
-    expect(saved).toMatchObject({ state: { cluesRevealed: 1 }, sequence: 1 });
+    expect(saved).toMatchObject({
+      state: { play: { cluesRevealed: 1 } },
+      sequence: 1,
+    });
     for (const reader of [byServer, byHost]) {
       expect(await readSession(prisma, reader)).toMatchObject(saved);
     }
@@ -113,22 +116,19 @@ describe('appending an action', () => {
     const refused = results.flatMap((result) =>
       result.status === 'rejected' ? [result.reason as unknown] : [],
     );
-    expect(
-      saved
-        .map(({ state, sequence }) => [sequence, state.cluesRevealed])
-        .sort(),
-    ).toEqual([
-      [1, 1],
-      [2, 2],
-      [3, 3],
-      [4, 4],
-    ]);
+    saved.sort((a, b) => a.sequence - b.sequence);
+    expect(saved).toMatchObject(
+      [1, 2, 3, 4].map((nth) => ({
+        sequence: nth,
+        state: { play: { cluesRevealed: nth } },
+      })),
+    );
     expect(refused).toEqual([
       expect.any(InvalidActionError),
       expect.any(InvalidActionError),
     ]);
     expect(await readSession(prisma, byHost)).toMatchObject({
-      state: { cluesRevealed: 4 },
+      state: { play: { cluesRevealed: 4 } },
       sequence: 4,
     });
   });
@@ -153,7 +153,7 @@ describe('appending an action', () => {
 
     // The first change heard is the one that was saved
     expect((await nextChange()).changed).toMatchObject({
-      state: { cluesRevealed: 0, connectionRevealed: true },
+      state: { play: { cluesRevealed: 0, connectionRevealed: true } },
       sequence: 1,
     });
   });
@@ -185,7 +185,7 @@ describe('following a session', () => {
     const sequences = followed.map(({ sequence }) => sequence);
     expect(sequences[0]).toBe(2);
     expect(sequences).toEqual([...sequences].sort());
-    expect(followed.at(-1)!.state.cluesRevealed).toBe(3);
+    expect(followed.at(-1)!.state.play).toMatchObject({ cluesRevealed: 3 });
   });
 
   it('tells of a new Audience Identifier, apart from the state', async () => {
