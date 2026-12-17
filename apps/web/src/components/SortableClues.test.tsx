@@ -161,6 +161,16 @@ describe('while a clue is moved', () => {
     expect(place('Clue 3')).not.toHaveClass('outline-2');
   });
 
+  it('gives each the look of the place it is shown in, the dashed one too', async () => {
+    render(<Row />);
+
+    await hold('Move clue 1', 'ArrowRight', 'ArrowRight', 'ArrowRight');
+
+    // Mercury, over the 4th item's place, and Mars, moved aside into Clue 3's
+    expect(box('Clue 1')).toHaveClass('border-dashed');
+    expect(box('4th item')).not.toHaveClass('border-dashed');
+  });
+
   it('slides the others aside, or moves them at once with reduced motion', async () => {
     render(<Row />);
     await hold('Move clue 1', 'ArrowRight');
