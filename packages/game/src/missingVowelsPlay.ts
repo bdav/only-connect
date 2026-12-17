@@ -52,6 +52,8 @@ export const missingVowelsPlay: RoundPlay<
 
   start: () => ({ puzzlesShown: 0, phraseRevealed: false, verdicts: [] }),
 
+  underWay: (play) => play.puzzlesShown > 0,
+
   take({ content, play }, action, settings) {
     switch (action.type) {
       // Puzzles only go forward, revealed or not, as the room has seen them.

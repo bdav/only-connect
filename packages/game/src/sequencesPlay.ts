@@ -44,6 +44,8 @@ export const sequencesPlay: RoundPlay<
 
   start: () => ({ cluesRevealed: 0, answerRevealed: false, verdicts: [] }),
 
+  underWay: (play) => play.cluesRevealed > 0 || play.answerRevealed,
+
   take({ content, play }, action, settings) {
     const shared = takeCluePlay(
       play,

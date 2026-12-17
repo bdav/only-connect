@@ -14,6 +14,7 @@ import {
   playTimerMs,
   playTimerSpans,
   playTimerStarts,
+  isUnderWay,
   startPlay,
   takeInPlay,
   type PlayState,
@@ -270,8 +271,13 @@ export function applyAction(
       return { ...state, ...withDecision(state, action, sequence) };
     case 'START_TIMER':
       if (timer.startedAt !== null) refuse('The timer is already running.');
-      // Play starts it, so Start only resumes it once play has (`timerShown`)
-      if (!state.timerShown && startsByPlay(state)) {
+      // Play starts it, so Start only resumes it once play has (`timerShown`),
+      // or on coming back to a question under way, with nothing left to
+      if (
+        !state.timerShown &&
+        startsByPlay(state) &&
+        !isUnderWay(currentQuestion(snapshot, state))
+      ) {
         refuse('The timer starts by itself as play begins.');
       }
       if (timer.remainingMs === 0) refuse('The time is up. Reset the timer.');

@@ -1774,6 +1774,14 @@ describe('PresenterPage', () => {
       expect(timerControl('Resume')).toBeEnabled();
     });
 
+    it('offers Resume on coming back to a category under way, with its clock fresh', async () => {
+      showing({ play: { puzzlesShown: 3 }, timerShown: false });
+      await renderPresenter();
+
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Resume')).toBeEnabled();
+    });
+
     it('says no puzzle is out as the category opens', async () => {
       await renderPresenter();
 

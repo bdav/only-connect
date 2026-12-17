@@ -34,9 +34,15 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
   /**
    * How the timer starts: by hand, from the presenter's Start, or by play,
    * as one of its actions says (`startsTimer`). Then Start is refused until
-   * play has started it in this visit, and after that only resumes it
+   * play has started it in this visit, or the question's play is under way
+   * (`underWay`), as on coming back to it, and only resumes it
    */
   timerStarts: 'BY_HAND' | 'BY_PLAY';
+  /**
+   * Whether a question's play has begun, so a timer started by play can be
+   * resumed by hand on coming back to it, with nothing left to start it
+   */
+  underWay: (play: Play) => boolean;
   /** A question's play as it opens, with nothing revealed */
   start: () => Play;
   /**
@@ -123,6 +129,11 @@ export function playTimerStarts(
   roundType: SessionRoundType,
 ): RoundPlay<unknown, object, object>['timerStarts'] {
   return playOf(roundType).timerStarts;
+}
+
+/** Whether a question's play has begun. */
+export function isUnderWay(question: QuestionInPlay): boolean {
+  return playOf(question.roundType).underWay(question.play);
 }
 
 /** The steps of a question's play that the main button offers, in order. */

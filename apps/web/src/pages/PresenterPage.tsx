@@ -545,7 +545,8 @@ function QuestionTimer({
         {timerControlLabel({
           running: timer.startedAt !== null,
           byPlay: playTimerStarts(question.roundType) === 'BY_PLAY',
-          timerShown,
+          // Started in this visit, or able to be, on coming back to it
+          resumable: timerShown || can({ type: 'START_TIMER' }),
           partway,
         })}
       </button>
@@ -587,21 +588,21 @@ function QuestionTimer({
 /**
  * What the timer's main control does: Pause, Resume or Start. One its round
  * type's play starts has no Start: it reads Pause, disabled, until play has
- * started it, then Resume once paused or reset.
+ * started it, then Resume once paused or reset, or on coming back to it.
  */
 function timerControlLabel({
   running,
   byPlay,
-  timerShown,
+  resumable,
   partway,
 }: {
   running: boolean;
   byPlay: boolean;
-  timerShown: boolean;
+  resumable: boolean;
   partway: boolean;
 }) {
   if (running) return 'Pause';
-  if (byPlay) return timerShown ? 'Resume' : 'Pause';
+  if (byPlay) return resumable ? 'Resume' : 'Pause';
   return partway ? 'Resume' : 'Start';
 }
 

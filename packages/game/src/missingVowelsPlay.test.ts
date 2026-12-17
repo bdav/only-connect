@@ -499,5 +499,49 @@ describe("the round's clock", () => {
       expect(inMixed()).toBe(true);
       expect(inMixed(start, nextQuestion)).toBe(false);
     });
+
+    it('takes Start on coming back to a category already under way, as no puzzle may be left to start it', () => {
+      const mixed: Snapshot = {
+        rounds: [
+          snapshot.rounds[0]!,
+          {
+            type: 'CONNECTIONS',
+            questions: [
+              {
+                id: 'c1',
+                codename: 'Codename c1',
+                roundType: 'CONNECTIONS',
+                content: {
+                  clues: ['A', 'B', 'C', 'D'].map((text) => ({
+                    kind: 'text' as const,
+                    text,
+                  })),
+                  connection: 'Letters',
+                  explanation: '',
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const away: HostAction = {
+        type: 'GO_TO_QUESTION',
+        round: 1,
+        question: 0,
+      };
+      const back: HostAction = {
+        type: 'GO_TO_QUESTION',
+        round: 0,
+        question: 0,
+      };
+      const allFour = Array<HostAction>(4).fill(nextPhrase);
+      const returned = timed(mixed, ...allFour, away, back);
+
+      expect(returned.timerShown).toBe(false);
+      expect(canTake(mixed, competitive, returned, start, 0)).toBe(true);
+      expect(timed(mixed, ...allFour, away, back, start).timer.startedAt).toBe(
+        7_000,
+      );
+    });
   });
 });

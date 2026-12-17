@@ -43,6 +43,8 @@ export const connectionsPlay: RoundPlay<
 
   start: () => ({ cluesRevealed: 0, connectionRevealed: false, verdicts: [] }),
 
+  underWay: (play) => play.cluesRevealed > 0 || play.connectionRevealed,
+
   take({ content, play }, action, settings) {
     const shared = takeCluePlay(
       play,
