@@ -2,7 +2,12 @@ import { StrictMode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CUSTOM_DEFAULT_SETTINGS, initialState, type SessionState } from 'game';
+import {
+  CUSTOM_DEFAULT_SETTINGS,
+  currentPlay,
+  initialState,
+  type SessionState,
+} from 'game';
 import { useHostedSession } from './useHostedSession';
 
 const trpc = vi.hoisted(() => ({
@@ -60,7 +65,14 @@ const read = (sequence: number, shown: Partial<SessionState> = {}) => ({
 const after = (sequence: number, shown: Partial<SessionState> = {}) => ({
   state: {
     ...initial,
-    play: { ...initial.play, cluesRevealed: sequence },
+    progress: [
+      [
+        {
+          play: { ...currentPlay(initial), cluesRevealed: sequence },
+          left: null,
+        },
+      ],
+    ],
     ...shown,
   },
   sequence,
@@ -127,15 +139,21 @@ const revealClue = { type: 'REVEAL_CLUE' } as const;
 describe('the newest state', () => {
   it('is what was read, until the server says an action is saved', async () => {
     const { result } = hosting(read(1));
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
 
     await act(async () => void result.current.take(revealClue));
     expect(sent.map(({ action }) => action)).toEqual([revealClue]);
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
     expect(result.current.saving).toBe(true);
 
     await sent[0]!.reply(after(2));
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 2 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 2,
+    });
     expect(result.current.saving).toBe(false);
   });
 
@@ -144,7 +162,9 @@ describe('the newest state', () => {
 
     hear(after(1));
 
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
   });
 
   it('drops a reply older than an update already heard', async () => {
@@ -155,7 +175,9 @@ describe('the newest state', () => {
     hear(after(2));
     await sent[0]!.reply(after(1));
 
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 2 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 2,
+    });
     expect(result.current.saving).toBe(false);
   });
 
@@ -166,7 +188,9 @@ describe('the newest state', () => {
 
     hear(after(1));
 
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 2 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 2,
+    });
   });
 
   it('takes a session read again only if it is newer', () => {
@@ -174,13 +198,19 @@ describe('the newest state', () => {
     hear(after(3));
 
     rerender(read(2));
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 3 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 3,
+    });
 
     rerender(read(4));
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 4 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 4,
+    });
     // And that's then what an update has to be newer than
     hear(after(3));
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 4 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 4,
+    });
   });
 });
 
@@ -199,7 +229,9 @@ describe("the host's actions", () => {
       }),
     );
     expect(result.current.failure).toBe('Every clue is already revealed.');
-    expect(result.current.state.play).toMatchObject({ cluesRevealed: 1 });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
     expect(result.current.saving).toBe(false);
     expect(refetch).toHaveBeenCalledWith({ id: 'session-1' });
 

@@ -6,7 +6,18 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('REVEAL_CONNECTION') }),
   z.object({ type: z.literal('HIDE_CLUE') }),
   z.object({ type: z.literal('HIDE_CONNECTION') }),
+  /** Moves to the one after it, into the next round at a round's end */
   z.object({ type: z.literal('NEXT_QUESTION') }),
+  /** Moves to any question, by its round and place in it, from 0 */
+  z.object({
+    type: z.literal('GO_TO_QUESTION'),
+    round: z.number().int().min(0),
+    question: z.number().int().min(0),
+  }),
+  /** Moves on as NEXT_QUESTION does, leaving this one marked skipped */
+  z.object({ type: z.literal('SKIP_QUESTION') }),
+  /** Ends the session, wherever play is: nothing can be done after it */
+  z.object({ type: z.literal('FINISH') }),
   /** A team's spoken answer, judged right or wrong by the host */
   z.object({
     type: z.literal('JUDGE_ANSWER'),
@@ -90,4 +101,9 @@ export function refuse(message: string): never {
 /** Refuses an undo with no scoring decision left to void. */
 export function refuseUndo(): never {
   refuse('There is no scoring decision to undo.');
+}
+
+/** Refuses anything once the session is finished. */
+export function refuseFinished(): never {
+  refuse('The session is finished.');
 }

@@ -6,8 +6,10 @@ import {
 } from './hostActions.js';
 import {
   canTake,
+  currentPlay,
   initialState,
   nextAction,
+  questionStatus,
   reduce,
   type SessionState,
 } from './session.js';
@@ -52,16 +54,12 @@ const competitive: GameSettings = {
 const logged = (...actions: HostAction[]) =>
   actions.map((action) => ({ action, at: 0 }));
 
-/** A session's state on a Connections question, as all of these are. */
-type ConnectionsState = SessionState & { play: PlayState<'CONNECTIONS'> };
-
 const play = (...actions: HostAction[]) =>
-  reduce(
-    snapshot,
-    competitive,
-    [owls, larks],
-    logged(...actions),
-  ) as ConnectionsState;
+  reduce(snapshot, competitive, [owls, larks], logged(...actions));
+
+/** The current question's play: Connections', as every question here is. */
+const playNow = (state: SessionState) =>
+  currentPlay(state) as PlayState<'CONNECTIONS'>;
 
 const revealClue: HostAction = { type: 'REVEAL_CLUE' };
 const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
@@ -71,15 +69,19 @@ const hideConnection: HostAction = { type: 'HIDE_CONNECTION' };
 
 describe('a session', () => {
   it('starts on the first question with nothing revealed and no score', () => {
-    expect(initialState(snapshot, [owls, larks])).toEqual({
-      round: 0,
-      question: 0,
+    const unopened = {
       play: {
         roundType: 'CONNECTIONS',
         cluesRevealed: 0,
         connectionRevealed: false,
         verdicts: [],
       },
+      left: null,
+    };
+    expect(initialState(snapshot, [owls, larks])).toEqual({
+      round: 0,
+      question: 0,
+      progress: [[unopened, unopened], [unopened]],
       teams: [
         { id: 't-owls', name: 'Owls', score: 0 },
         { id: 't-larks', name: 'Larks', score: 0 },
@@ -87,6 +89,7 @@ describe('a session', () => {
       decisions: [],
       timer: { durationMs: 40_000, remainingMs: 40_000, startedAt: null },
       timerShown: false,
+      result: null,
     });
     expect(play()).toEqual(initialState(snapshot, [owls, larks]));
   });
@@ -130,11 +133,11 @@ describe('judging a Connections answer', () => {
       ['Owls', 0],
       ['Larks', 0],
     ]);
-    expect(state.play.verdicts).toEqual([
+    expect(playNow(state).verdicts).toEqual([
       { teamId: 't-owls', correct: false, points: 0 },
     ]);
     expect(
-      play(revealClue, judge(owls, false), revealClue).play.cluesRevealed,
+      playNow(play(revealClue, judge(owls, false), revealClue)).cluesRevealed,
     ).toBe(2);
     expect(play(revealClue, judge(owls, false), nextQuestion).question).toBe(1);
   });
@@ -177,15 +180,15 @@ describe('judging a Connections answer', () => {
   });
 
   it('never reveals the connection; the host does', () => {
-    expect(play(revealClue, judge(owls, true)).play.connectionRevealed).toBe(
-      false,
-    );
+    expect(
+      playNow(play(revealClue, judge(owls, true))).connectionRevealed,
+    ).toBe(false);
   });
 
   it('keeps the points judged when a clue is hidden again', () => {
     const state = play(revealClue, revealClue, judge(owls, true), hideClue);
 
-    expect(state.play.cluesRevealed).toBe(1);
+    expect(playNow(state).cluesRevealed).toBe(1);
     expect(scores(state)[0]).toEqual(['Owls', 3]);
   });
 
@@ -199,7 +202,7 @@ describe('judging a Connections answer', () => {
       judge(owls, true),
     );
 
-    expect(state.play.verdicts).toEqual([
+    expect(playNow(state).verdicts).toEqual([
       { teamId: 't-owls', correct: true, points: 3 },
     ]);
     expect(scores(state)[0]).toEqual(['Owls', 8]);
@@ -243,7 +246,7 @@ describe('awarding points by hand', () => {
   it('leaves judging as it was', () => {
     const state = play(revealClue, award(owls, 1), judge(owls, true));
 
-    expect(state.play.verdicts).toEqual([
+    expect(playNow(state).verdicts).toEqual([
       { teamId: 't-owls', correct: true, points: 5 },
     ]);
   });
@@ -297,7 +300,7 @@ describe('undoing a scoring decision', () => {
       ['Owls', 0],
       ['Larks', 0],
     ]);
-    expect(twice.play.verdicts).toEqual([
+    expect(playNow(twice).verdicts).toEqual([
       { teamId: 't-owls', correct: false, points: 0 },
     ]);
   });
@@ -329,7 +332,8 @@ describe('undoing a scoring decision', () => {
     expect(state).toEqual(
       play(revealClue, revealClue, revealConnection, nextQuestion, revealClue),
     );
-    expect(state).toMatchObject({ question: 1, play: { cluesRevealed: 1 } });
+    expect(state.question).toBe(1);
+    expect(playNow(state).cluesRevealed).toBe(1);
   });
 
   it('keeps the points of a judgement made after an undone one', () => {
@@ -386,7 +390,7 @@ describe('correcting a score by hand', () => {
       ['Owls', 3],
       ['Larks', -2],
     ]);
-    expect(state.play.verdicts).toEqual([
+    expect(playNow(state).verdicts).toEqual([
       { teamId: 't-owls', correct: true, points: 5 },
     ]);
   });
@@ -482,7 +486,7 @@ describe("the session's settings", () => {
     );
 
     expect(scores(state)[0]).toEqual(['Owls', 0]);
-    expect(state.play).toMatchObject({
+    expect(playNow(state)).toMatchObject({
       verdicts: [{ teamId: 't-owls', correct: true, points: 0 }],
     });
   });
@@ -490,8 +494,10 @@ describe("the session's settings", () => {
 
 describe('revealing the next clue', () => {
   it('reveals one clue at a time', () => {
-    expect(play(revealClue).play.cluesRevealed).toBe(1);
-    expect(play(revealClue, revealClue, revealClue).play.cluesRevealed).toBe(3);
+    expect(playNow(play(revealClue)).cluesRevealed).toBe(1);
+    expect(
+      playNow(play(revealClue, revealClue, revealClue)).cluesRevealed,
+    ).toBe(3);
   });
 
   it('refuses a 5th clue', () => {
@@ -503,8 +509,9 @@ describe('revealing the next clue', () => {
 
 describe('revealing the connection', () => {
   it('reveals it, whether or not every clue is out', () => {
-    expect(play(revealClue, revealConnection)).toMatchObject({
-      play: { cluesRevealed: 1, connectionRevealed: true },
+    expect(playNow(play(revealClue, revealConnection))).toMatchObject({
+      cluesRevealed: 1,
+      connectionRevealed: true,
     });
   });
 
@@ -517,7 +524,9 @@ describe('revealing the connection', () => {
 
 describe('hiding a reveal again', () => {
   it('hides the latest clue revealed, so clues stay in order', () => {
-    expect(play(revealClue, revealClue, hideClue).play.cluesRevealed).toBe(1);
+    expect(playNow(play(revealClue, revealClue, hideClue)).cluesRevealed).toBe(
+      1,
+    );
   });
 
   it('refuses to hide a clue when none is out', () => {
@@ -525,9 +534,9 @@ describe('hiding a reveal again', () => {
   });
 
   it('hides the connection', () => {
-    expect(play(revealConnection, hideConnection).play.connectionRevealed).toBe(
-      false,
-    );
+    expect(
+      playNow(play(revealConnection, hideConnection)).connectionRevealed,
+    ).toBe(false);
   });
 
   it("refuses to hide the connection when it isn't out", () => {
@@ -543,15 +552,252 @@ describe('the explanation', () => {
   });
 });
 
+const goTo = (round: number, question: number): HostAction => ({
+  type: 'GO_TO_QUESTION',
+  round,
+  question,
+});
+
+const place = ({ round, question }: SessionState) => ({ round, question });
+
 describe('moving to the next question', () => {
   it('moves on in the round, with nothing of the next one revealed', () => {
-    expect(
-      play(revealClue, revealClue, revealConnection, nextQuestion),
-    ).toEqual({ ...initialState(snapshot, [owls, larks]), question: 1 });
+    const state = play(revealClue, revealClue, revealConnection, nextQuestion);
+
+    expect(place(state)).toEqual({ round: 0, question: 1 });
+    expect(playNow(state)).toEqual(playNow(play()));
   });
 
-  it('refuses at the end of a round', () => {
-    expect(() => play(nextQuestion, nextQuestion)).toThrow(InvalidActionError);
+  it('moves into the next round from the last question in one', () => {
+    const state = play(nextQuestion, revealClue, nextQuestion);
+
+    expect(place(state)).toEqual({ round: 1, question: 0 });
+    expect(playNow(state)).toEqual(playNow(play()));
+  });
+
+  it('refuses after the last question of the last round', () => {
+    expect(() => play(nextQuestion, nextQuestion, nextQuestion)).toThrow(
+      new InvalidActionError('This is the last question.'),
+    );
+  });
+});
+
+describe('going to a question', () => {
+  it('goes to any, ahead or back, in any round', () => {
+    expect(place(play(goTo(1, 0)))).toEqual({ round: 1, question: 0 });
+    expect(place(play(goTo(1, 0), goTo(0, 1)))).toEqual({
+      round: 0,
+      question: 1,
+    });
+  });
+
+  it('shows an earlier question as it was left, revealing and hiding nothing', () => {
+    const left = [
+      revealClue,
+      revealClue,
+      judge(owls, true),
+      revealConnection,
+      hideClue,
+    ];
+    const state = play(
+      ...left,
+      nextQuestion,
+      revealClue,
+      nextQuestion,
+      goTo(0, 0),
+    );
+
+    expect(playNow(state)).toEqual(playNow(play(...left)));
+    expect(playNow(state)).toMatchObject({
+      cluesRevealed: 1,
+      connectionRevealed: true,
+    });
+    // As was the one after it
+    expect(
+      playNow(play(nextQuestion, revealClue, goTo(0, 0), nextQuestion))
+        .cluesRevealed,
+    ).toBe(1);
+  });
+
+  it('carries on from there: a team already judged on it is not judged again', () => {
+    const back = [revealClue, judge(owls, false), nextQuestion, goTo(0, 0)];
+
+    expect(() => play(...back, judge(owls, true))).toThrow(InvalidActionError);
+    const state = play(...back, revealClue, judge(larks, true));
+    expect(scores(state)).toEqual([
+      ['Owls', 0],
+      ['Larks', 3],
+    ]);
+    expect(state.decisions.at(-1)).toMatchObject({ round: 0, question: 0 });
+  });
+
+  it("voids an earlier question's judgement there, not on the current one", () => {
+    const state = play(revealClue, judge(owls, true), nextQuestion, undo);
+
+    expect(playNow(state).verdicts).toEqual([]);
+    expect(state).toEqual(play(revealClue, nextQuestion));
+  });
+
+  it('refuses the question play is already on, and one that is not there', () => {
+    expect(() => play(goTo(0, 0))).toThrow(InvalidActionError);
+    for (const [round, question] of [
+      [0, 2],
+      [1, 1],
+      [2, 0],
+    ] as const) {
+      expect(() => play(goTo(round, question))).toThrow(
+        new InvalidActionError('No such question in this session.'),
+      );
+      expect(
+        canTake(snapshot, competitive, play(), goTo(round, question), 0),
+      ).toBe(false);
+    }
+  });
+
+  it('takes only whole numbers from 0', () => {
+    const going = (round: unknown, question: unknown) =>
+      hostActionSchema.safeParse({ type: 'GO_TO_QUESTION', round, question })
+        .success;
+
+    expect(going(1, 0)).toBe(true);
+    for (const wrong of [-1, 0.5, '0', undefined]) {
+      expect(going(wrong, 0)).toBe(false);
+      expect(going(0, wrong)).toBe(false);
+    }
+  });
+});
+
+const skip: HostAction = { type: 'SKIP_QUESTION' };
+
+/** Every question's status, round by round. */
+const statuses = (state: SessionState) =>
+  state.progress.map((questions, round) =>
+    questions.map((_, question) => questionStatus(state, { round, question })),
+  );
+
+describe('skipping a question', () => {
+  it('moves on as the next question does, whatever is out, leaving it marked skipped', () => {
+    const state = play(revealClue, skip);
+
+    expect(place(state)).toEqual({ round: 0, question: 1 });
+    expect(statuses(state)).toEqual([['SKIPPED', 'CURRENT'], ['NOT_REACHED']]);
+    expect(place(play(skip, skip))).toEqual({ round: 1, question: 0 });
+  });
+
+  it('is refused on the last question, with none to move on to', () => {
+    expect(() => play(goTo(1, 0), skip)).toThrow(InvalidActionError);
+  });
+});
+
+describe("a question's status", () => {
+  it('is not reached until play is on it, and completed once left', () => {
+    expect(statuses(play())).toEqual([
+      ['CURRENT', 'NOT_REACHED'],
+      ['NOT_REACHED'],
+    ]);
+    expect(statuses(play(goTo(1, 0)))).toEqual([
+      ['COMPLETED', 'NOT_REACHED'],
+      ['CURRENT'],
+    ]);
+  });
+
+  it('is current while returned to, then whichever way it was last left', () => {
+    expect(statuses(play(skip, goTo(0, 0)))[0]![0]).toBe('CURRENT');
+    expect(statuses(play(skip, goTo(0, 0), nextQuestion))[0]![0]).toBe(
+      'COMPLETED',
+    );
+    expect(statuses(play(nextQuestion, goTo(0, 0), skip))[0]![0]).toBe(
+      'SKIPPED',
+    );
+  });
+});
+
+const finish: HostAction = { type: 'FINISH' };
+
+describe('finishing', () => {
+  it('is completed once every question was reached, skipped ones too', () => {
+    expect(play(nextQuestion, nextQuestion).result).toBeNull();
+
+    const state = play(skip, nextQuestion, finish);
+
+    expect(state.result).toBe('COMPLETED');
+    expect(statuses(state)).toEqual([['SKIPPED', 'COMPLETED'], ['COMPLETED']]);
+  });
+
+  it('can be from any question, however they were reached', () => {
+    expect(play(goTo(1, 0), goTo(0, 1), goTo(0, 0), finish).result).toBe(
+      'COMPLETED',
+    );
+  });
+
+  it('is ended early while any was never reached, even from the last', () => {
+    expect(play(finish).result).toBe('ENDED_EARLY');
+    const state = play(goTo(1, 0), finish);
+    expect(state.result).toBe('ENDED_EARLY');
+    expect(statuses(state)).toEqual([
+      ['COMPLETED', 'NOT_REACHED'],
+      ['COMPLETED'],
+    ]);
+  });
+
+  it('keeps the scores, and what each question had out', () => {
+    const state = play(revealClue, judge(owls, true), finish);
+
+    expect(scores(state)).toEqual([
+      ['Owls', 5],
+      ['Larks', 0],
+    ]);
+    expect(playNow(state).cluesRevealed).toBe(1);
+  });
+
+  it('stops the timer, so no time is ever up after it', () => {
+    const state = playAt([0, startTimer], [10, finish]);
+
+    expect(state.timer).toMatchObject({ startedAt: null });
+    expect(state.timerShown).toBe(false);
+  });
+
+  it('refuses every action from then on, undo included', () => {
+    const played = [revealClue, judge(owls, true), finish];
+    const finished = new InvalidActionError('The session is finished.');
+
+    for (const action of [
+      revealClue,
+      hideClue,
+      judge(larks, true),
+      award(owls, 1),
+      correctScore(owls, 1),
+      undo,
+      startTimer,
+      setTimer(10),
+      timeUp,
+      nextQuestion,
+      goTo(1, 0),
+      skip,
+      finish,
+    ]) {
+      expect(() => play(...played, action), action.type).toThrow(finished);
+      expect(
+        canTake(snapshot, competitive, play(...played), action, 0),
+        action.type,
+      ).toBe(false);
+    }
+  });
+
+  it('never depends on what undo voided before it', () => {
+    const state = play(
+      revealClue,
+      judge(owls, true),
+      nextQuestion,
+      award(larks, 1),
+      nextQuestion,
+      undo,
+      undo,
+      finish,
+    );
+
+    expect(state).toEqual(play(revealClue, nextQuestion, nextQuestion, finish));
+    expect(state.result).toBe('COMPLETED');
   });
 });
 
@@ -597,17 +843,20 @@ describe('what to do next', () => {
     expect(next(revealClue, revealConnection)).toEqual(revealClue);
   });
 
-  it('has nothing next at the end of the round', () => {
-    expect(
-      next(
-        nextQuestion,
-        revealClue,
-        revealClue,
-        revealClue,
-        revealClue,
-        revealConnection,
-      ),
-    ).toBeNull();
+  const everythingOut = [
+    ...Array<HostAction>(4).fill(revealClue),
+    revealConnection,
+  ];
+
+  it('moves into the next round at the end of one', () => {
+    expect(next(nextQuestion, ...everythingOut)).toEqual(nextQuestion);
+  });
+
+  it('finishes after the last question, and then offers nothing', () => {
+    const last = [goTo(1, 0), ...everythingOut];
+
+    expect(next(...last)).toEqual(finish);
+    expect(next(...last, finish)).toBeNull();
   });
 });
 
@@ -776,10 +1025,22 @@ describe('the question timer', () => {
   it('starts afresh, hidden, on the next question, even while running', () => {
     const state = playAt([0, startTimer], [10, nextQuestion]);
 
-    expect(state).toEqual({
-      ...initialState(snapshot, [owls, larks]),
-      question: 1,
-    });
+    expect(state.question).toBe(1);
+    expect(state.timer).toEqual(playAt().timer);
+    expect(state.timerShown).toBe(false);
+  });
+
+  it('starts afresh, hidden, on a question returned to', () => {
+    const state = playAt(
+      [0, startTimer],
+      [10, pauseTimer],
+      [11, nextQuestion],
+      [12, startTimer],
+      [20, goTo(0, 0)],
+    );
+
+    expect(leftAt(state, 60)).toBe(40);
+    expect(state.timerShown).toBe(false);
   });
 
   it('is left alone by judging, and by undoing it', () => {

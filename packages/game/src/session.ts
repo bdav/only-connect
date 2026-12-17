@@ -1,6 +1,7 @@
 import {
   InvalidActionError,
   refuse,
+  refuseFinished,
   refuseUndo,
   type HostAction,
   type LoggedAction,
@@ -31,16 +32,37 @@ type Decided = { teamId: string; points: number } & (
 /** A scoring decision, with the round and question it was made on, from 0. */
 export type ScoringDecision = Decided & { round: number; question: number };
 
+/** A question's place in the session: its round and its place there, from 0. */
+export type QuestionPlace = { round: number; question: number };
+
+/** How far one question has got, kept after play leaves it. */
+export type QuestionProgress = {
+  /** Its own play, by its round type */
+  play: PlayState;
+  /** How play last left it: null until it has */
+  left: 'COMPLETED' | 'SKIPPED' | null;
+};
+
+/** Where a question stands, as the presenter lists it. */
+export type SessionQuestionStatus =
+  'NOT_REACHED' | 'CURRENT' | NonNullable<QuestionProgress['left']>;
+
+/** How a session finished: completed if every question was reached. */
+export type SessionResult = 'COMPLETED' | 'ENDED_EARLY';
+
 /**
- * Where play is, how far the current question has got, and the score: the
- * same whatever is being played, but for `play`.
+ * Where play is, how far each question has got, and the score: the same
+ * whatever is being played, but for each question's `play`.
  */
 export type SessionState = {
   /** The current round and question, from 0 */
   round: number;
   question: number;
-  /** The current question's own play, by its round type */
-  play: PlayState;
+  /**
+   * Every question's, by round and question, so one returned to shows what
+   * the room has already seen
+   */
+  progress: QuestionProgress[][];
   /** The teams, in order, with their scores */
   teams: (Team & { score: number })[];
   /**
@@ -48,17 +70,23 @@ export type SessionState = {
    * undo has voided: the last is the one it would void next
    */
   decisions: ScoringDecision[];
-  /** The current question's timer, waiting in full until the host starts it */
+  /**
+   * The current question's timer, waiting in full until the host starts it.
+   * One for each visit: a question returned to gets a fresh one
+   */
   timer: Timer;
-  /** Whether the audience sees it: from its start until the next question */
+  /** Whether the audience sees it: from its start until play moves on */
   timerShown: boolean;
+  /** Null until it's finished, when every action is refused from then on */
+  result: SessionResult | null;
 };
 
-/** What starts afresh with each question. */
-function freshQuestion(snapshot: Snapshot, round: number, question: number) {
-  const { roundType } = questionAt(snapshot, round, question);
+/** Play arriving at a question, whose timer starts afresh, hidden. */
+function arriveAt(snapshot: Snapshot, place: QuestionPlace) {
+  const { roundType } = questionAt(snapshot, place);
   return {
-    play: startPlay(roundType),
+    round: place.round,
+    question: place.question,
     timer: newTimer(playTimerMs(roundType)),
     timerShown: false,
   };
@@ -67,18 +95,28 @@ function freshQuestion(snapshot: Snapshot, round: number, question: number) {
 /** The first question, with nothing revealed, and every team on 0. */
 export function initialState(snapshot: Snapshot, teams: Team[]): SessionState {
   return {
-    round: 0,
-    question: 0,
-    ...freshQuestion(snapshot, 0, 0),
+    ...arriveAt(snapshot, { round: 0, question: 0 }),
+    progress: snapshot.rounds.map(({ questions }) =>
+      questions.map(({ roundType }) => ({
+        play: startPlay(roundType),
+        left: null,
+      })),
+    ),
     teams: teams.map(({ id, name }) => ({ id, name, score: 0 })),
     decisions: [],
+    result: null,
   };
 }
 
-function questionAt(snapshot: Snapshot, round: number, question: number) {
+function questionAt(snapshot: Snapshot, { round, question }: QuestionPlace) {
   const found = snapshot.rounds[round]?.questions[question];
   if (!found) throw new Error('The session is on no question.');
   return found;
+}
+
+/** The current question's own play so far. */
+export function currentPlay(state: SessionState): PlayState {
+  return state.progress[state.round]![state.question]!.play;
 }
 
 /** The question play is on, with its play so far. */
@@ -86,12 +124,64 @@ export function currentQuestion(
   snapshot: Snapshot,
   state: SessionState,
 ): QuestionInPlay {
-  const { round, question, play } = state;
-  // Started for this question, so it's of the same round type
+  // Its play was started for it, so it's of the same round type
   return {
-    ...questionAt(snapshot, round, question),
-    play,
+    ...questionAt(snapshot, state),
+    play: currentPlay(state),
   } as QuestionInPlay;
+}
+
+/** Where a question stands. Once finished, play is on none. */
+export function questionStatus(
+  state: SessionState,
+  { round, question }: QuestionPlace,
+): SessionQuestionStatus {
+  if (
+    state.result === null &&
+    round === state.round &&
+    question === state.question
+  ) {
+    return 'CURRENT';
+  }
+  return state.progress[round]![question]!.left ?? 'NOT_REACHED';
+}
+
+/** Every question's progress, with a change to the current one's. */
+function withCurrent(state: SessionState, change: Partial<QuestionProgress>) {
+  return state.progress.map((questions, round) =>
+    round !== state.round
+      ? questions
+      : questions.map((progress, question) =>
+          question !== state.question ? progress : { ...progress, ...change },
+        ),
+  );
+}
+
+/** Play leaving the current question for another. */
+function moveTo(
+  snapshot: Snapshot,
+  state: SessionState,
+  place: QuestionPlace,
+  left: 'COMPLETED' | 'SKIPPED' = 'COMPLETED',
+): SessionState {
+  return {
+    ...state,
+    progress: withCurrent(state, { left }),
+    ...arriveAt(snapshot, place),
+  };
+}
+
+/** The question after the current one, in the next round at a round's end. */
+function nextPlace(snapshot: Snapshot, state: SessionState): QuestionPlace {
+  const { round, question } = state;
+  if (question + 1 < snapshot.rounds[round]!.questions.length) {
+    return { round, question: question + 1 };
+  }
+  // Every round in a Snapshot has a question
+  if (round + 1 < snapshot.rounds.length) {
+    return { round: round + 1, question: 0 };
+  }
+  return refuse('This is the last question.');
 }
 
 /**
@@ -106,19 +196,33 @@ export function applyAction(
   at: number,
 ): SessionState {
   const { timer } = state;
+  if (state.result !== null) refuseFinished();
   if ('teamId' in action) checkTeam(state, action.teamId);
   switch (action.type) {
-    case 'NEXT_QUESTION': {
-      // Moving on to the next round comes with the rest of navigation
-      const round = snapshot.rounds[state.round]!;
-      if (state.question === round.questions.length - 1) {
-        refuse('This is the last question in the round.');
+    case 'NEXT_QUESTION':
+      return moveTo(snapshot, state, nextPlace(snapshot, state));
+    case 'SKIP_QUESTION':
+      return moveTo(snapshot, state, nextPlace(snapshot, state), 'SKIPPED');
+    case 'GO_TO_QUESTION': {
+      const { round, question } = action;
+      if (!snapshot.rounds[round]?.questions[question]) {
+        refuse('No such question in this session.');
       }
-      const question = state.question + 1;
+      if (round === state.round && question === state.question) {
+        refuse('Play is already on this question.');
+      }
+      return moveTo(snapshot, state, { round, question });
+    }
+    case 'FINISH': {
+      const progress = withCurrent(state, { left: 'COMPLETED' });
+      const everyOneReached = progress.flat().every(({ left }) => left);
       return {
         ...state,
-        question,
-        ...freshQuestion(snapshot, state.round, question),
+        progress,
+        // Stopped and hidden, so nothing is left counting down
+        timer: newTimer(timer.durationMs),
+        timerShown: false,
+        result: everyOneReached ? 'COMPLETED' : 'ENDED_EARLY',
       };
     }
     case 'AWARD_POINTS':
@@ -168,7 +272,7 @@ export function applyAction(
       return {
         ...state,
         ...(judged && withDecision(state, { type: 'JUDGE_ANSWER', ...judged })),
-        play,
+        progress: withCurrent(state, { play }),
       };
     }
   }
@@ -196,6 +300,12 @@ function withDecision(
   };
 }
 
+/** Refuses an undo that can't be taken now, saying why. */
+export function checkUndo(state: SessionState) {
+  if (state.result !== null) refuseFinished();
+  if (state.decisions.length === 0) refuseUndo();
+}
+
 /**
  * Whether `action` can be taken `at` that time, as the presenter's controls
  * show.
@@ -207,9 +317,9 @@ export function canTake(
   action: HostAction,
   at: number,
 ): boolean {
-  if (action.type === 'UNDO') return state.decisions.length > 0;
   try {
-    applyAction(snapshot, settings, state, action, at);
+    if (action.type === 'UNDO') checkUndo(state);
+    else applyAction(snapshot, settings, state, action, at);
     return true;
   } catch (error) {
     if (error instanceof InvalidActionError) return false;
@@ -219,17 +329,18 @@ export function canTake(
 
 /**
  * What the host most likely does next, as the presenter's main button
- * offers: its round type's steps in turn, then the next question. Null when
- * there's nothing left in the round.
+ * offers: its round type's steps in turn, then the next question, in the next
+ * round at a round's end, or finishing after the last. Null once finished.
  */
 export function nextAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
-): PlayAction | { type: 'NEXT_QUESTION' } | null {
+): PlayAction | { type: 'NEXT_QUESTION' } | { type: 'FINISH' } | null {
   const inOrder = [
-    ...playSteps(state.play.roundType),
+    ...playSteps(currentPlay(state).roundType),
     { type: 'NEXT_QUESTION' as const },
+    { type: 'FINISH' as const },
   ];
   // None of these depends on when it's taken
   return (
@@ -253,6 +364,7 @@ function withoutVoided(log: LoggedAction[]) {
   const counting: { action: StateAction; at: number }[] = [];
   for (const { action, at } of log) {
     if (action.type === 'UNDO') {
+      if (counting.at(-1)?.action.type === 'FINISH') refuseFinished();
       const latest = counting.findLastIndex(
         (made) => made.action.type in SCORING_DECISIONS,
       );
@@ -271,8 +383,8 @@ function withoutVoided(log: LoggedAction[]) {
  *
  * Leaving those out never makes a later action invalid: undo voids the
  * latest decision first, so no later one that counts was made with it in
- * force, and reveals, navigation and the timer don't depend on scores or
- * verdicts.
+ * force, and reveals, navigation, finishing and the timer don't depend on
+ * scores or verdicts.
  * Anything that comes to depend on them, such as another round type's play
  * or milestone 4's steals, must keep this true.
  */

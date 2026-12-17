@@ -1,15 +1,15 @@
 import {
   hostActionSchema,
-  refuseUndo,
   type HostAction,
   type LoggedAction,
 } from './hostActions.js';
 import { type PlayState } from './roundPlay.js';
 import {
   applyAction,
-  canTake,
+  checkUndo,
   initialState,
   reduce,
+  type QuestionProgress,
   type SessionState,
 } from './session.js';
 import { type GameSettings } from './settings.js';
@@ -26,7 +26,7 @@ import { type Snapshot } from './snapshot.js';
  * moves or renames a part, rather than adding one, must carry that part over
  * there too.
  */
-const STATE_VERSION = 2;
+const STATE_VERSION = 3;
 
 /** A state as it's saved, with the version it was saved at. */
 export type StoredState = SessionState & { version: number };
@@ -61,17 +61,36 @@ export function storeState(state: SessionState): StoredState {
  * have been scored. What it lacks it gains as a new session would.
  */
 function fromBeforeTeams(snapshot: Snapshot, older: object): SessionState {
-  // Up to version 1 these lay beside the rest. They're Connections', which
-  // was all a session could play then
-  const { cluesRevealed, connectionRevealed, verdicts, ...rest } =
-    older as Partial<Omit<PlayState<'CONNECTIONS'>, 'roundType'>>;
-  const fresh = initialState(snapshot, []);
-  return {
-    ...fresh,
-    play: { ...fresh.play, cluesRevealed, connectionRevealed, verdicts },
-    // Its own `play`, if it's been saved since
-    ...rest,
-  } as SessionState;
+  const {
+    // Up to version 1 these lay beside the rest. They're Connections', which
+    // was all a session could play then
+    cluesRevealed,
+    connectionRevealed,
+    verdicts,
+    // At version 2 they were the current question's `play`, the only one kept
+    play = {
+      roundType: 'CONNECTIONS',
+      cluesRevealed,
+      connectionRevealed,
+      verdicts,
+    } as PlayState,
+    ...rest
+  } = older as Partial<Omit<PlayState<'CONNECTIONS'>, 'roundType'>> &
+    Partial<SessionState> & { play?: PlayState };
+  const state = { ...initialState(snapshot, []), ...rest };
+  // Since version 3 every question's is kept
+  if (rest.progress) return state;
+
+  // Play had only moved on through its round, so it left those before, whose
+  // own play is lost
+  const progress = state.progress.map((questions, round) =>
+    questions.map((fresh, question): QuestionProgress => {
+      if (round !== state.round || question > state.question) return fresh;
+      if (question === state.question) return { play, left: null };
+      return { ...fresh, left: 'COMPLETED' };
+    }),
+  );
+  return { ...state, progress };
 }
 
 /**
@@ -106,7 +125,7 @@ export function takeAction(
     return applyAction(snapshot, settings, state, action, at);
   }
   // Refused without the log, which may be from before teams
-  if (!canTake(snapshot, settings, state, action, at)) refuseUndo();
+  checkUndo(state);
   // What it voids is in the log, not the state
   return reduce(snapshot, settings, state.teams, [
     ...loggedActions(log),
