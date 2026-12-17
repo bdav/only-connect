@@ -1,8 +1,9 @@
 export {
   ROUND_TYPES,
-  SESSION_ROUND_TYPES,
   SUPPORTED_ROUND_TYPES,
+  playsInSessions,
   type RoundType,
+  type SessionRoundType,
   type SupportedRoundType,
 } from './roundTypes.js';
 export {
@@ -47,6 +48,8 @@ export {
   type GameSettings,
 } from './settings.js';
 export {
+  sessionRounds,
+  snapshotSchema,
   takeSnapshot,
   type RoundToSnapshot,
   type Snapshot,

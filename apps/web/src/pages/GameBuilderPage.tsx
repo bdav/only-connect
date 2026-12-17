@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Eye, EyeOff, Plus } from 'lucide-react';
 import {
-  SESSION_ROUND_TYPES,
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
+  playsInSessions,
+  sessionRounds,
   type GameReadiness,
   type SessionTeams,
   type SupportedRoundType,
@@ -30,10 +31,6 @@ type DraftRound = {
 
 /** What the builder changes and saves, whether or not it's Ready yet. */
 type GameDraft = { name: string; rounds: DraftRound[] };
-
-/** Whether a session plays rounds of this type yet, or leaves them out. */
-const playedInSessions = (type: SupportedRoundType) =>
-  (SESSION_ROUND_TYPES as readonly SupportedRoundType[]).includes(type);
 
 let nextKey = 0;
 const roundKey = () => `round-${nextKey++}`;
@@ -128,11 +125,13 @@ function Builder({
     draft.rounds.map((round) => questionsIn(round.questionIds)),
   );
   // A session plays what's Ready and leaves out the rest
-  const canStart = draft.rounds.some(
-    (round) =>
-      playedInSessions(round.type) &&
-      questionsIn(round.questionIds).some((question) => question.playable),
-  );
+  const canStart =
+    sessionRounds(
+      draft.rounds.map(({ type, questionIds }) => ({
+        type,
+        questions: questionsIn(questionIds),
+      })),
+    ).length > 0;
   const backTo: BackTo = {
     path: `/games/${id}`,
     label: draft.name.trim() || 'Untitled game',
@@ -372,7 +371,7 @@ function Builder({
                     Remove round
                   </button>
                 </div>
-                {!playedInSessions(round.type) && (
+                {!playsInSessions(round.type) && (
                   <p className="mt-1 text-sm text-neutral-600">
                     Can&apos;t be played in a session yet, so starting one
                     leaves this round out.

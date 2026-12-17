@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { takeSnapshot } from './snapshot.js';
+import {
+  sessionRounds,
+  snapshotSchema,
+  takeSnapshot,
+  type RoundToSnapshot,
+} from './snapshot.js';
+import { type RoundType } from './roundTypes.js';
 
 const text = (value: string) => ({ kind: 'text' as const, text: value });
 
@@ -52,5 +58,106 @@ describe("a session's snapshot", () => {
 
   it('is empty when nothing is playable', () => {
     expect(takeSnapshot([])).toEqual({ rounds: [] });
+  });
+});
+
+describe('which rounds a session takes', () => {
+  type Status = { roundType: RoundType; playable: boolean };
+  const ready: Status = { roundType: 'CONNECTIONS', playable: true };
+  const draft: Status = { roundType: 'CONNECTIONS', playable: false };
+  const phrases: Status = { roundType: 'MISSING_VOWELS', playable: true };
+
+  it('keeps the playable questions of the round types a session can play', () => {
+    expect(
+      sessionRounds([
+        { type: 'CONNECTIONS', questions: [draft, ready] },
+        { type: 'CONNECTIONS', questions: [draft] },
+        { type: 'CONNECTIONS', questions: [] },
+        { type: 'MISSING_VOWELS', questions: [phrases] },
+        { type: 'CONNECTIONS', questions: [phrases] },
+      ]),
+    ).toEqual([{ type: 'CONNECTIONS', questions: [ready] }]);
+  });
+
+  const unfinished = { ...complete, connection: '' };
+  const missingVowels = {
+    ...question('q9', {
+      category: 'Planets',
+      phrases: [{ answer: 'Mercury', puzzle: 'MRC RY' }],
+    }),
+    roundType: 'MISSING_VOWELS' as const,
+  };
+  const games: [string, RoundToSnapshot[], boolean][] = [
+    ['no rounds', [], false],
+    ['an empty round', [{ type: 'CONNECTIONS', questions: [] }], false],
+    [
+      'only incomplete questions',
+      [{ type: 'CONNECTIONS', questions: [question('q1', unfinished)] }],
+      false,
+    ],
+    [
+      'only rounds sessions do not play yet',
+      [{ type: 'MISSING_VOWELS', questions: [missingVowels] }],
+      false,
+    ],
+    [
+      'a question Ready among others',
+      [
+        { type: 'MISSING_VOWELS', questions: [missingVowels] },
+        {
+          type: 'CONNECTIONS',
+          questions: [question('q1', unfinished), question('q2')],
+        },
+      ],
+      true,
+    ],
+  ];
+
+  it.each(games)(
+    'finds something to start in a game with %s just when its Snapshot has a round',
+    (_, rounds, startable) => {
+      // As the game builder has them: each question's stored flag, no content
+      const flagged = rounds.map(({ type, questions }) => ({
+        type,
+        questions: questions.map(({ id, roundType, content }) => ({
+          roundType,
+          playable: content !== unfinished,
+          id,
+        })),
+      }));
+
+      expect(sessionRounds(flagged).length > 0).toBe(startable);
+      expect(takeSnapshot(rounds).rounds.length > 0).toBe(startable);
+    },
+  );
+});
+
+describe('a stored Snapshot', () => {
+  const stored = {
+    rounds: [{ type: 'CONNECTIONS', questions: [question('q1')] }],
+  };
+
+  it('reads as it was taken', () => {
+    expect(snapshotSchema.parse(structuredClone(stored))).toEqual(stored);
+  });
+
+  it('is refused when a question is not one a session could have taken', () => {
+    const holding = (changed: object) => ({
+      rounds: [
+        {
+          type: 'CONNECTIONS',
+          questions: [{ ...question('q1'), ...changed }],
+        },
+      ],
+    });
+
+    for (const changed of [
+      { content: { ...complete, connection: '' } },
+      { content: undefined },
+      { roundType: 'SEQUENCES' },
+      { id: undefined },
+    ]) {
+      expect(snapshotSchema.safeParse(holding(changed)).success).toBe(false);
+    }
   });
 });

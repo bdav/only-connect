@@ -11,11 +11,11 @@ import {
   publicView,
   readState,
   sessionTeamsSchema,
+  snapshotSchema,
   storeState,
   takeAction,
   takeSnapshot,
   type SessionState,
-  type Snapshot,
   type StoredSession,
 } from 'game';
 import {
@@ -56,8 +56,7 @@ function asStored(
 ): StoredSession {
   return {
     settings: gameSettingsSchema.parse(session.settings),
-    // Written only by `start`, from the engine's own type
-    snapshot: session.snapshot as unknown as Snapshot,
+    snapshot: snapshotSchema.parse(session.snapshot),
     state: session.state,
     log: session.actions,
   };
