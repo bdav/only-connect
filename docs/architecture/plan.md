@@ -26,7 +26,7 @@ Study Hall's stack and hosting, so its tooling, CI, auth code and habits carry o
 
 ## 3. Sessions: an action log and a pure reducer
 
-ADR-0002. A Session is an append-only log of host actions, each with a sequence number and a timestamp. The session's state is `reduce(snapshot, settings, teams, log)`, using a pure reducer in `packages/game`, where the log holds each action with the time the server took it, the only time the reducer sees. The cached state carries a version number: one saved at an older version is replayed from the log as it's read (except one from before teams, which keeps what it has, as its log may hold actions since dropped), and saved at the current version by the next action.
+ADR-0002. A Session is an append-only log of host actions, and the server's own, each with a sequence number and a timestamp. The session's state is `reduce(snapshot, settings, teams, log)`, using a pure reducer in `packages/game`, where the log holds each action with the time the server took it, the only time the reducer sees. The cached state carries a version number: one saved at an older version is replayed from the log as it's read (except one from before teams, which keeps what it has, as its log may hold actions since dropped), and saved at the current version by the next action.
 
 - **Server**: takes each action, undo included, through one engine function, `takeAction`, passing it the session as stored with its whole log; then appends it to the log and caches the resulting state on the session row, in one transaction. An action is accepted only if it's valid in the current state.
 - **Round types**: each is played through its own module, its entry in `ROUND_PLAY`: its question's play state, its own actions and what they do, its steps for the presenter's main button, its timer's length and its part of the Public View. The scores, scoring decisions, undo, navigation and timer are the session's, the same for all of them.
@@ -64,7 +64,7 @@ Audio playback works the same way: `{ clipId, playing, positionMs, startedAt }`,
 
 ### Reopening after an interruption
 
-Opening the presenter for an unfinished session appends a "pause after interruption" action, which pauses every timer and any audio at the remaining time and position from the last save. The host resumes when the room is ready. A presenter refresh therefore also pauses play, as the PRD's recovery check expects.
+Opening the presenter for an unfinished session appends a "pause after interruption" action, the server's own, which pauses every running timer and any audio at the remaining time and position from the last save: the time logged with the action before it. With nothing running, nothing is appended. The host resumes when the room is ready, and the presenter says it was paused as the page reopened. A presenter refresh therefore also pauses play, as the PRD's recovery check expects; a dropped connection doesn't (#13).
 
 ### Sound source
 
