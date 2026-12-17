@@ -152,7 +152,7 @@ A session's append-only list of host actions, of timers running out, which the p
 _Avoid_: Event log, history (that's Play History)
 
 **Scoring Decision**:
-A host action that sets points: a judgement (right or wrong), an award, or a correction. The only kind of action undo voids, the latest first. Points that follow from play itself, such as a wall's for each group found and its bonus, aren't scoring decisions, and undo never touches them.
+A host action that sets points: a judgement (right or wrong), an award, or a correction. The only kind of action undo voids, the latest first. Points that follow from play itself, such as a wall's for each group found, aren't scoring decisions, and undo never touches them. A wall's bonus is part of the judgement that completes it, so undo voids it with that. Undo never takes back what a judgement showed the room, as judging a wall's connection reveals it.
 _Avoid_: Score change, verdict (that's a judgement on the current question)
 
 **Correction**:
