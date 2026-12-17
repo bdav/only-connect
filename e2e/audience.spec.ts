@@ -17,13 +17,14 @@ async function openTeams(presenter: Page) {
 }
 
 /**
- * The seed's dev user, signed in, starting a session of the seed's game,
- * with two teams competing: the Owls and the Larks.
+ * The seed's dev user, signed in, starting a session of one of the seed's
+ * games, its first unless said, with two teams competing: the Owls and the
+ * Larks.
  */
-async function startSession(browser: Browser) {
+async function startSession(browser: Browser, gameId = 'seed-game') {
   const context = await browser.newContext({ storageState: PRESENTER_LOGIN });
   const presenter = await context.newPage();
-  await presenter.goto('/games/seed-game');
+  await presenter.goto(`/games/${gameId}`);
   const teams = await openTeams(presenter);
   await teams.getByRole('radio', { name: /two teams/ }).check();
   await teams.getByRole('textbox', { name: 'Team 1' }).fill('Owls');
@@ -437,45 +438,68 @@ function inSeconds(shown: string | null) {
   return minutes! * 60 + seconds!;
 }
 
-test('a presenter closed partway reopens paused as last saved, plays on to a finish, then the game is played again', async ({
+test('a presenter closed partway through a wall reopens paused as last saved, plays on to a finish, then the game is played again', async ({
   browser,
 }) => {
-  const presenter = await startSession(browser);
+  const presenter = await startSession(browser, 'seed-wall-game');
   const identifier = await audienceIdentifier(presenter);
   const sessionPath = new URL(presenter.url()).pathname;
   const audience = await (await browser.newContext()).newPage();
   await audience.goto(`/watch/${identifier}`);
-  await expect(audience.getByText(/Round 1.*Question 1 of 2/)).toBeVisible();
-  const audienceClues = audience.getByRole('list', { name: 'Clues' });
+  await expect(audience.getByText(/Round 1.*Question 1 of 1/)).toBeVisible();
   const audienceScores = audience
     .getByRole('region', { name: 'Scores' })
     .getByRole('listitem');
   const audienceTimer = audience.getByRole('timer');
+  const audienceTiles = audience.getByRole('list', { name: 'Tiles' });
   const press = (name: string | RegExp) =>
-    presenter.getByRole('button', { name }).click();
+    presenter.getByRole('button', { name, exact: true }).click();
 
-  // The first question is answered and left
+  // A clue revealed and points awarded on the Connections question
   await press('Show clues and answers');
   await press('Reveal clue 1');
-  await presenter
-    .getByRole('group', { name: 'Owls' })
-    .getByRole('button', { name: 'Right +5' })
-    .click();
-  await press(/Seed Beta/);
-  // On the second, a clue is out, points awarded and the timer running
-  await press('Reveal clue 1');
+  await expect(audience.getByRole('list', { name: 'Clues' })).toContainText(
+    'Io',
+    promptly,
+  );
   const larks = presenter.getByRole('group', { name: 'Larks' });
   await larks.getByRole('spinbutton', { name: 'Points for Larks' }).fill('2');
   await larks.getByRole('button', { name: 'Award' }).click();
-  await expect(audienceScores).toHaveText([/Owls\s*5/, /Larks\s*2/], promptly);
+  await expect(audienceScores).toHaveText([/Owls\s*0/, /Larks\s*2/], promptly);
+
+  // On to the wall, which the Owls play: shown, it starts its 2:30
+  await presenter.getByRole('button', { name: /Seed Epsilon/ }).click();
+  await expect(audience.getByText(/Round 2: Connecting Wall/)).toBeVisible(
+    promptly,
+  );
+  await press('Owls play the wall');
+  await expect(audience.getByText('Owls play the wall')).toBeVisible(promptly);
+  await press('Show the wall');
+  await expect(audienceTiles.getByRole('listitem')).toHaveCount(16, promptly);
   const timer = presenter.getByRole('region', { name: 'Timer' });
-  await timer.getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(timer.getByRole('timer')).toHaveText('0:37', {
+  await expect(timer.getByRole('timer')).toHaveText('2:27', {
     timeout: 5_000,
   });
-  // The last save before the presenter closes
-  await press('Reveal clue 2');
-  await expect(audienceClues).toContainText('Orange', promptly);
+
+  // Two groups found, so 3 lives, then a wrong four costs one, and a tile
+  // is left selected: the last save before the presenter closes
+  const tiles = presenter.getByRole('group', { name: 'Tiles to group' });
+  for (const text of ['Trent', 'Severn', 'Thames', 'Tyne']) {
+    await tiles.getByRole('button', { name: text, exact: true }).click();
+  }
+  await expect(presenter.getByRole('group', { name: 'Group 1' })).toBeVisible();
+  for (const text of ['John', 'Stephen', 'Harold', 'Alfred']) {
+    await tiles.getByRole('button', { name: text, exact: true }).click();
+  }
+  await expect(presenter.getByRole('group', { name: 'Group 2' })).toBeVisible();
+  for (const text of ['Lump', 'Cheap', 'Brie', 'Edam']) {
+    await tiles.getByRole('button', { name: text, exact: true }).click();
+  }
+  await expect(
+    presenter.getByText('1 failed attempt · 2 lives left'),
+  ).toBeVisible();
+  await tiles.getByRole('button', { name: 'Melon', exact: true }).click();
+  await expect(audienceTiles).toContainText('Melon, selected', promptly);
   const lastSaved = inSeconds(await timer.getByRole('timer').textContent());
 
   const signedIn = presenter.context();
@@ -498,38 +522,46 @@ test('a presenter closed partway reopens paused as last saved, plays on to a fin
   await reopened.waitForTimeout(1_500);
   await expect(timerAgain.getByRole('timer')).toHaveText(paused);
   await expect(audienceTimer).toHaveText(paused);
-  // Everything else as last saved, on both screens
+  // Everything else as last saved, on both screens: the scores, the groups
+  // found, the selection, the mistakes and lives
   await reopened
     .getByRole('button', { name: 'Show clues and answers' })
     .click();
   await expect(
-    reopened.getByRole('list', { name: 'Clues' }).getByRole('listitem'),
-  ).toHaveText([
-    /Red.*Revealed/,
-    /Orange.*Revealed/,
-    /Yellow.*Hidden/,
-    /Green.*Hidden/,
-  ]);
-  await expect(
     reopened.getByRole('region', { name: 'Scores' }).getByRole('group'),
-  ).toHaveText([/Owls.*5/, /Larks.*2/]);
+  ).toHaveText([/Owls.*2/, /Larks.*2/]);
+  await expect(audienceScores).toHaveText([/Owls\s*2/, /Larks\s*2/]);
+  for (const screen of [reopened, audience]) {
+    await expect(screen.getByRole('group', { name: 'Group 1' })).toContainText(
+      /Trent.*Severn.*Thames.*Tyne/,
+    );
+    await expect(screen.getByRole('group', { name: 'Group 2' })).toContainText(
+      /John.*Stephen.*Harold.*Alfred/,
+    );
+    await expect(screen.getByRole('group', { name: 'Group 3' })).toHaveCount(0);
+  }
+  await expect(
+    reopened
+      .getByRole('group', { name: 'Tiles to group' })
+      .getByRole('button', { pressed: true }),
+  ).toHaveText(['Melon']);
+  await expect(
+    reopened.getByText('1 failed attempt · 2 lives left'),
+  ).toBeVisible();
+  await expect(audienceTiles.getByRole('listitem')).toHaveCount(8);
+  await expect(audienceTiles).toContainText('Melon, selected');
+  await expect(audience.getByText('2 lives left')).toBeVisible();
+  await expect(audience.getByText('1 failed attempt')).toBeVisible();
   await expect(
     reopened
       .getByRole('list', { name: 'Round 1: Connections' })
       .getByRole('listitem'),
-  ).toHaveText([/Seed Alpha.*Completed/, /Seed Beta.*Now/]);
+  ).toHaveText([/Seed Delta.*Completed/]);
   await expect(
     reopened
-      .getByRole('list', { name: 'Round 2: Connections' })
+      .getByRole('list', { name: 'Round 2: Connecting Wall' })
       .getByRole('listitem'),
-  ).toHaveText([/Seed Gamma.*Not reached/]);
-  await expect(audience.getByText(/Round 1.*Question 2 of 2/)).toBeVisible();
-  await expect(audienceClues.getByRole('listitem')).toContainText([
-    'Red',
-    'Orange',
-  ]);
-  await expect(audienceClues).not.toContainText('Yellow');
-  await expect(audienceScores).toHaveText([/Owls\s*5/, /Larks\s*2/]);
+  ).toHaveText([/Seed Epsilon.*Now/]);
 
   // Resumed, it counts down from there, then the session is finished
   await timerAgain.getByRole('button', { name: 'Resume' }).click();
@@ -537,7 +569,6 @@ test('a presenter closed partway reopens paused as last saved, plays on to a fin
   await expect
     .poll(async () => inSeconds(await audienceTimer.textContent()))
     .toBeLessThan(inSeconds(paused));
-  await reopened.getByRole('button', { name: /Seed Gamma/ }).click();
   await reopened.getByRole('button', { name: 'Finish session' }).click();
   await reopened
     .getByRole('dialog', { name: 'Finish the session?' })
@@ -547,16 +578,16 @@ test('a presenter closed partway reopens paused as last saved, plays on to a fin
   await expect(
     audience.getByRole('heading', { name: 'Final scores' }),
   ).toBeVisible(promptly);
-  await expect(audienceScores).toHaveText([/Owls\s*5/, /Larks\s*2/]);
+  await expect(audienceScores).toHaveText([/Owls\s*2/, /Larks\s*2/]);
 
   // Played again, leaving the first one's result as it was
-  const first = /Completed.*Owls 5 · Larks 2/;
+  const first = /Completed.*Owls 2 · Larks 2/;
   const listedAt = (path: string) =>
     reopened
       .getByRole('region', { name: 'Sessions' })
       .getByRole('listitem')
       .filter({ has: reopened.locator(`a[href="${path}"]`) });
-  await reopened.getByRole('link', { name: 'Seeded game' }).click();
+  await reopened.getByRole('link', { name: 'Seeded wall game' }).click();
   await expect(listedAt(sessionPath)).toContainText(first);
   const teams = await openTeams(reopened);
   await teams.getByRole('radio', { name: /two teams/ }).check();
@@ -570,7 +601,7 @@ test('a presenter closed partway reopens paused as last saved, plays on to a fin
     .getByRole('button', { name: 'Show clues and answers' })
     .click();
   await reopened.getByRole('button', { name: 'Reveal clue 1' }).click();
-  await reopened.getByRole('link', { name: 'Seeded game' }).click();
+  await reopened.getByRole('link', { name: 'Seeded wall game' }).click();
   await expect(listedAt(sessionPath)).toContainText(first);
   await expect(listedAt(againPath)).toContainText(/Unfinished/);
 });
