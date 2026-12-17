@@ -1,20 +1,7 @@
 import { type ConnectionsContent } from './connections.js';
-import { type TypedContent } from './roundContent.js';
+import { type QuestionContent, type TypedContent } from './roundContent.js';
 import { type SupportedRoundType } from './roundTypes.js';
 import { SEQUENCE_CLUES, type SequencesContent } from './sequences.js';
-
-/** The round types a question can be converted between, each to the other. */
-const CONVERSIONS: Partial<Record<SupportedRoundType, SupportedRoundType>> = {
-  CONNECTIONS: 'SEQUENCES',
-  SEQUENCES: 'CONNECTIONS',
-};
-
-/** The round type a question of this type converts to, or null if none. */
-export function convertsTo(
-  roundType: SupportedRoundType,
-): SupportedRoundType | null {
-  return CONVERSIONS[roundType] ?? null;
-}
 
 const emptyClue = () => ({ kind: 'text' as const, text: '' });
 
@@ -23,25 +10,58 @@ function inPlaces<Clue>(clues: Clue[], places: number, empty: () => Clue) {
   return Array.from({ length: places }, (_, at) => clues[at] ?? empty());
 }
 
-function toSequence(content: ConnectionsContent): SequencesContent {
-  const places = inPlaces(content.clues, SEQUENCE_CLUES + 1, emptyClue);
-  return {
-    clues: places.slice(0, SEQUENCE_CLUES),
-    fourthItem: places[SEQUENCE_CLUES]!,
-    rule: content.connection,
-    explanation: content.explanation,
-  };
+/** What one round type's question converts to, and how. */
+type Conversion<From, To extends SupportedRoundType> = {
+  to: To;
+  convert: (content: From) => QuestionContent<To>;
+};
+
+/**
+ * The round types a question can be converted between, each to the other,
+ * by place, so nothing is lost there and back.
+ */
+const CONVERSIONS: {
+  CONNECTIONS: Conversion<ConnectionsContent, 'SEQUENCES'>;
+  SEQUENCES: Conversion<SequencesContent, 'CONNECTIONS'>;
+} = {
+  CONNECTIONS: {
+    to: 'SEQUENCES',
+    convert: (content) => {
+      const places = inPlaces(content.clues, SEQUENCE_CLUES + 1, emptyClue);
+      return {
+        clues: places.slice(0, SEQUENCE_CLUES),
+        fourthItem: places[SEQUENCE_CLUES]!,
+        rule: content.connection,
+        explanation: content.explanation,
+      };
+    },
+  },
+  SEQUENCES: {
+    to: 'CONNECTIONS',
+    convert: (content) => ({
+      clues: [
+        ...inPlaces(content.clues, SEQUENCE_CLUES, emptyClue),
+        content.fourthItem,
+      ],
+      connection: content.rule,
+      explanation: content.explanation,
+    }),
+  },
+};
+
+function conversionOf(roundType: SupportedRoundType) {
+  // Each entry's `convert` takes its own type's content, so one taking any
+  // stands for whichever entry this is
+  return (CONVERSIONS as Partial<Record<SupportedRoundType, unknown>>)[
+    roundType
+  ] as Conversion<QuestionContent, SupportedRoundType> | undefined;
 }
 
-function toConnections(content: SequencesContent): ConnectionsContent {
-  return {
-    clues: [
-      ...inPlaces(content.clues, SEQUENCE_CLUES, emptyClue),
-      content.fourthItem,
-    ],
-    connection: content.rule,
-    explanation: content.explanation,
-  };
+/** The round type a question of this type converts to, or null if none. */
+export function convertsTo(
+  roundType: SupportedRoundType,
+): SupportedRoundType | null {
+  return conversionOf(roundType)?.to ?? null;
 }
 
 /**
@@ -52,16 +72,14 @@ function toConnections(content: SequencesContent): ConnectionsContent {
  * comes back with every place, the missing ones empty. Null for a round
  * type that doesn't convert (`convertsTo`).
  */
-export function convertQuestion(question: TypedContent): TypedContent | null {
-  switch (question.roundType) {
-    case 'CONNECTIONS':
-      return { roundType: 'SEQUENCES', content: toSequence(question.content) };
-    case 'SEQUENCES':
-      return {
-        roundType: 'CONNECTIONS',
-        content: toConnections(question.content),
-      };
-    default:
-      return null;
-  }
+export function convertQuestion({
+  roundType,
+  content,
+}: TypedContent): TypedContent | null {
+  const conversion = conversionOf(roundType);
+  if (!conversion) return null;
+  return {
+    roundType: conversion.to,
+    content: conversion.convert(content),
+  } as TypedContent;
 }

@@ -21,7 +21,7 @@ function notFound(): never {
 }
 
 /** Content that isn't a draft of its question's round type, as it is now. */
-function wrongType(): never {
+function refuseWrongType(): never {
   throw new TRPCError({
     code: 'BAD_REQUEST',
     message: "That isn't content for this question's round type.",
@@ -122,7 +122,7 @@ export const questionsRouter = router({
       });
       if (!question) notFound();
       const draft = parseDraft(question.roundType, input.content);
-      if (!draft) wrongType();
+      if (!draft) refuseWrongType();
       const playable = isPlayable(draft);
       // Only while it's still that type, as converting it may land between
       const saved = await ctx.prisma.question.updateMany({
@@ -142,7 +142,7 @@ export const questionsRouter = router({
         const there = await ctx.prisma.question.count({
           where: { id: input.id, ownerId: ctx.user.id },
         });
-        if (there) wrongType();
+        if (there) refuseWrongType();
         notFound();
       }
       return { playable };

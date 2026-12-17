@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fitsRound } from './games.js';
 import { ROUND_CONTENT, type QuestionContent } from './roundContent.js';
 import {
   SESSION_ROUND_TYPES,
@@ -64,7 +65,7 @@ export function sessionRounds<
   return rounds.flatMap(({ type, questions }) => {
     if (!playsInSessions(type)) return [];
     const taken = questions.filter(
-      (question) => question.playable && question.roundType === type,
+      (question) => question.playable && fitsRound({ type }, question),
     );
     return taken.length > 0 ? [{ type, questions: taken }] : [];
   });

@@ -20,7 +20,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { type RoundType } from 'game';
+import { fitsRound, type RoundType } from 'game';
 import { MaskedTitle } from '@/components/MaskedTitle';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { type BackTo } from '@/lib/backTo';
@@ -113,7 +113,7 @@ export function SortableQuestions({
               key={question.id}
               index={index}
               question={question}
-              outOfPlace={question.roundType !== roundType}
+              outOfPlace={!fitsRound({ type: roundType }, question)}
               showTitles={showTitles}
               backTo={backTo}
               onRemove={() => onRemove(question.id)}

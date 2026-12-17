@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   CUSTOM_DEFAULT_SETTINGS,
   SUPPORTED_ROUND_TYPES,
+  fitsRound,
   gameReadiness,
   type RoundType,
 } from 'game';
@@ -41,7 +42,7 @@ const roundsInOrder = {
 /**
  * Where a game holds questions out of place, in rounds of another type than
  * theirs, as after converting one: how many rounds of each type hold each.
- * A save can keep each where it is, `take`ing one of those places, but
+ * A save can keep each where it is, taking one of those places, but
  * never put one in a round of another type more often than that.
  */
 async function outOfPlaceIn(tx: Prisma.TransactionClient, gameId: string) {
@@ -57,13 +58,16 @@ async function outOfPlaceIn(tx: Prisma.TransactionClient, gameId: string) {
   const placeOf = (questionId: string, type: RoundType) =>
     `${questionId} ${type}`;
   for (const { questionId, round, question } of entries) {
-    if (question.roundType === round.type) continue;
+    if (fitsRound(round, question)) continue;
     const place = placeOf(questionId, round.type);
     places.set(place, (places.get(place) ?? 0) + 1);
   }
   return {
-    /** Whether there's a place left for it in a round of this type. */
-    take(questionId: string, type: RoundType) {
+    /**
+     * Takes one of its places in a round of this type, saying whether
+     * there was one left to take.
+     */
+    takePlace(questionId: string, type: RoundType) {
       const place = placeOf(questionId, type);
       const left = places.get(place) ?? 0;
       places.set(place, left - 1);
@@ -199,7 +203,7 @@ export const gamesRouter = router({
             }
             if (
               type !== round.type &&
-              !outOfPlace.take(questionId, round.type)
+              !outOfPlace.takePlace(questionId, round.type)
             ) {
               throw new TRPCError({
                 code: 'BAD_REQUEST',

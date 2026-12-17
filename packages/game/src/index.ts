@@ -44,6 +44,7 @@ export {
 } from './roundContent.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
+  fitsRound,
   gameReadiness,
   type GameReadiness,
   type OutOfPlace,

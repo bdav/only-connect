@@ -7,6 +7,16 @@ export type QuestionStatus = {
   playable: boolean;
 };
 
+/**
+ * Whether a question belongs in a round: one of its own type. One that
+ * doesn't, as after converting it, is out of place there. Mixed rounds
+ * (milestone 4) will take any.
+ */
+export const fitsRound = (
+  round: { type: RoundType },
+  question: { roundType: RoundType },
+) => question.roundType === round.type;
+
 /** A game's round with its questions in order, as readiness takes it. */
 export type RoundStatus = { type: RoundType; questions: QuestionStatus[] };
 
@@ -47,9 +57,9 @@ export function gameReadiness(rounds: RoundStatus[]): GameReadiness {
     ),
   ];
   const outOfPlace = eachOnce(
-    rounds.flatMap(({ type, questions }) =>
-      questions
-        .filter((question) => question.roundType !== type)
+    rounds.flatMap((round) =>
+      round.questions
+        .filter((question) => !fitsRound(round, question))
         .map(({ codename, roundType }) => ({ codename, roundType })),
     ),
   );

@@ -140,7 +140,7 @@ function Editor({
    * Converts it once the latest edit is saved, then opens it again as the
    * server says it is, with the other type's fields.
    */
-  async function convertQuestion(to: SupportedRoundType) {
+  async function convertAndReopen(to: SupportedRoundType) {
     await flush();
     const converted = await convert.mutateAsync({ id });
     utils.questions.get.setData({ id }, converted);
@@ -256,7 +256,7 @@ function Editor({
         <ConfirmConvert
           id={id}
           to={convertTo}
-          onConvert={() => convertQuestion(convertTo)}
+          onConvert={() => convertAndReopen(convertTo)}
           onCancel={() => setConfirmingConvert(false)}
         />
       )}
