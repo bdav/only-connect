@@ -57,7 +57,7 @@ An author can have any number of unfinished sessions, each with its own identifi
 
 ### Timers and audio
 
-ADR-0001. A timer is stored as `{ durationMs, remainingMs, startedAt | null }`. Each screen counts down locally from the server's timestamp; no per-second ticks are sent. Starting, pausing, resetting, setting and reaching zero are actions in the log. Every update to a screen carries the server's time, which the screen corrects its own clock by. The presenter sends "time's up" a quarter of a second after its own countdown ends, and the server refuses one before the countdown's end by the log's times. Setting changes the time left, not the full time a reset goes back to. The audience sees no timer until the host starts it; it then stays, paused or run out, until the next question, which gets a fresh one. Judging an answer leaves it alone.
+ADR-0001. A timer is stored as `{ durationMs, remainingMs, startedAt | null }`. Each screen counts down locally from the server's timestamp; no per-second ticks are sent. Starting, pausing, resetting, setting and reaching zero are actions in the log. Every update to a screen carries the server's time, which the screen corrects its own clock by. The presenter sends "time's up" a quarter of a second after its own countdown ends, and the server refuses one before the countdown's end by the log's times. Setting changes the time left, not the full time a reset goes back to. The audience sees no timer until the host starts it; it then stays, paused or run out, until play moves on, as each visit to a question gets a fresh one. Judging an answer leaves it alone.
 
 Audio playback works the same way: `{ clipId, playing, positionMs, startedAt }`, with play, pause, replay and seek as actions. Enlarging an image is an action holding `{ enlargedClueId }`.
 
@@ -306,6 +306,6 @@ Where each Phase 1 decision the PRD left open was settled.
 | Simultaneous sessions           | Any number per author                                                    | §4                                          |
 | Reconnection                    | Actions count when confirmed; no offline queue                           | §4                                          |
 | Timer recovery                  | Always reopen paused at the last saved remaining time                    | §4                                          |
-| Session links                   | Memorable identifier, live while unfinished, regenerable                 | §4                                          |
+| Session links                   | Memorable identifier, unique among all sessions, regenerable             | §4                                          |
 | Theme assets and permissions    | One code module, changed in code                                         | §12                                         |
 | Audio across devices            | Sound Source switch                                                      | §4                                          |

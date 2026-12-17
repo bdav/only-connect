@@ -499,6 +499,25 @@ describe("the game's sessions", () => {
     ).toBeInTheDocument();
   });
 
+  it("fill in the latest one's teams even if Start session is pressed before they load", async () => {
+    trpc.sessions.list.useQuery.mockReturnValue({
+      isPending: true,
+      isError: false,
+      data: undefined,
+    });
+    const user = renderBuilder();
+    await user.click(screen.getByRole('button', { name: 'Start session' }));
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+
+    played([unfinished]);
+    // Anything that renders the page again, as the sessions arriving does
+    await user.click(screen.getByRole('button', { name: 'Show titles' }));
+
+    expect(screen.getByRole('textbox', { name: 'Team 1' })).toHaveValue(
+      'Wrens',
+    );
+  });
+
   it("start again with the latest one's teams filled in", async () => {
     played([unfinished, finished]);
     startSession.mockResolvedValue({ id: 'session-3' });

@@ -18,13 +18,13 @@ import {
   currentQuestion,
   hostActionSchema,
   nextAction,
-  questionStatus,
   type HostAction,
   type QuestionInPlay,
   type ScoringDecision,
   type SessionState,
   type StateAction,
 } from 'game';
+import { ConfirmFinish } from '@/components/ConfirmFinish';
 import {
   ConnectionsJudging,
   ConnectionsStepLabel,
@@ -139,26 +139,21 @@ function Presenter({ session }: { session: PresenterSession }) {
     );
   }
 
-  // Ending early is asked about first. Finishing with every question reached
-  // is the main button's, once play gets there, or asked about before
   const endsEarly = outcome({ type: 'FINISH' })?.result === 'ENDED_EARLY';
-  const mainFinishes = step?.type === 'FINISH' && !endsEarly;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         {back}
         <div className="flex flex-wrap gap-2">
-          {(covered || !mainFinishes) && (
-            <button
-              type="button"
-              onClick={() => setConfirmingFinish(true)}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
-            >
-              <Flag className="size-4" aria-hidden />
-              {endsEarly ? 'End session early' : 'Finish session'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setConfirmingFinish(true)}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            <Flag className="size-4" aria-hidden />
+            {endsEarly ? 'End session early' : 'Finish session'}
+          </button>
           {!covered && (
             <button
               type="button"
@@ -194,9 +189,10 @@ function Presenter({ session }: { session: PresenterSession }) {
             <button
               type="button"
               onClick={() => {
-                if (step?.type === 'FINISH' && endsEarly) {
-                  setConfirmingFinish(true);
-                } else if (step) void take(step);
+                // Asked about first, as it can't be undone and stands where
+                // the last reveal's button just was
+                if (step?.type === 'FINISH') setConfirmingFinish(true);
+                else if (step) void take(step);
               }}
               disabled={!step || saving}
               className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
@@ -213,7 +209,7 @@ function Presenter({ session }: { session: PresenterSession }) {
       {confirmingFinish && (
         <ConfirmFinish
           endsEarly={endsEarly}
-          unreached={unreachedCount(state)}
+          state={state}
           saving={saving}
           onFinish={() => {
             setConfirmingFinish(false);
@@ -249,69 +245,6 @@ function Presenter({ session }: { session: PresenterSession }) {
       {questions}
       {audienceLink}
     </>
-  );
-}
-
-/** How many questions play has never been on. */
-function unreachedCount(state: SessionState) {
-  return state.progress.flatMap((questions, round) =>
-    questions.filter(
-      (_, question) =>
-        questionStatus(state, { round, question }) === 'NOT_REACHED',
-    ),
-  ).length;
-}
-
-/** Asks before finishing, as nothing can be done after it. */
-function ConfirmFinish({
-  endsEarly,
-  unreached,
-  saving,
-  onFinish,
-  onCancel,
-}: {
-  endsEarly: boolean;
-  unreached: number;
-  saving: boolean;
-  onFinish: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <section
-      aria-labelledby="confirm-finish"
-      className="mt-4 rounded-md border border-neutral-300 bg-neutral-50 p-4"
-    >
-      <h2 id="confirm-finish" className="text-lg font-semibold">
-        {endsEarly ? 'End the session early?' : 'Finish the session?'}
-      </h2>
-      <p className="mt-1 text-sm text-neutral-700">
-        {endsEarly &&
-          `${
-            unreached === 1
-              ? "1 question hasn't"
-              : `${unreached} questions haven't`
-          } been reached. `}
-        The audience will see the final scores, and nothing can be changed or
-        undone afterwards.
-      </p>
-      <div className="mt-3 flex gap-2 text-sm">
-        <button
-          type="button"
-          onClick={onFinish}
-          disabled={saving}
-          className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40"
-        >
-          {endsEarly ? 'End session' : 'Finish session'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-md px-3 py-1.5 text-neutral-700 hover:bg-neutral-100"
-        >
-          Cancel
-        </button>
-      </div>
-    </section>
   );
 }
 

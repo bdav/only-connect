@@ -503,12 +503,19 @@ describe('PresenterPage', () => {
   });
 
   describe('finishing', () => {
-    it('finishes from the main button after the last question', async () => {
+    it('finishes from the main button after the last question, once the host confirms', async () => {
       act.mockResolvedValue({ state: after(next, next, finish), sequence: 1 });
       showing(after(next, next, ...everythingOut));
       const user = await renderPresenter();
 
+      // A press too many on "Reveal connection" lands here, so it only asks
       await user.click(main('Finish'));
+      expect(act).not.toHaveBeenCalled();
+      await user.click(
+        within(
+          screen.getByRole('region', { name: 'Finish the session?' }),
+        ).getByRole('button', { name: 'Finish session' }),
+      );
 
       expect(act).toHaveBeenCalledExactlyOnceWith({
         id: 'session-1',
@@ -542,7 +549,7 @@ describe('PresenterPage', () => {
       });
     });
 
-    it('asks first when finishing after the last question leaves one unreached', async () => {
+    it('says so when finishing after the last question leaves one unreached', async () => {
       showing(
         after(
           { type: 'GO_TO_QUESTION', round: 1, question: 0 },

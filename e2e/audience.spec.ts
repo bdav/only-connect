@@ -339,6 +339,10 @@ test('a game plays across its rounds, out of order and to a finish, then is play
   for (const clue of [1, 2, 3, 4]) await press(`Reveal clue ${clue}`);
   await press('Reveal connection');
   await presenter.getByRole('button', { name: 'Finish', exact: true }).click();
+  await presenter
+    .getByRole('region', { name: 'Finish the session?' })
+    .getByRole('button', { name: 'Finish session' })
+    .click();
   await expect(presenter.getByText('Finished · Completed')).toBeVisible();
   const finalScores = audience.getByRole('heading', { name: 'Final scores' });
   await expect(finalScores).toBeVisible(promptly);
@@ -364,7 +368,27 @@ test('a game plays across its rounds, out of order and to a finish, then is play
   ).toBeVisible();
   const againPath = new URL(presenter.url()).pathname;
   expect(againPath).not.toBe(sessionPath);
+  const again = await audienceIdentifier(presenter);
+  expect(again).not.toBe(identifier);
+  const audienceAgain = await audience.context().newPage();
+  await audienceAgain.goto(`/watch/${again}`);
+  await expect(
+    audienceAgain.getByText(/Round 1.*Question 1 of 2/),
+  ).toBeVisible();
+  const cluesAgain = audienceAgain.getByRole('list', { name: 'Clues' });
+  await expect(cluesAgain).not.toContainText('Mercury');
   await press('Show clues and answers');
+  await press('Reveal clue 1');
+  await expect(cluesAgain.getByText('Mercury')).toBeVisible(promptly);
+
+  // Played in order this time, from one round into the next
+  await press(/Seed Beta/);
+  for (const clue of [1, 2, 3, 4]) await press(`Reveal clue ${clue}`);
+  await press('Reveal connection');
+  await press('Next round');
+  await expect(audienceAgain.getByText(/Round 2.*Question 1 of 1/)).toBeVisible(
+    promptly,
+  );
   await press('Reveal clue 1');
 
   // The new one can be resumed, and the first still has its result

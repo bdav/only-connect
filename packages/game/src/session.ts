@@ -29,11 +29,11 @@ type Decided = { teamId: string; points: number } & (
   | { type: 'AWARD_POINTS' | 'CORRECT_SCORE' }
 );
 
-/** A scoring decision, with the round and question it was made on, from 0. */
-export type ScoringDecision = Decided & { round: number; question: number };
-
 /** A question's place in the session: its round and its place there, from 0. */
 export type QuestionPlace = { round: number; question: number };
+
+/** A scoring decision, with the question it was made on. */
+export type ScoringDecision = Decided & QuestionPlace;
 
 /** How far one question has got, kept after play leaves it. */
 export type QuestionProgress = {
@@ -136,24 +136,24 @@ export function questionStatus(
   state: SessionState,
   { round, question }: QuestionPlace,
 ): SessionQuestionStatus {
-  if (
-    state.result === null &&
-    round === state.round &&
-    question === state.question
-  ) {
+  if (state.result === null && isCurrent(state, { round, question })) {
     return 'CURRENT';
   }
   return state.progress[round]![question]!.left ?? 'NOT_REACHED';
 }
 
+function isCurrent(state: SessionState, { round, question }: QuestionPlace) {
+  return round === state.round && question === state.question;
+}
+
 /** Every question's progress, with a change to the current one's. */
 function withCurrent(state: SessionState, change: Partial<QuestionProgress>) {
   return state.progress.map((questions, round) =>
-    round !== state.round
-      ? questions
-      : questions.map((progress, question) =>
-          question !== state.question ? progress : { ...progress, ...change },
-        ),
+    questions.map((progress, question) =>
+      isCurrent(state, { round, question })
+        ? { ...progress, ...change }
+        : progress,
+    ),
   );
 }
 
@@ -162,7 +162,7 @@ function moveTo(
   snapshot: Snapshot,
   state: SessionState,
   place: QuestionPlace,
-  left: 'COMPLETED' | 'SKIPPED' = 'COMPLETED',
+  left: NonNullable<QuestionProgress['left']> = 'COMPLETED',
 ): SessionState {
   return {
     ...state,
@@ -208,7 +208,7 @@ export function applyAction(
       if (!snapshot.rounds[round]?.questions[question]) {
         refuse('No such question in this session.');
       }
-      if (round === state.round && question === state.question) {
+      if (isCurrent(state, { round, question })) {
         refuse('Play is already on this question.');
       }
       return moveTo(snapshot, state, { round, question });

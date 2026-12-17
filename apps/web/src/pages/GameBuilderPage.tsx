@@ -309,7 +309,11 @@ function Builder({
           Start session
         </button>
       </div>
-      {settingUpTeams && canStart && (
+      {/* Once the sessions are known, as it starts from the latest's teams */}
+      {settingUpTeams && canStart && sessions.isPending && (
+        <p className="mt-3 text-neutral-600">Loading…</p>
+      )}
+      {settingUpTeams && canStart && !sessions.isPending && (
         <TeamSetup
           lastTeams={sessions.data?.[0]?.teams.map((team) => team.name) ?? []}
           onStart={(teams) => void start(teams)}

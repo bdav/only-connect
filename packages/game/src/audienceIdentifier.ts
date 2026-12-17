@@ -2,7 +2,7 @@ import { makeCodename } from './codenames.js';
 
 /**
  * A new Audience Identifier, such as `frosty-toucan`: a codename in the
- * form its link takes. Uniqueness among unfinished sessions is the
+ * form its link takes. Uniqueness among sessions is the
  * caller's to check, as it needs the database.
  */
 export function makeAudienceIdentifier(random: () => number): string {
