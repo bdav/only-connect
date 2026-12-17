@@ -72,6 +72,8 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
 - #26 Show the question bank in separate tables per question type (for milestone 5's breakdown)
 - #32 Send feedback from the app as a GitHub issue
 - #33 Walk a new author through the app at their first sign-in (once the UI settles, probably after milestone 9)
+- #34 Page a game's list of sessions (with milestone 8's History)
+- #35 Make adding a round to a game clearer (for milestone 4's breakdown)
 
 Work planned and deliberately not being built is listed under Parked in `docs/architecture/plan.md` §15.
 
