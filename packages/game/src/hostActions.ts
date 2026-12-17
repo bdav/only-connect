@@ -9,6 +9,14 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   /** A Sequence's 4th item and rule, revealed or hidden together */
   z.object({ type: z.literal('REVEAL_ANSWER') }),
   z.object({ type: z.literal('HIDE_ANSWER') }),
+  /**
+   * Missing Vowels: shows the next phrase's puzzle, the first as the category
+   * opens, leaving the one before for good
+   */
+  z.object({ type: z.literal('NEXT_PHRASE') }),
+  /** The current puzzle's phrase, revealed or hidden again */
+  z.object({ type: z.literal('REVEAL_PHRASE') }),
+  z.object({ type: z.literal('HIDE_PHRASE') }),
   /** Moves to the one after it, into the next round at a round's end */
   z.object({ type: z.literal('NEXT_QUESTION') }),
   /** Moves to any question, by its round and place in it, from 0 */
@@ -124,6 +132,9 @@ export type PlayAction = Extract<
       | 'HIDE_CONNECTION'
       | 'REVEAL_ANSWER'
       | 'HIDE_ANSWER'
+      | 'NEXT_PHRASE'
+      | 'REVEAL_PHRASE'
+      | 'HIDE_PHRASE'
       | 'JUDGE_ANSWER';
   }
 >;

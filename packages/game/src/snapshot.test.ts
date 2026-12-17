@@ -68,6 +68,7 @@ describe('which rounds a session takes', () => {
   const ready: Status = { roundType: 'CONNECTIONS', playable: true };
   const draft: Status = { roundType: 'CONNECTIONS', playable: false };
   const phrases: Status = { roundType: 'MISSING_VOWELS', playable: true };
+  const tiles: Status = { roundType: 'WALL', playable: true };
 
   it('keeps the playable questions of the round types a session can play', () => {
     expect(
@@ -76,18 +77,31 @@ describe('which rounds a session takes', () => {
         { type: 'CONNECTIONS', questions: [draft] },
         { type: 'CONNECTIONS', questions: [] },
         { type: 'MISSING_VOWELS', questions: [phrases] },
+        { type: 'WALL', questions: [tiles] },
         { type: 'CONNECTIONS', questions: [phrases] },
       ]),
-    ).toEqual([{ type: 'CONNECTIONS', questions: [ready] }]);
+    ).toEqual([
+      { type: 'CONNECTIONS', questions: [ready] },
+      { type: 'MISSING_VOWELS', questions: [phrases] },
+    ]);
   });
 
   const unfinished = { ...complete, connection: '' };
-  const missingVowels = {
+  const group = (connection: string, ...clues: string[]) => ({
+    clues: clues.map(text),
+    connection,
+    explanation: '',
+  });
+  const wall = {
     ...question('q9', {
-      category: 'Planets',
-      phrases: [{ answer: 'Mercury', puzzle: 'MRC RY' }],
+      groups: [
+        group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+        group('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+        group('Fruit anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+        group('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+      ],
     }),
-    roundType: 'MISSING_VOWELS' as const,
+    roundType: 'WALL' as const,
   };
   const games: [string, RoundToSnapshot[], boolean][] = [
     ['no rounds', [], false],
@@ -99,13 +113,13 @@ describe('which rounds a session takes', () => {
     ],
     [
       'only rounds sessions do not play yet',
-      [{ type: 'MISSING_VOWELS', questions: [missingVowels] }],
+      [{ type: 'WALL', questions: [wall] }],
       false,
     ],
     [
       'a question Ready among others',
       [
-        { type: 'MISSING_VOWELS', questions: [missingVowels] },
+        { type: 'WALL', questions: [wall] },
         {
           type: 'CONNECTIONS',
           questions: [question('q1', unfinished), question('q2')],
@@ -180,11 +194,11 @@ describe('what a session leaves out', () => {
     expect(
       sessionLeavesOut([
         {
-          type: 'MISSING_VOWELS',
+          type: 'WALL',
           questions: [
             {
               codename: 'Brave Otter',
-              roundType: 'MISSING_VOWELS',
+              roundType: 'WALL',
               playable: false,
             },
           ],
@@ -229,5 +243,30 @@ describe('a stored Snapshot', () => {
     ]) {
       expect(snapshotSchema.safeParse(holding(changed)).success).toBe(false);
     }
+  });
+});
+
+describe('a Missing Vowels round in a snapshot', () => {
+  it('is taken with its playable categories', () => {
+    const category = {
+      id: 'mv1',
+      codename: 'Codename mv1',
+      roundType: 'MISSING_VOWELS' as const,
+      content: {
+        category: 'Planets',
+        phrases: [{ text: 'Mercury', puzzle: 'MRC RY' }],
+        explanation: '',
+      },
+    };
+    const unfinished = {
+      ...category,
+      id: 'mv2',
+      content: { ...category.content, category: '' },
+    };
+    expect(
+      takeSnapshot([
+        { type: 'MISSING_VOWELS', questions: [category, unfinished] },
+      ]),
+    ).toEqual({ rounds: [{ type: 'MISSING_VOWELS', questions: [category] }] });
   });
 });

@@ -39,8 +39,12 @@ export const sequencesPlay: RoundPlay<
 > = {
   // As Connections' (plan.md §7.2)
   timerMs: 40_000,
+  timerSpans: 'QUESTION',
+  timerStarts: 'BY_HAND',
 
   start: () => ({ cluesRevealed: 0, answerRevealed: false, verdicts: [] }),
+
+  underWay: (play) => play.cluesRevealed > 0 || play.answerRevealed,
 
   take({ content, play }, action, settings) {
     const shared = takeCluePlay(

@@ -78,16 +78,19 @@ export function HostExplanation({ explanation }: { explanation: string }) {
 
 /**
  * Judging a team's one answer right or wrong, as the rules allow now, and
- * how it was judged, given the question's verdicts so far.
+ * how it was judged, given the verdicts so far on what's being answered: the
+ * question, or a Missing Vowels puzzle.
  */
 export function AnswerJudging({
   verdicts,
+  answering = 'question',
   teamId,
   can,
   take,
   outcome,
 }: HostControls & {
   verdicts: Verdict[];
+  answering?: 'question' | 'puzzle';
   teamId: string;
   /** The state an action would lead to, or null if it can't be taken now */
   outcome: (action: StateAction) => SessionState | null;
@@ -98,16 +101,21 @@ export function AnswerJudging({
     teamId,
     correct,
   });
-  // What the engine would score it, so the rules live in one place
-  const points = outcome(judge(true))?.decisions.at(-1)?.points;
+  // What the engine would score each, so the rules live in one place
+  const pointsFor = (correct: boolean) =>
+    outcome(judge(correct))?.decisions.at(-1)?.points;
+  const right = pointsFor(true);
+  const wrong = pointsFor(false);
 
   return (
     <>
       <p className="min-h-5 w-full text-neutral-600">
         {verdict &&
           (verdict.correct
-            ? `Right this question, +${verdict.points}`
-            : 'Wrong this question')}
+            ? `Right this ${answering}, ${signed(verdict.points)}`
+            : `Wrong this ${answering}${
+                verdict.points ? `, ${signed(verdict.points)}` : ''
+              }`)}
       </p>
       <button
         type="button"
@@ -115,7 +123,7 @@ export function AnswerJudging({
         disabled={!can(judge(true))}
         className="rounded-md bg-green-700 px-3 py-1.5 text-white hover:bg-green-800 disabled:opacity-40 disabled:hover:bg-green-700"
       >
-        Right{points !== undefined && ` +${points}`}
+        Right{right !== undefined && ` ${signed(right)}`}
       </button>
       <button
         type="button"
@@ -123,8 +131,13 @@ export function AnswerJudging({
         disabled={!can(judge(false))}
         className="rounded-md bg-red-700 px-3 py-1.5 text-white hover:bg-red-800 disabled:opacity-40 disabled:hover:bg-red-700"
       >
-        Wrong
+        Wrong{wrong ? ` ${signed(wrong)}` : ''}
       </button>
     </>
   );
+}
+
+/** Points with their sign, a true minus for those taken away. */
+function signed(points: number) {
+  return points < 0 ? `−${-points}` : `+${points}`;
 }

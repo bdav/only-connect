@@ -37,8 +37,13 @@ export const connectionsPlay: RoundPlay<
   // The traditional 40 seconds (plan.md §7.2), whatever the game's `timers`
   // setting, as the host starts it by hand until milestone 4 (#10)
   timerMs: 40_000,
+  timerSpans: 'QUESTION',
+  // By hand until milestone 4's automatic timers
+  timerStarts: 'BY_HAND',
 
   start: () => ({ cluesRevealed: 0, connectionRevealed: false, verdicts: [] }),
+
+  underWay: (play) => play.cluesRevealed > 0 || play.connectionRevealed,
 
   take({ content, play }, action, settings) {
     const shared = takeCluePlay(

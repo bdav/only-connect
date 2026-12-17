@@ -19,6 +19,7 @@ import {
   currentQuestion,
   hostActionSchema,
   nextAction,
+  playTimerStarts,
   type HostAction,
   type QuestionInPlay,
   type ScoringDecision,
@@ -31,6 +32,10 @@ import {
   ConnectionsToReveal,
 } from '@/components/ConnectionsPresenter';
 import { AnswerJudging } from '@/components/HostQuestion';
+import {
+  MissingVowelsStepLabel,
+  MissingVowelsToReveal,
+} from '@/components/MissingVowelsPresenter';
 import { PausedNotice } from '@/components/PausedNotice';
 import {
   SequencesStepLabel,
@@ -340,6 +345,7 @@ function Presenter({
 
       <QuestionTimer
         state={state}
+        question={question}
         clock={clock}
         can={can}
         take={take}
@@ -409,6 +415,10 @@ function QuestionToReveal({
       return <ConnectionsToReveal question={question} can={can} take={take} />;
     case 'SEQUENCES':
       return <SequencesToReveal question={question} can={can} take={take} />;
+    case 'MISSING_VOWELS':
+      return (
+        <MissingVowelsToReveal question={question} can={can} take={take} />
+      );
   }
 }
 
@@ -429,6 +439,15 @@ function Judging({
     case 'CONNECTIONS':
     case 'SEQUENCES':
       return <AnswerJudging verdicts={question.play.verdicts} {...judging} />;
+    // Each team answers each puzzle once, until one is right
+    case 'MISSING_VOWELS':
+      return (
+        <AnswerJudging
+          verdicts={question.play.verdicts}
+          answering="puzzle"
+          {...judging}
+        />
+      );
   }
 }
 
@@ -453,6 +472,8 @@ function StepLabel({
       return <ConnectionsStepLabel step={step} play={question.play} />;
     case 'SEQUENCES':
       return <SequencesStepLabel step={step} play={question.play} />;
+    case 'MISSING_VOWELS':
+      return <MissingVowelsStepLabel step={step} play={question.play} />;
   }
 }
 
@@ -463,12 +484,14 @@ function StepLabel({
  */
 function QuestionTimer({
   state,
+  question,
   clock,
   can,
   take,
   pausedOnReopen,
 }: HostControls & {
   state: SessionState;
+  question: QuestionInPlay;
   clock: ServerClock;
   /** Whether it's still as opening the page paused it */
   pausedOnReopen: boolean;
@@ -501,9 +524,7 @@ function QuestionTimer({
           <h2 id="timer">Timer</h2>
           {/* Beside it, so nothing moves as it starts */}
           {!timerShown && (
-            <span className="text-neutral-500">
-              · Hidden until you start it
-            </span>
+            <span className="text-neutral-500">· Hidden until it starts</span>
           )}
         </div>
         <TimerFace
@@ -521,7 +542,13 @@ function QuestionTimer({
         disabled={!can(startOrPause)}
         className="min-w-24 rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
       >
-        {timer.startedAt !== null ? 'Pause' : partway ? 'Resume' : 'Start'}
+        {timerControlLabel({
+          running: timer.startedAt !== null,
+          byPlay: playTimerStarts(question.roundType) === 'BY_PLAY',
+          // Started in this visit, or able to be, on coming back to it
+          resumable: timerShown || can({ type: 'START_TIMER' }),
+          partway,
+        })}
       </button>
       <button
         type="button"
@@ -556,6 +583,27 @@ function QuestionTimer({
       </span>
     </section>
   );
+}
+
+/**
+ * What the timer's main control does: Pause, Resume or Start. One its round
+ * type's play starts has no Start: it reads Pause, disabled, until play has
+ * started it, then Resume once paused or reset, or on coming back to it.
+ */
+function timerControlLabel({
+  running,
+  byPlay,
+  resumable,
+  partway,
+}: {
+  running: boolean;
+  byPlay: boolean;
+  resumable: boolean;
+  partway: boolean;
+}) {
+  if (running) return 'Pause';
+  if (byPlay) return resumable ? 'Resume' : 'Pause';
+  return partway ? 'Resume' : 'Start';
 }
 
 /**

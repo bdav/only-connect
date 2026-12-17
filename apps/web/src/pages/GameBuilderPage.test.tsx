@@ -823,23 +823,19 @@ describe('a Missing Vowels round', () => {
     });
   });
 
-  it("can be added, noting it can't be played in a session yet", async () => {
+  it('can be added, and plays in a session with no note', async () => {
     const user = renderBuilder();
 
     await user.click(
       screen.getByRole('button', { name: 'Add a Missing Vowels round' }),
     );
 
-    const round2 = screen.getByRole('region', {
-      name: 'Round 2: Missing Vowels',
-    });
-    expect(round2).toHaveTextContent("Can't be played in a session yet");
     expect(
-      screen.getByRole('region', { name: 'Round 1: Connections' }),
+      screen.getByRole('region', { name: 'Round 2: Missing Vowels' }),
     ).not.toHaveTextContent("Can't be played");
   });
 
-  it("can't start a session when only its rounds have Ready questions", () => {
+  it('can start a session when only its rounds have Ready questions', () => {
     trpc.games.get.useQuery.mockReturnValue({
       isPending: false,
       isError: false,
@@ -854,9 +850,7 @@ describe('a Missing Vowels round', () => {
     });
     renderBuilder();
 
-    expect(
-      screen.getByRole('button', { name: 'Start session' }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
   });
 
   it('takes Missing Vowels questions from the bank, and saves with them', async () => {
@@ -891,5 +885,52 @@ describe('a Missing Vowels round', () => {
         { type: 'MISSING_VOWELS', questionIds: ['q-heron'] },
       ],
     });
+  });
+});
+
+describe('a Connecting Wall round', () => {
+  const wall = {
+    ...question('q-wall', 'Sleepy Lynx'),
+    roundType: 'WALL' as const,
+  };
+
+  it("can be added, noting it can't be played in a session yet", async () => {
+    trpc.questions.list.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [wall, toucan, otter, yak],
+    });
+    const user = renderBuilder();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Add a Connecting Wall round' }),
+    );
+
+    expect(
+      screen.getByRole('region', { name: 'Round 2: Connecting Wall' }),
+    ).toHaveTextContent("Can't be played in a session yet");
+    expect(
+      screen.getByRole('region', { name: 'Round 1: Connections' }),
+    ).not.toHaveTextContent("Can't be played");
+  });
+
+  it("can't start a session when only its rounds have Ready questions", () => {
+    trpc.games.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        id: 'game-1',
+        name: 'Friday night',
+        rounds: [
+          { type: 'CONNECTIONS', questions: [yak] },
+          { type: 'WALL', questions: [wall] },
+        ],
+      },
+    });
+    renderBuilder();
+
+    expect(
+      screen.getByRole('button', { name: 'Start session' }),
+    ).toBeDisabled();
   });
 });

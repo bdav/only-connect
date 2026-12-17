@@ -12,6 +12,9 @@ import {
 import {
   playSteps,
   playTimerMs,
+  playTimerSpans,
+  playTimerStarts,
+  isUnderWay,
   startPlay,
   takeInPlay,
   type PlayState,
@@ -79,7 +82,8 @@ export type SessionState = {
   decisions: ScoringDecision[];
   /**
    * The current question's timer, waiting in full until the host starts it.
-   * One for each visit: a question returned to gets a fresh one
+   * One for each visit: a question returned to gets a fresh one, unless its
+   * round type's runs for the whole round (`arriveAt`)
    */
   timer: Timer;
   /** Whether the audience sees it: from its start until play moves on */
@@ -88,12 +92,25 @@ export type SessionState = {
   result: SessionResult | null;
 };
 
-/** Play arriving at a question, whose timer starts afresh, hidden. */
-function arriveAt(snapshot: Snapshot, place: QuestionPlace) {
+/**
+ * Play arriving at a question, from the state it leaves, if any. Its timer
+ * starts afresh, hidden, unless its round type's timer covers the whole
+ * round and play comes from within it, when it carries on as it was.
+ */
+function arriveAt(
+  snapshot: Snapshot,
+  place: QuestionPlace,
+  from?: SessionState,
+): Pick<SessionState, 'round' | 'question' | 'timer' | 'timerShown'> {
+  const { round, question } = place;
   const { roundType } = questionAt(snapshot, place);
+  if (from?.round === round && playTimerSpans(roundType) === 'ROUND') {
+    const { timer, timerShown } = from;
+    return { round, question, timer, timerShown };
+  }
   return {
-    round: place.round,
-    question: place.question,
+    round,
+    question,
     timer: newTimer(playTimerMs(roundType)),
     timerShown: false,
   };
@@ -174,7 +191,7 @@ function moveTo(
   return {
     ...state,
     progress: withCurrent(state, { left }),
-    ...arriveAt(snapshot, place),
+    ...arriveAt(snapshot, place, state),
   };
 }
 
@@ -254,6 +271,15 @@ export function applyAction(
       return { ...state, ...withDecision(state, action, sequence) };
     case 'START_TIMER':
       if (timer.startedAt !== null) refuse('The timer is already running.');
+      // Play starts it, so Start only resumes it once play has (`timerShown`),
+      // or on coming back to a question under way, with nothing left to
+      if (
+        !state.timerShown &&
+        startsByPlay(state) &&
+        !isUnderWay(currentQuestion(snapshot, state))
+      ) {
+        refuse('The timer starts by itself as play begins.');
+      }
       if (timer.remainingMs === 0) refuse('The time is up. Reset the timer.');
       return {
         ...state,
@@ -300,15 +326,38 @@ export function applyAction(
     // The rest are the round type's own, or not, as its play says
     default: {
       const question = currentQuestion(snapshot, state);
-      const { play, judged } = takeInPlay(question, action, settings);
+      const { play, judged, startsTimer } = takeInPlay(
+        question,
+        action,
+        settings,
+      );
       return {
         ...state,
         ...(judged &&
           withDecision(state, { type: 'JUDGE_ANSWER', ...judged }, sequence)),
+        ...(startsTimer && startedIfStopped(timer, at)),
         progress: withCurrent(state, { play }),
       };
     }
   }
+}
+
+/**
+ * The timer started `at` that time, shown, by one of a round type's actions
+ * (`startsTimer`): if it's stopped with time left, else as it is. Undo never
+ * voids it, as it voids only scoring decisions.
+ */
+function startedIfStopped(
+  timer: Timer,
+  at: number,
+): Pick<SessionState, 'timer' | 'timerShown'> | null {
+  if (timer.startedAt !== null || timer.remainingMs === 0) return null;
+  return { timer: { ...timer, startedAt: at }, timerShown: true };
+}
+
+/** Whether the current question's play starts its timer, with no Start. */
+function startsByPlay(state: SessionState) {
+  return playTimerStarts(currentPlay(state).roundType) === 'BY_PLAY';
 }
 
 function checkTeam(state: SessionState, teamId: string) {

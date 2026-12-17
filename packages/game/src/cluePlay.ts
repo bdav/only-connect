@@ -1,4 +1,5 @@
 import { refuse, type PlayAction } from './hostActions.js';
+import { judgeOnce } from './judging.js';
 import { type Verdict } from './roundPlay.js';
 import { type GameSettings } from './settings.js';
 
@@ -39,17 +40,15 @@ export function takeCluePlay<Play extends CluePlay>(
     // points are fixed as it's judged, so hiding a clue later leaves them.
     // It never reveals the connection or a Sequence's answer: the host does
     case 'JUDGE_ANSWER': {
-      const { teamId, correct } = action;
       if (play.cluesRevealed === 0) refuse('No clue is out to answer.');
-      if (play.verdicts.some((verdict) => verdict.correct)) {
-        refuse('A team has already answered this question right.');
-      }
-      if (play.verdicts.some((verdict) => verdict.teamId === teamId)) {
-        refuse('That team has already answered this question.');
-      }
-      const points =
-        correct && settings.scoring ? pointsFor(play.cluesRevealed) : 0;
-      const judged = { teamId, correct, points };
+      const points = action.correct ? pointsFor(play.cluesRevealed) : 0;
+      const judged = judgeOnce(
+        play.verdicts,
+        action,
+        points,
+        settings,
+        'question',
+      );
       return {
         play: { ...play, verdicts: [...play.verdicts, judged] },
         judged,

@@ -85,14 +85,46 @@ const sequences = {
   ],
 };
 
+/** A round of one Missing Vowels category, played in place of the others. */
+const missingVowels = {
+  rounds: [
+    {
+      type: 'MISSING_VOWELS' as const,
+      questions: [
+        {
+          id: 'mv1',
+          codename: 'Codename mv1',
+          roundType: 'MISSING_VOWELS' as const,
+          content: {
+            category: 'Planets',
+            phrases: [
+              { text: 'Mercury', puzzle: 'MRC RY' },
+              { text: 'Venus', puzzle: 'VN S' },
+              { text: 'Jupiter', puzzle: 'JP TR' },
+            ],
+            explanation: 'Only the ones with Roman gods',
+          },
+        },
+      ],
+    },
+  ],
+};
+
 /** The session's Snapshot: the Connections one, unless a test says. */
-let playing: typeof snapshot | typeof sequences = snapshot;
+let playing: typeof snapshot | typeof sequences | typeof missingVowels =
+  snapshot;
+
+/** The session's settings: Custom's defaults, unless a test says. */
+let settings = CUSTOM_DEFAULT_SETTINGS;
 
 const start = () => initialState(playing, teams);
 
 /** What differs from the start, in the state or its question's own play. */
 type Shown = Partial<SessionState> & {
-  play?: Partial<PlayState<'CONNECTIONS'>> | Partial<PlayState<'SEQUENCES'>>;
+  play?:
+    | Partial<PlayState<'CONNECTIONS'>>
+    | Partial<PlayState<'SEQUENCES'>>
+    | Partial<PlayState<'MISSING_VOWELS'>>;
 };
 
 /** The actions sent, each of which carries a key of its own besides. */
@@ -129,7 +161,7 @@ function showing(state: Shown) {
       audienceIdentifier: 'frosty-toucan',
       gameId: 'game-1',
       gameName: 'Friday night',
-      settings: CUSTOM_DEFAULT_SETTINGS,
+      settings,
       snapshot: playing,
       ...saved(state, 0),
     },
@@ -175,6 +207,7 @@ const refusedAs = (code: string, message = 'No.') =>
 beforeEach(() => {
   vi.clearAllMocks();
   playing = snapshot;
+  settings = CUSTOM_DEFAULT_SETTINGS;
   keys.length = 0;
   trpc.useUtils.mockReturnValue({
     sessions: { get: { invalidate: vi.fn() } },
@@ -1640,6 +1673,205 @@ describe('PresenterPage', () => {
         expect(right()).toBeEnabled();
         cleanup();
       }
+    });
+  });
+  describe('a Missing Vowels category', () => {
+    beforeEach(() => {
+      playing = missingVowels;
+      showing({});
+    });
+
+    const phrases = () =>
+      within(screen.getByRole('list', { name: 'Phrases' })).getAllByRole(
+        'listitem',
+      );
+    const judging = (name: string) =>
+      within(screen.getByRole('region', { name: 'Scores' })).getByRole(
+        'group',
+        { name },
+      );
+
+    it("shows its category, every puzzle with its phrase, and the explanation as the host's own", async () => {
+      showing({ play: { puzzlesShown: 2 } });
+      await renderPresenter();
+
+      expect(
+        screen.getByRole('heading', { name: 'Planets' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Puzzle 2 of 3')).toBeInTheDocument();
+      expect(phrases().map((phrase) => phrase.textContent)).toEqual([
+        expect.stringMatching(/MRC RY.*Mercury.*Played/),
+        expect.stringMatching(/VN S.*Venus.*Hidden/),
+        expect.stringMatching(/JP TR.*Jupiter.*To come/),
+      ]);
+      expect(
+        screen.getByRole('region', { name: 'Explanation' }),
+      ).toHaveTextContent('Only the ones with Roman gods');
+    });
+
+    it('says the timer is hidden until it starts, as showing puzzle 1 starts it', async () => {
+      await renderPresenter();
+
+      expect(screen.getByRole('region', { name: 'Timer' })).toHaveTextContent(
+        'Hidden until it starts',
+      );
+    });
+
+    const timerControl = (name: string) =>
+      within(screen.getByRole('region', { name: 'Timer' })).queryByRole(
+        'button',
+        { name },
+      );
+    const twoMinutes = { durationMs: 120_000, remainingMs: 120_000 };
+
+    it('has no Start: Pause is disabled until showing puzzle 1 starts the clock', async () => {
+      await renderPresenter();
+
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Pause')).toBeDisabled();
+      expect(timerControl('Reset')).toBeInTheDocument();
+      expect(timerControl('Set')).toBeInTheDocument();
+    });
+
+    it('pauses the running clock, and resumes it from what it had left', async () => {
+      act.mockResolvedValue(noNews);
+      showing({
+        play: { puzzlesShown: 1 },
+        timer: { ...twoMinutes, startedAt: Date.now() },
+        timerShown: true,
+      });
+      const user = await renderPresenter();
+      await user.click(timerControl('Pause')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'PAUSE_TIMER' },
+      });
+      cleanup();
+
+      showing({
+        play: { puzzlesShown: 1 },
+        timer: { ...twoMinutes, remainingMs: 90_000, startedAt: null },
+        timerShown: true,
+      });
+      const again = await renderPresenter();
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      await again.click(timerControl('Resume')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'START_TIMER' },
+      });
+    });
+
+    it('offers Resume, not Start, once reset after it started', async () => {
+      showing({
+        play: { puzzlesShown: 1 },
+        timer: { ...twoMinutes, startedAt: null },
+        timerShown: true,
+      });
+      await renderPresenter();
+
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Resume')).toBeEnabled();
+    });
+
+    it('offers Resume on coming back to a category under way, with its clock fresh', async () => {
+      showing({ play: { puzzlesShown: 3 }, timerShown: false });
+      await renderPresenter();
+
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Resume')).toBeEnabled();
+    });
+
+    it('says no puzzle is out as the category opens', async () => {
+      await renderPresenter();
+
+      expect(screen.getByText('No puzzle out yet')).toBeInTheDocument();
+      expect(phrases()[0]).toHaveTextContent(/MRC RY.*Mercury.*To come/);
+    });
+
+    it('shows a puzzle, reveals its phrase, then the next, then moves on', async () => {
+      const steps: [Shown, string][] = [
+        [{}, 'Show puzzle 1'],
+        [{ play: { puzzlesShown: 1 } }, 'Reveal phrase'],
+        [{ play: { puzzlesShown: 1, phraseRevealed: true } }, 'Next puzzle'],
+        [{ play: { puzzlesShown: 3, phraseRevealed: true } }, 'Finish'],
+      ];
+      for (const [state, label] of steps) {
+        showing(state);
+        await renderPresenter();
+        expect(main(label)).toBeEnabled();
+        cleanup();
+      }
+    });
+
+    it("shows or hides the current puzzle's phrase from the phrase itself", async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { puzzlesShown: 2 } });
+      const user = await renderPresenter();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Phrase 2: Venus', pressed: false }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'REVEAL_PHRASE' },
+      });
+      // Only the current one's can be pressed
+      expect(
+        screen.queryByRole('button', { name: /Phrase 1/ }),
+      ).not.toBeInTheDocument();
+      cleanup();
+
+      showing({ play: { puzzlesShown: 2, phraseRevealed: true } });
+      const again = await renderPresenter();
+      await again.click(
+        screen.getByRole('button', { name: 'Phrase 2: Venus', pressed: true }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'HIDE_PHRASE' },
+      });
+    });
+
+    it('judges a team right for +1, and wrong for nothing with penalties off', async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { puzzlesShown: 1 } });
+      const user = await renderPresenter();
+
+      expect(
+        within(judging('Owls')).getByRole('button', { name: /Right/ }),
+      ).toHaveTextContent('Right +1');
+      await user.click(
+        within(judging('Larks')).getByRole('button', { name: 'Wrong' }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'JUDGE_ANSWER', teamId: 't-larks', correct: false },
+      });
+    });
+
+    it('says a wrong answer takes a point away with penalties on', async () => {
+      settings = { ...CUSTOM_DEFAULT_SETTINGS, missingVowelsPenalties: true };
+      showing({
+        play: {
+          puzzlesShown: 1,
+          verdicts: [{ teamId: 't-owls', correct: false, points: -1 }],
+        },
+      });
+      await renderPresenter();
+
+      expect(judging('Owls')).toHaveTextContent(/Wrong this puzzle, −1/);
+      expect(
+        within(judging('Larks')).getByRole('button', { name: /Wrong/ }),
+      ).toHaveTextContent('Wrong −1');
+    });
+
+    it("can't judge before a puzzle is out", async () => {
+      await renderPresenter();
+
+      expect(
+        within(judging('Owls')).getByRole('button', { name: /Right/ }),
+      ).toBeDisabled();
     });
   });
 });

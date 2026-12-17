@@ -321,6 +321,70 @@ describe('a Sequences round', () => {
   });
 });
 
+describe('a Missing Vowels round', () => {
+  const planets = {
+    category: 'Planets',
+    phrases: [
+      { text: 'Mercury', puzzle: 'MRC RY' },
+      { text: 'Venus', puzzle: 'VN S' },
+    ],
+    explanation: '',
+  };
+
+  it('is taken into the Snapshot, and its categories played puzzle by puzzle', async () => {
+    const author = await makeAuthor();
+    const questions = callerFor(author).questions;
+    const category = await questions.create({ roundType: 'MISSING_VOWELS' });
+    await questions.save({
+      id: category.id,
+      difficulty: null,
+      content: planets,
+    });
+    const { id: gameId } = await callerFor(author).games.create();
+    await callerFor(author).games.save({
+      id: gameId,
+      name: 'Friday night',
+      rounds: [{ type: 'MISSING_VOWELS', questionIds: [category.id] }],
+    });
+    const sessions = callerFor(author).sessions;
+
+    const { id } = await sessions.start({ gameId, ...twoTeams });
+
+    const { snapshot, state: started } = await sessions.get({ id });
+    expect(snapshot.rounds).toEqual([
+      {
+        type: 'MISSING_VOWELS',
+        questions: [
+          expect.objectContaining({
+            id: category.id,
+            roundType: 'MISSING_VOWELS',
+            content: planets,
+          }),
+        ],
+      },
+    ]);
+    expect(started.timer.durationMs).toBe(120_000);
+    const take = async (action: HostAction) =>
+      (await sessions.act({ id, action })).state;
+    await take({ type: 'NEXT_PHRASE' });
+    await take({
+      type: 'JUDGE_ANSWER',
+      teamId: started.teams[1]!.id,
+      correct: true,
+    });
+    await take({ type: 'REVEAL_PHRASE' });
+    const second = await take({ type: 'NEXT_PHRASE' });
+
+    expect(currentPlay(second)).toEqual({
+      roundType: 'MISSING_VOWELS',
+      puzzlesShown: 2,
+      phraseRevealed: false,
+      verdicts: [],
+    });
+    expect(second.teams.map(({ score }) => score)).toEqual([0, 1]);
+  });
+});
+
 describe("a session's teams", () => {
   it('starts with the teams the host named, in order, on 0, and the competition chosen', async () => {
     const author = await makeAuthor();
