@@ -75,6 +75,8 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
 - #33 Walk a new author through the app at their first sign-in (once the UI settles, probably after milestone 9)
 - #34 Page a game's list of sessions (with milestone 8's History)
 - #35 Make adding a round to a game clearer (for milestone 4's breakdown)
+- #37 Ask before removing a round in a dialog, not the browser's confirm (for milestone 4's breakdown)
+- #38 Rethink the Quizmaster view's layout, scoring especially (a design session with the maintainer)
 
 Work planned and deliberately not being built is listed under Parked in `docs/architecture/plan.md` §15.
 
