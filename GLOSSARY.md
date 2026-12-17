@@ -76,6 +76,9 @@ _Avoid_: Rationale, notes
 What orders a Sequence's clues, such as "Planets in order from the Sun". Required, and revealed to the audience as a connection is.
 _Avoid_: Rationale (that's the explanation)
 
+**Answer** (of a Sequence):
+A Sequence's 4th item and rule, which the host reveals together, as one step ("Reveal answer"). Not a team's answer, which is spoken and judged.
+
 **Group**:
 Four wall clues that share a connection. A wall has four.
 _Avoid_: Set, category
