@@ -1,9 +1,11 @@
+import { type Prisma } from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   CUSTOM_DEFAULT_SETTINGS,
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
+  type RoundType,
 } from 'game';
 import { atOneMoment } from './atOneMoment.js';
 import { protectedProcedure, router } from './trpc.js';
@@ -35,6 +37,40 @@ const roundsInOrder = {
     },
   },
 } as const;
+
+/**
+ * Where a game holds questions out of place, in rounds of another type than
+ * theirs, as after converting one: how many rounds of each type hold each.
+ * A save can keep each where it is, `take`ing one of those places, but
+ * never put one in a round of another type more often than that.
+ */
+async function outOfPlaceIn(tx: Prisma.TransactionClient, gameId: string) {
+  const entries = await tx.roundEntry.findMany({
+    where: { round: { gameId } },
+    select: {
+      questionId: true,
+      round: { select: { type: true } },
+      question: { select: { roundType: true } },
+    },
+  });
+  const places = new Map<string, number>();
+  const placeOf = (questionId: string, type: RoundType) =>
+    `${questionId} ${type}`;
+  for (const { questionId, round, question } of entries) {
+    if (question.roundType === round.type) continue;
+    const place = placeOf(questionId, round.type);
+    places.set(place, (places.get(place) ?? 0) + 1);
+  }
+  return {
+    /** Whether there's a place left for it in a round of this type. */
+    take(questionId: string, type: RoundType) {
+      const place = placeOf(questionId, type);
+      const left = places.get(place) ?? 0;
+      places.set(place, left - 1);
+      return left > 0;
+    },
+  };
+}
 
 /**
  * The signed-in author's own games. As with questions, nobody, the
@@ -143,13 +179,15 @@ export const gamesRouter = router({
         });
         if (saved.count === 0) notFound();
 
-        // Only the author's own questions, each in a round of its type
+        // Only the author's own questions, each in a round of its type,
+        // except one converted since, which can stay where it was
         const ids = [...new Set(input.rounds.flatMap((r) => r.questionIds))];
         const questions = await tx.question.findMany({
           where: { id: { in: ids }, ownerId: ctx.user.id },
           select: { id: true, roundType: true },
         });
         const typeOf = new Map(questions.map((q) => [q.id, q.roundType]));
+        const outOfPlace = await outOfPlaceIn(tx, input.id);
         for (const round of input.rounds) {
           for (const questionId of round.questionIds) {
             const type = typeOf.get(questionId);
@@ -159,7 +197,10 @@ export const gamesRouter = router({
                 message: 'No such question.',
               });
             }
-            if (type !== round.type) {
+            if (
+              type !== round.type &&
+              !outOfPlace.take(questionId, round.type)
+            ) {
               throw new TRPCError({
                 code: 'BAD_REQUEST',
                 message: 'A round only takes questions of its own type.',
