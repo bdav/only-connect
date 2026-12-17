@@ -24,8 +24,8 @@ import { prefersReducedMotion } from '@/lib/reducedMotion';
 type TextClue = { kind: 'text'; text: string };
 
 /**
- * A place in the row, which keeps its label and look whichever clue is in
- * it, such as a Sequence's 4th item, dashed.
+ * A place in the row, which keeps its label and frame whichever clue is in
+ * it, such as a Sequence's 4th item, framed dashed.
  */
 export type CluePlace = { label: string; dashed?: boolean };
 
@@ -61,26 +61,15 @@ export function SortableClues({
   // whichever clue now holds the dragged one's old id, and the row jumps
   const [keys, setKeys] = useState(() => freshKeys(clues.length));
   if (keys.length !== clues.length) setKeys(freshKeys(clues.length));
-  // The place of the clue being moved, and the place it would drop into
-  const [moving, setMoving] = useState<{ from: number; to: number } | null>(
-    null,
-  );
-  // Where each clue is shown meanwhile, so it takes that place's look
-  const shownAt = (index: number) =>
-    moving
-      ? arrayMove(
-          clues.map((_, at) => at),
-          moving.from,
-          moving.to,
-        ).indexOf(index)
-      : index;
+  // The place a clue being moved would drop into
+  const [target, setTarget] = useState<number | null>(null);
 
   const positionOf = (key: UniqueIdentifier) => keys.indexOf(String(key));
   const placeOf = (key: UniqueIdentifier) =>
     places[positionOf(key)]?.label ?? '';
 
   function handleDragEnd({ active, over }: DragEndEvent) {
-    setMoving(null);
+    setTarget(null);
     if (!over || active.id === over.id) return;
     const [from, to] = [positionOf(active.id), positionOf(over.id)];
     setKeys(arrayMove(keys, from, to));
@@ -106,22 +95,13 @@ export function SortableClues({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
-      onDragStart={({ active }) => {
-        const from = positionOf(active.id);
-        setMoving({ from, to: from });
-      }}
-      onDragOver={({ over }) =>
-        setMoving(
-          (current) =>
-            current && {
-              ...current,
-              // Off the row, it would be put back
-              to: over ? positionOf(over.id) : current.from,
-            },
-        )
+      onDragStart={({ active }) => setTarget(positionOf(active.id))}
+      // Off the row, it would be put back where it was
+      onDragOver={({ active, over }) =>
+        setTarget(positionOf((over ?? active).id))
       }
       onDragEnd={handleDragEnd}
-      onDragCancel={() => setMoving(null)}
+      onDragCancel={() => setTarget(null)}
       accessibility={{
         announcements,
         screenReaderInstructions: {
@@ -140,10 +120,15 @@ export function SortableClues({
               >
                 {place.label}
               </label>
-              {/* The place itself, outlined while a clue would drop here */}
+              {/* The place itself, framed as it asks whichever clue is in it,
+                  and outlined while a clue would drop here */}
               <div
-                className={`mt-1 h-10 rounded-md ${
-                  moving?.to === index
+                className={`mt-1 h-11 rounded-lg border p-0.5 ${
+                  place.dashed
+                    ? 'border-dashed border-neutral-500'
+                    : 'border-transparent'
+                } ${
+                  target === index
                     ? 'outline-2 outline-offset-2 outline-neutral-900'
                     : ''
                 }`}
@@ -154,7 +139,6 @@ export function SortableClues({
                     sortableId={keys[index]!}
                     index={index}
                     place={place}
-                    shownIn={places[shownAt(index)] ?? place}
                     clue={clues[index]}
                     onChange={(text) =>
                       onChange(
@@ -178,15 +162,12 @@ function SortableClue({
   sortableId,
   index,
   place,
-  shownIn,
   clue,
   onChange,
 }: {
   sortableId: string;
   index: number;
   place: CluePlace;
-  /** The place it's shown in while a clue is moved, whose look it takes */
-  shownIn: CluePlace;
   clue: TextClue;
   onChange: (text: string) => void;
 }) {
@@ -208,11 +189,7 @@ function SortableClue({
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`flex h-full items-center rounded-md border bg-white focus-within:ring-2 focus-within:ring-neutral-400 ${
-        shownIn.dashed
-          ? 'border-dashed border-neutral-500'
-          : 'border-neutral-300'
-      } ${isDragging ? 'relative z-10 shadow-lg' : ''}`}
+      className={`flex h-full items-center rounded-md border border-neutral-300 bg-white focus-within:ring-2 focus-within:ring-neutral-400 ${isDragging ? 'relative z-10 shadow-lg' : ''}`}
     >
       <button
         type="button"

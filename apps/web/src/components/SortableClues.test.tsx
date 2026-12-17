@@ -60,6 +60,12 @@ async function move(grip: string, ...arrows: string[]) {
 
 const placeLabels = () =>
   within(screen.getByRole('list')).getAllByText(/^(Clue \d|4th item)$/);
+/** A place's frame, beneath its label, which stays put as clues move. */
+const frameOf = (label: string) =>
+  screen.getByText(label, { selector: 'label' }).nextElementSibling!;
+/** Every clue's field, wherever it is. */
+const fields = () =>
+  screen.getAllByRole('textbox').map((field) => field.parentElement!);
 const valueIn = (label: string) =>
   (screen.getByRole('textbox', { name: label }) as HTMLInputElement).value;
 
@@ -101,9 +107,7 @@ it("keeps a Connections question's 4 labels in their places too", async () => {
   ]);
   expect(valueIn('Clue 3')).toBe('Mars');
   expect(valueIn('Clue 4')).toBe('Earth');
-  expect(
-    screen.getByRole('textbox', { name: 'Clue 4' }).parentElement,
-  ).not.toHaveClass('border-dashed');
+  expect(frameOf('Clue 4')).not.toHaveClass('border-dashed');
 });
 
 it('moves any clue into the last place, and the one there out of it', async () => {
@@ -144,18 +148,17 @@ it('keeps the focus on the grip of the clue moved, in its new place', async () =
   );
 });
 
-it('marks the place a dashed one asks for, whichever clue is in it', async () => {
+it("frames the 4th item's place dashed, never a clue's field", async () => {
   render(<Row />);
-  const box = (label: string) =>
-    screen.getByRole('textbox', { name: label }).parentElement!;
 
-  expect(box('4th item')).toHaveClass('border-dashed');
-  expect(box('Clue 3')).not.toHaveClass('border-dashed');
+  expect(frameOf('4th item')).toHaveClass('border-dashed');
+  expect(frameOf('Clue 3')).not.toHaveClass('border-dashed');
+  for (const field of fields()) expect(field).not.toHaveClass('border-dashed');
 
   await move('Move clue 3', 'ArrowRight');
 
-  expect(box('4th item')).toHaveClass('border-dashed');
-  expect(box('Clue 3')).not.toHaveClass('border-dashed');
+  expect(frameOf('4th item')).toHaveClass('border-dashed');
+  for (const field of fields()) expect(field).not.toHaveClass('border-dashed');
 });
 
 describe('while a clue is moved', () => {
@@ -183,14 +186,20 @@ describe('while a clue is moved', () => {
     expect(place('Clue 3')).not.toHaveClass('outline-2');
   });
 
-  it('gives each the look of the place it is shown in, the dashed one too', async () => {
+  it('keeps the dashed frame still on its place, as clues are dragged into it or out of it', async () => {
     render(<Row />);
-
     await hold('Move clue 1', 'ArrowRight', 'ArrowRight', 'ArrowRight');
+    expect(frameOf('4th item')).toHaveClass('border-dashed');
+    for (const field of fields())
+      expect(field).not.toHaveClass('border-dashed');
+    cleanup();
 
-    // Mercury, over the 4th item's place, and Mars, moved aside into Clue 3's
-    expect(box('Clue 1')).toHaveClass('border-dashed');
-    expect(box('4th item')).not.toHaveClass('border-dashed');
+    render(<Row />);
+    await hold('Move 4th item', 'ArrowLeft');
+    expect(frameOf('4th item')).toHaveClass('border-dashed');
+    expect(frameOf('Clue 3')).not.toHaveClass('border-dashed');
+    for (const field of fields())
+      expect(field).not.toHaveClass('border-dashed');
   });
 
   it('slides the others aside, or moves them at once with reduced motion', async () => {
