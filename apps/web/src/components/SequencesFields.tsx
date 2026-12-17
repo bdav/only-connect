@@ -1,9 +1,14 @@
+import { useState } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { type SequencesContent } from 'game';
-import { SortableClues } from '@/components/SortableClues';
+import { SortableClues, type CluePlace } from '@/components/SortableClues';
+
+type Item = SequencesContent['fourthItem'];
 
 /**
- * A Sequence's clues and 4th item, side by side, with its rule beneath.
- * The clues move; the 4th item stays last, as it's what the teams name.
+ * A Sequence's clues and 4th item as one row, with its rule beneath. Any
+ * item moves to any place, and whichever is in the last place is the 4th
+ * item, so a sequence written backwards can be put right by reversing it.
  */
 export function SequencesFields({
   content,
@@ -12,6 +17,31 @@ export function SequencesFields({
   content: SequencesContent;
   onChange: (change: Partial<SequencesContent>) => void;
 }) {
+  // Said aloud as a reversal happens, as dnd-kit says a move
+  const [reversed, setReversed] = useState('');
+  const items = [...content.clues, content.fourthItem];
+  const places: CluePlace[] = [
+    ...content.clues.map((_, index) => ({ label: `Clue ${index + 1}` })),
+    { label: '4th item', dashed: true },
+  ];
+
+  /** The row's order saved as the content's: the last is the 4th item. */
+  function changeItems(changed: Item[]) {
+    onChange({
+      clues: changed.slice(0, -1),
+      fourthItem: changed.at(-1)!,
+    });
+  }
+
+  function reverse() {
+    const changed = items.toReversed();
+    changeItems(changed);
+    const named = changed.map(({ text }) => text.trim() || 'an empty clue');
+    setReversed(
+      `Reversed: ${named.slice(0, -1).join(', ')}, then ${named.at(-1)}.`,
+    );
+  }
+
   return (
     <>
       <fieldset className="space-y-2">
@@ -19,31 +49,18 @@ export function SequencesFields({
           Clues, in the order they&apos;re revealed, then the 4th item the teams
           name
         </legend>
-        <SortableClues
-          clues={content.clues}
-          onChange={(clues) => onChange({ clues })}
-          after={
-            <>
-              <label
-                htmlFor="fourth-item"
-                className="block text-sm text-neutral-600"
-              >
-                4th item
-              </label>
-              <input
-                id="fourth-item"
-                value={content.fourthItem.text}
-                onChange={(e) =>
-                  onChange({
-                    fourthItem: { ...content.fourthItem, text: e.target.value },
-                  })
-                }
-                maxLength={500}
-                className="mt-1 h-10 w-full rounded-md border border-dashed border-neutral-400 px-3"
-              />
-            </>
-          }
-        />
+        <SortableClues clues={items} places={places} onChange={changeItems} />
+        <button
+          type="button"
+          onClick={reverse}
+          className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-2 py-1 text-sm hover:bg-neutral-100"
+        >
+          <ArrowLeftRight className="size-4" aria-hidden />
+          Reverse
+        </button>
+        <p aria-live="polite" className="sr-only">
+          {reversed}
+        </p>
       </fieldset>
 
       <div>
