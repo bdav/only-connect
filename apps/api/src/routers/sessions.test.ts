@@ -662,7 +662,7 @@ describe('a session saved by an older version', () => {
     const { id, sessions, audienceIdentifier } = await startedSession();
     const current = (await savedState(id)).version;
     expect(current).toEqual(expect.any(Number));
-    const revealed = await sessions.act({ id, action: revealClue });
+    const { state: revealed } = await sessions.act({ id, action: revealClue });
     // A version the engine has never had, holding what only a replay can fix
     const older = { ...(await savedState(id)), version: -1, cluesRevealed: 3 };
     await prisma.gameSession.update({ where: { id }, data: { state: older } });
@@ -676,7 +676,7 @@ describe('a session saved by an older version', () => {
     expect((await nextView()).clues).toEqual([text('Mercury')]);
     expect(await savedState(id)).toEqual(older);
 
-    const next = await sessions.act({ id, action: revealClue });
+    const { state: next } = await sessions.act({ id, action: revealClue });
 
     expect(next).toEqual({ ...revealed, cluesRevealed: 2 });
     expect(await savedState(id)).toEqual({ ...next, version: current });
