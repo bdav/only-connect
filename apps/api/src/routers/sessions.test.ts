@@ -385,6 +385,64 @@ describe('a Missing Vowels round', () => {
   });
 });
 
+describe('a Connecting Wall round', () => {
+  const group = (connection: string, ...clues: string[]) => ({
+    clues: clues.map((text) => ({ kind: 'text' as const, text })),
+    connection,
+    explanation: '',
+  });
+  const content = {
+    groups: [
+      group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+      group('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+      group('Fruit anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+      group('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+    ],
+  };
+
+  it('is taken into the Snapshot shuffled, and played on that shuffle', async () => {
+    const author = await makeAuthor();
+    const questions = callerFor(author).questions;
+    const wall = await questions.create({ roundType: 'WALL' });
+    await questions.save({ id: wall.id, difficulty: null, content });
+    const { id: gameId } = await callerFor(author).games.create();
+    await callerFor(author).games.save({
+      id: gameId,
+      name: 'Friday night',
+      rounds: [{ type: 'WALL', questionIds: [wall.id] }],
+    });
+    const sessions = callerFor(author).sessions;
+
+    const { id } = await sessions.start({ gameId, ...twoTeams });
+
+    const { snapshot, state: started } = await sessions.get({ id });
+    const [taken] = snapshot.rounds[0]!.questions;
+    expect(taken).toMatchObject({ id: wall.id, roundType: 'WALL', content });
+    const layout = (taken as { layout: { group: number; clue: number }[] })
+      .layout;
+    // Every tile once, in an order drawn as it started
+    expect(layout.map(({ group, clue }) => `${group}-${clue}`).sort()).toEqual(
+      content.groups
+        .flatMap((_, group) => [0, 1, 2, 3].map((clue) => `${group}-${clue}`))
+        .sort(),
+    );
+    expect(started.timer.durationMs).toBe(150_000);
+
+    const take = async (action: HostAction) =>
+      (await sessions.act({ id, action })).state;
+    const larks = started.teams[1]!.id;
+    await take({ type: 'CHOOSE_WALL_TEAM', teamId: larks });
+    await take({ type: 'SHOW_WALL' });
+    let state = started;
+    for (const [tile, { group }] of layout.entries()) {
+      if (group === 2) state = await take({ type: 'SELECT_TILE', tile });
+    }
+
+    expect(currentPlay(state)).toMatchObject({ found: [2], selected: [] });
+    expect(state.teams.map(({ score }) => score)).toEqual([0, 1]);
+  });
+});
+
 describe("a session's teams", () => {
   it('starts with the teams the host named, in order, on 0, and the competition chosen', async () => {
     const author = await makeAuthor();
