@@ -67,6 +67,23 @@ export const hostActionSchema = z.discriminatedUnion('type', [
 export type HostAction = z.infer<typeof hostActionSchema>;
 
 /**
+ * What the server takes itself, never the host: apart from
+ * `hostActionSchema`, so the host can't send one.
+ */
+export const serverActionSchema = z.discriminatedUnion('type', [
+  /**
+   * The presenter reopened an unfinished session while its timer ran: it
+   * stops at what it had left at the last save before, however long ago
+   */
+  z.object({ type: z.literal('PAUSE_AFTER_INTERRUPTION') }),
+]);
+
+export type ServerAction = z.infer<typeof serverActionSchema>;
+
+/** Any action the Action Log takes: the host's or the server's own. */
+export type LoggableAction = HostAction | ServerAction;
+
+/**
  * An undo logged before it named its decision: it voided whichever was the
  * latest.
  */
@@ -78,7 +95,7 @@ export type UnnamedUndo = { type: 'UNDO'; decision?: undefined };
  * reducer ever sees.
  */
 export type LoggedAction = {
-  action: HostAction | UnnamedUndo;
+  action: LoggableAction | UnnamedUndo;
   at: number;
   sequence: number;
 };

@@ -28,6 +28,7 @@ const trpc = vi.hoisted(() => ({
   sessions: {
     get: { useQuery: vi.fn() },
     act: { useMutation: vi.fn() },
+    reopen: { useMutation: vi.fn() },
     newAudienceIdentifier: { useMutation: vi.fn() },
     updates: { useSubscription: vi.fn() },
   },
@@ -93,8 +94,9 @@ const saved = ({ play, ...shown }: Shown, sequence: number) => {
 /** A reply no newer than what's shown, for tests only of what's sent. */
 const noNews = saved({}, 0);
 
+/** The session as `get` reads it, once it's asked to: not while disabled. */
 function showing(state: Shown) {
-  trpc.sessions.get.useQuery.mockReturnValue({
+  const read = {
     isPending: false,
     isError: false,
     data: {
@@ -106,8 +108,29 @@ function showing(state: Shown) {
       snapshot,
       ...saved(state, 0),
     },
-  });
+  };
+  const unread = { isPending: true, isError: false, failureCount: 0 };
+  trpc.sessions.get.useQuery.mockImplementation(
+    (_input: unknown, options?: { enabled?: boolean }) =>
+      options?.enabled === false ? unread : read,
+  );
 }
+
+/** Asking the server to pause a running timer as the page opens. */
+const reopen = vi.fn();
+
+/** How that's gone: answered, not paused, unless said. */
+const reopening = (shown: object) =>
+  trpc.sessions.reopen.useMutation.mockReturnValue({
+    mutate: reopen,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    data: { paused: false },
+    error: null,
+    failureCount: 0,
+    ...shown,
+  });
 
 /** What its subscription to updates gives it, connected unless said. */
 const subscription = (shown: object) =>
@@ -142,6 +165,7 @@ beforeEach(() => {
     mutateAsync: newAudienceIdentifier,
     isPending: false,
   });
+  reopening({});
   showing({});
 });
 
@@ -669,6 +693,106 @@ describe('PresenterPage', () => {
       rerender(<Page />);
 
       expect(main('Make a new link')).toBeDisabled();
+    });
+  });
+
+  describe('reopening', () => {
+    const waiting = { isPending: true, isSuccess: false, data: undefined };
+
+    it('asks the server to pause a running timer once, as the page opens, and never on reconnecting', () => {
+      const { rerender } = render(
+        <StrictMode>
+          <Page />
+        </StrictMode>,
+      );
+      expect(reopen.mock.calls).toEqual([[{ id: 'session-1' }]]);
+
+      subscription({ status: 'connecting', error: new Error('Dropped') });
+      rerender(
+        <StrictMode>
+          <Page />
+        </StrictMode>,
+      );
+      subscription({ data: { ...saved({}, 0), serverTime: Date.now() } });
+      rerender(
+        <StrictMode>
+          <Page />
+        </StrictMode>,
+      );
+
+      expect(reopen).toHaveBeenCalledOnce();
+    });
+
+    it('reads the session only once that is answered, so it shows any pause', () => {
+      reopening(waiting);
+      const { rerender } = render(<Page />);
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      expect(trpc.sessions.get.useQuery.mock.lastCall![1].enabled).toBe(false);
+
+      reopening({ ...waiting, failureCount: 1 });
+      rerender(<Page />);
+      expect(screen.getByText(/Can't reach the server/)).toBeInTheDocument();
+
+      reopening({});
+      rerender(<Page />);
+      expect(
+        screen.getByRole('heading', { name: 'Quizmaster view' }),
+      ).toBeInTheDocument();
+    });
+
+    it('reads it all the same once asking is given up', () => {
+      reopening({
+        isSuccess: false,
+        isError: true,
+        data: undefined,
+        error: refusedAs('INTERNAL_SERVER_ERROR'),
+      });
+      render(<Page />);
+
+      expect(
+        screen.getByRole('heading', { name: 'Quizmaster view' }),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps trying while the server cannot be reached', () => {
+      render(<Page />);
+      const { retry } = trpc.sessions.reopen.useMutation.mock.lastCall![0];
+
+      expect(retry(99, new Error('Failed to fetch'))).toBe(true);
+      expect(retry(0, refusedAs('NOT_FOUND'))).toBe(false);
+    });
+
+    it('says by the timer that it paused as the page reopened, until the timer next starts', async () => {
+      const paused = {
+        durationMs: 40_000,
+        remainingMs: 25_000,
+        startedAt: null,
+      };
+      showing({ timer: paused, timerShown: true });
+      reopening({ data: { paused: true } });
+      act.mockResolvedValue(
+        saved(
+          { timer: { ...paused, startedAt: Date.now() }, timerShown: true },
+          1,
+        ),
+      );
+      const user = await renderPresenter();
+      const region = within(screen.getByRole('region', { name: 'Timer' }));
+      expect(region.getByText('Paused when this page reopened')).toBeVisible();
+
+      await user.click(region.getByRole('button', { name: 'Resume' }));
+
+      expect(
+        region.queryByText('Paused when this page reopened'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('says nothing of it when nothing was paused', async () => {
+      await renderPresenter();
+
+      expect(
+        screen.queryByText('Paused when this page reopened'),
+      ).not.toBeInTheDocument();
     });
   });
 

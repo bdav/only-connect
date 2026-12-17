@@ -214,6 +214,28 @@ export const sessionsRouter = router({
     }),
 
   /**
+   * The presenter opening a session again, as after an interruption: if its
+   * timer is running, the server pauses it at what it had left at the last
+   * save (`PAUSE_AFTER_INTERRUPTION`), so the host resumes once the room is
+   * ready. Otherwise, as once paused already or finished, it changes
+   * nothing, so sending it twice is harmless. Says whether it paused.
+   */
+  reopen: protectedProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const access = { id: input.id, by: { hostId: ctx.user.id } };
+      try {
+        await appendAction(ctx.prisma, access, {
+          type: 'PAUSE_AFTER_INTERRUPTION',
+        });
+        return { paused: true };
+      } catch (error) {
+        if (!(error instanceof InvalidActionError)) throw error;
+        return { paused: false };
+      }
+    }),
+
+  /**
    * Makes the session a new Audience Identifier, which cuts off everyone
    * watching at the old one: their screens get NOT_FOUND.
    */
