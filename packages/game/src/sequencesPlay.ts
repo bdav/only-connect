@@ -42,6 +42,8 @@ export const sequencesPlay: RoundPlay<
   timerSpans: 'QUESTION',
   timerStarts: 'BY_HAND',
 
+  layout: null,
+
   start: () => ({ cluesRevealed: 0, answerRevealed: false, verdicts: [] }),
 
   underWay: (play) => play.cluesRevealed > 0 || play.answerRevealed,
@@ -68,7 +70,7 @@ export const sequencesPlay: RoundPlay<
     }
   },
 
-  steps: [{ type: 'REVEAL_CLUE' }, { type: 'REVEAL_ANSWER' }],
+  steps: () => [{ type: 'REVEAL_CLUE' }, { type: 'REVEAL_ANSWER' }],
 
   view: ({ content, play }) => ({
     clues: revealedClues(content.clues, play.cluesRevealed),

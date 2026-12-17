@@ -26,18 +26,14 @@ export const SUPPORTED_ROUND_TYPES = [
 export type SupportedRoundType = (typeof SUPPORTED_ROUND_TYPES)[number];
 
 /**
- * The round types a session can play so far: starting one leaves rounds of
- * the others out (`takeSnapshot`). Each needs its entry in `ROUND_PLAY`.
- * The Connecting Wall joins with #18.
+ * The round types a session can play: every one, since #18. Each needs its
+ * entry in `ROUND_PLAY`.
  */
 export const SESSION_ROUND_TYPES = [
   'CONNECTIONS',
   'SEQUENCES',
+  'WALL',
   'MISSING_VOWELS',
 ] as const satisfies readonly SupportedRoundType[];
 
 export type SessionRoundType = (typeof SESSION_ROUND_TYPES)[number];
-
-/** Whether a session plays rounds of this type yet, or leaves them out. */
-export const playsInSessions = (type: RoundType): type is SessionRoundType =>
-  (SESSION_ROUND_TYPES as readonly RoundType[]).includes(type);

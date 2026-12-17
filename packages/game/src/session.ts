@@ -10,6 +10,7 @@ import {
   type StateAction,
 } from './hostActions.js';
 import {
+  playAtTimeUp,
   playSteps,
   playTimerMs,
   playTimerSpans,
@@ -311,10 +312,17 @@ export function applyAction(
           startedAt: timer.startedAt === null ? null : at,
         },
       };
+    // Its round type's play hears it too, as a wall freezes
     case 'TIME_UP':
       if (timer.startedAt === null) refuse("The timer isn't running.");
       if (timeLeft(timer, at) > 0) refuse("The time isn't up yet.");
-      return { ...state, timer: { ...timer, remainingMs: 0, startedAt: null } };
+      return {
+        ...state,
+        progress: withCurrent(state, {
+          play: playAtTimeUp(currentPlay(state)),
+        }),
+        timer: { ...timer, remainingMs: 0, startedAt: null },
+      };
     // Taken as of the last save before it (`takesEffectAt`)
     case 'PAUSE_AFTER_INTERRUPTION': {
       if (timer.startedAt === null) refuse("The timer isn't running.");
@@ -326,16 +334,19 @@ export function applyAction(
     // The rest are the round type's own, or not, as its play says
     default: {
       const question = currentQuestion(snapshot, state);
-      const { play, judged, startsTimer } = takeInPlay(
+      const { play, judged, scored, startsTimer, stopsTimer } = takeInPlay(
         question,
         action,
         settings,
+        state.teams,
       );
       return {
         ...state,
         ...(judged &&
           withDecision(state, { type: 'JUDGE_ANSWER', ...judged }, sequence)),
+        ...(scored && { teams: withPoints(state.teams, scored) }),
         ...(startsTimer && startedIfStopped(timer, at)),
+        ...(stopsTimer && { timer: stoppedAt(timer, at) }),
         progress: withCurrent(state, { play }),
       };
     }
@@ -353,6 +364,22 @@ function startedIfStopped(
 ): Pick<SessionState, 'timer' | 'timerShown'> | null {
   if (timer.startedAt !== null || timer.remainingMs === 0) return null;
   return { timer: { ...timer, startedAt: at }, timerShown: true };
+}
+
+/** The timer stopped `at` that time with what it has left, if running. */
+function stoppedAt(timer: Timer, at: number): Timer {
+  if (timer.startedAt === null) return timer;
+  return { ...timer, remainingMs: timeLeft(timer, at), startedAt: null };
+}
+
+/** The teams, with points added to one's score. */
+function withPoints(
+  teams: SessionState['teams'],
+  { teamId, points }: { teamId: string; points: number },
+) {
+  return teams.map((team) =>
+    team.id === teamId ? { ...team, score: team.score + points } : team,
+  );
 }
 
 /** Whether the current question's play starts its timer, with no Start. */
@@ -374,11 +401,7 @@ function withDecision(
 ): Pick<SessionState, 'teams' | 'decisions'> {
   const { round, question } = state;
   return {
-    teams: state.teams.map((team) =>
-      team.id === decision.teamId
-        ? { ...team, score: team.score + decision.points }
-        : team,
-    ),
+    teams: withPoints(state.teams, decision),
     decisions: [...state.decisions, { ...decision, round, question, sequence }],
   };
 }
@@ -425,7 +448,7 @@ export function nextAction(
   state: SessionState,
 ): PlayAction | { type: 'NEXT_QUESTION' } | { type: 'FINISH' } | null {
   const inOrder = [
-    ...playSteps(currentPlay(state).roundType),
+    ...playSteps(currentPlay(state).roundType, state.teams),
     { type: 'NEXT_QUESTION' as const },
     { type: 'FINISH' as const },
   ];

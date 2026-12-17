@@ -1,3 +1,4 @@
+import { type z } from 'zod';
 import { connectionsPlay } from './connectionsPlay.js';
 import { type PlayAction } from './hostActions.js';
 import { missingVowelsPlay } from './missingVowelsPlay.js';
@@ -5,16 +6,27 @@ import { type QuestionContent } from './roundContent.js';
 import { type SessionRoundType } from './roundTypes.js';
 import { type GameSettings } from './settings.js';
 import { sequencesPlay } from './sequencesPlay.js';
-import { type SnapshotQuestion } from './snapshot.js';
+import type { SnapshotQuestion } from './snapshot.js';
+import { wallPlay } from './wallPlay.js';
 
 /** What a team was judged on the current question, and scored for it. */
 export type Verdict = { teamId: string; correct: boolean; points: number };
+
+/** A team as play knows it: who the session's teams are, in order. */
+export type PlayTeam = { id: string; name: string };
 
 /** What one of a round type's own actions leads to. */
 export type PlayTaken<Play> = {
   play: Play;
   judged?: Verdict;
+  /**
+   * Points that follow from play itself, not a scoring decision, as a wall's
+   * group found does: undo never voids them, as it never undoes play
+   */
+  scored?: { teamId: string; points: number };
   startsTimer?: boolean;
+  /** Stops a running timer as the action is taken, as solving a wall does */
+  stopsTimer?: boolean;
 };
 
 /**
@@ -22,7 +34,12 @@ export type PlayTaken<Play> = {
  * and its play so far. Pure, as the reducer is: no clocks, randomness or I/O
  * (ADR-0002).
  */
-export type RoundPlay<Content, Play extends object, View extends object> = {
+export type RoundPlay<
+  Content,
+  Play extends object,
+  View extends object,
+  Layout = undefined,
+> = {
   /** What a question's timer counts down from, in ms */
   timerMs: number;
   /**
@@ -43,6 +60,17 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
    * resumed by hand on coming back to it, with nothing left to start it
    */
   underWay: (play: Play) => boolean;
+  /**
+   * What each question is laid out as for its session, beyond its content,
+   * drawn once as the session starts, with the randomness passed in, and
+   * kept in its Snapshot (`layout`), so every screen, replay and reopening
+   * sees the same: a wall's shuffle. With its schema, as a stored Snapshot is
+   * checked as it's read. Null for none.
+   */
+  layout: {
+    draw: (random: () => number) => Layout;
+    schema: z.ZodType<Layout>;
+  } | null;
   /** A question's play as it opens, with nothing revealed */
   start: () => Play;
   /**
@@ -54,29 +82,53 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
    * with time left, as showing something the room plays against does
    */
   take: (
-    question: { content: Content; play: Play },
+    question: { content: Content; play: Play; layout: Layout },
     action: PlayAction,
     settings: GameSettings,
+    teams: readonly PlayTeam[],
   ) => PlayTaken<Play>;
-  /** The main button's steps: it offers the first that can be taken */
-  steps: readonly PlayAction[];
+  /**
+   * The main button's steps, given the session's teams: it offers the first
+   * that can be taken
+   */
+  steps: (teams: readonly PlayTeam[]) => readonly PlayAction[];
   /**
    * What the audience may see of the question. Built field by field, never
    * by copying and removing, so nothing new reaches it by accident
    */
-  view: (question: { content: Content; play: Play }) => View;
+  view: (
+    question: { content: Content; play: Play; layout: Layout },
+    teams: readonly PlayTeam[],
+  ) => View;
+  /**
+   * What the timer running out does to a question's play, if anything, as
+   * it freezes a wall
+   */
+  timeUp?: (play: Play) => Play;
 };
 
 /**
  * Each round type a session can play (`SESSION_ROUND_TYPES`), which the
  * reducer and the Public View go through, so neither names a round type, as
- * `ROUND_CONTENT` is for writing one. #18 adds the Connecting Wall's.
+ * `ROUND_CONTENT` is for writing one.
  */
 export const ROUND_PLAY = {
   CONNECTIONS: connectionsPlay,
   SEQUENCES: sequencesPlay,
+  WALL: wallPlay,
   MISSING_VOWELS: missingVowelsPlay,
 } as const satisfies Record<SessionRoundType, unknown>;
+
+type LayoutOf<T extends SessionRoundType> = ReturnType<
+  NonNullable<(typeof ROUND_PLAY)[T]['layout']>['draw']
+>;
+
+/**
+ * What a question of a round type is laid out as for its session, in its
+ * Snapshot: a wall's shuffle, and nothing for most.
+ */
+export type QuestionLayout<T extends SessionRoundType> =
+  LayoutOf<T> extends undefined ? object : { layout: LayoutOf<T> };
 
 /** How far a question has got, by its round type. */
 export type PlayState<T extends SessionRoundType = SessionRoundType> = {
@@ -98,13 +150,32 @@ export type QuestionInPlay<T extends SessionRoundType = SessionRoundType> = {
 }[T];
 
 function playOf(roundType: SessionRoundType) {
-  // Each entry's functions take its own content and play, so one taking any
-  // of them stands for whichever entry this is
+  // Each entry's functions take its own content, play and layout, so one
+  // taking any of them stands for whichever entry this is
   return ROUND_PLAY[roundType] as unknown as RoundPlay<
     QuestionContent<SessionRoundType>,
     object,
-    object
+    object,
+    unknown
   >;
+}
+
+/**
+ * What a question of a round type is laid out as for its session, drawn
+ * with the randomness given, or undefined for a type with no layout.
+ */
+export function drawLayout(
+  roundType: SessionRoundType,
+  random: () => number,
+): unknown {
+  return playOf(roundType).layout?.draw(random);
+}
+
+/** The schema a round type's layout is stored with, or null for none. */
+export function layoutSchema(
+  roundType: SessionRoundType,
+): z.ZodType<unknown> | null {
+  return playOf(roundType).layout?.schema ?? null;
 }
 
 /** A question's play as it opens, for its round type. */
@@ -137,8 +208,27 @@ export function isUnderWay(question: QuestionInPlay): boolean {
 }
 
 /** The steps of a question's play that the main button offers, in order. */
-export function playSteps(roundType: SessionRoundType): readonly PlayAction[] {
-  return playOf(roundType).steps;
+export function playSteps(
+  roundType: SessionRoundType,
+  teams: readonly PlayTeam[],
+): readonly PlayAction[] {
+  return playOf(roundType).steps(teams);
+}
+
+/** A question's play as the timer running out leaves it. */
+export function playAtTimeUp(play: PlayState): PlayState {
+  const { roundType } = play;
+  const timeUp = playOf(roundType).timeUp;
+  return timeUp ? ({ ...timeUp(play), roundType } as PlayState) : play;
+}
+
+/** The parts of a question in play its round type's functions take. */
+function asTaken(question: QuestionInPlay) {
+  return {
+    content: question.content,
+    play: question.play,
+    layout: 'layout' in question ? question.layout : undefined,
+  };
 }
 
 /** What one of a round type's own actions leads to, or InvalidActionError. */
@@ -146,14 +236,24 @@ export function takeInPlay(
   question: QuestionInPlay,
   action: PlayAction,
   settings: GameSettings,
+  teams: readonly PlayTeam[],
 ): PlayTaken<PlayState> {
   const { roundType } = question;
-  const taken = playOf(roundType).take(question, action, settings);
+  const taken = playOf(roundType).take(
+    asTaken(question),
+    action,
+    settings,
+    teams,
+  );
   return { ...taken, play: { ...taken.play, roundType } as PlayState };
 }
 
 /** What the audience may see of a question, built by its round type. */
-export function questionView(question: QuestionInPlay): QuestionView {
+export function questionView(
+  question: QuestionInPlay,
+  teams: readonly PlayTeam[],
+): QuestionView {
   const { roundType } = question;
-  return { ...playOf(roundType).view(question), roundType } as QuestionView;
+  const view = playOf(roundType).view(asTaken(question), teams);
+  return { ...view, roundType } as QuestionView;
 }

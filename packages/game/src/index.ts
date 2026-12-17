@@ -1,7 +1,6 @@
 export {
   ROUND_TYPES,
   SUPPORTED_ROUND_TYPES,
-  playsInSessions,
   type RoundType,
   type SupportedRoundType,
 } from './roundTypes.js';
