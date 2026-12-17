@@ -306,6 +306,79 @@ describe('a Missing Vowels question', () => {
   });
 });
 
+describe('a Sequence', () => {
+  const planets = {
+    clues: [text('Mercury'), text('Venus'), text('Earth')],
+    fourthItem: text('Mars'),
+    rule: 'Planets in order from the Sun',
+    explanation: '',
+  };
+
+  async function createSequence() {
+    const author = await makeAuthor();
+    const created = await callerFor(author).questions.create({
+      roundType: 'SEQUENCES',
+    });
+    return { caller: callerFor(author).questions, ...created };
+  }
+
+  it('starts with 3 empty clues, an empty 4th item and no rule', async () => {
+    const { caller, id } = await createSequence();
+
+    expect(await caller.get({ id })).toMatchObject({
+      roundType: 'SEQUENCES',
+      playable: false,
+      content: {
+        clues: [text(''), text(''), text('')],
+        fourthItem: text(''),
+        rule: '',
+        explanation: '',
+      },
+    });
+  });
+
+  it('turns Ready once its clues, 4th item and rule are in, titled by its rule', async () => {
+    const { caller, id } = await createSequence();
+    const listed = async () =>
+      (await caller.list()).find((question) => question.id === id);
+
+    const draft = await caller.save({
+      id,
+      difficulty: null,
+      content: { ...planets, rule: '' },
+    });
+    expect(draft.playable).toBe(false);
+    expect(await listed()).toMatchObject({ title: null });
+
+    const ready = await caller.save({
+      id,
+      difficulty: null,
+      content: planets,
+    });
+    expect(ready.playable).toBe(true);
+    expect(await listed()).toMatchObject({
+      playable: true,
+      title: 'Planets in order from the Sun',
+    });
+  });
+
+  it("refuses a Connections question's content", async () => {
+    const { caller, id } = await createSequence();
+
+    await expect(
+      caller.save({
+        id,
+        difficulty: null,
+        content: {
+          clues: [text('A'), text('B'), text('C'), text('D')],
+          connection: 'Letters',
+          explanation: '',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
 describe('a Connecting Wall', () => {
   const group = (connection: string, ...clues: string[]) => ({
     clues: clues.map(text),

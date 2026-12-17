@@ -274,3 +274,100 @@ describe('publicView', () => {
     ).toBeNull();
   });
 });
+
+describe("a Sequence's public view", () => {
+  const sequences: Snapshot = {
+    rounds: [
+      {
+        type: 'SEQUENCES',
+        questions: [
+          {
+            id: 's1',
+            codename: 'Frosty Toucan',
+            roundType: 'SEQUENCES',
+            content: {
+              clues: [text('Mercury'), text('Venus'), text('Earth')],
+              fourthItem: text('Mars'),
+              rule: 'Planets in order from the Sun',
+              explanation: 'Accept the Red Planet',
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const sequenceAfter = (...actions: HostAction[]) =>
+    publicView(
+      sequences,
+      reduce(
+        sequences,
+        CUSTOM_DEFAULT_SETTINGS,
+        teams.slice(0, 1),
+        actions.map((action, index) => ({
+          action,
+          at: 0,
+          sequence: index + 1,
+        })),
+      ),
+    ) as Extract<PublicView, { roundType: 'SEQUENCES' }>;
+
+  const revealAnswer: HostAction = { type: 'REVEAL_ANSWER' };
+
+  it('shows nothing of a Sequence not yet started', () => {
+    const view = sequenceAfter();
+
+    expect(view).toEqual({
+      finished: false,
+      round: 0,
+      roundType: 'SEQUENCES',
+      question: 0,
+      questionsInRound: 1,
+      clues: [],
+      fourthItem: null,
+      rule: null,
+      scoreboard: [{ name: 'Owls', score: 0 }],
+      timer: null,
+    });
+    for (const hidden of ['Mercury', 'Venus', 'Earth', 'Mars', 'Planets']) {
+      expect(everything(view)).not.toContain(hidden);
+    }
+  });
+
+  it('holds the revealed clues, but never the 4th item or rule before the answer is out', () => {
+    const view = sequenceAfter(revealClue, revealClue, revealClue);
+
+    expect(view.clues).toEqual([text('Mercury'), text('Venus'), text('Earth')]);
+    expect(view.fourthItem).toBeNull();
+    expect(view.rule).toBeNull();
+    expect(everything(view)).not.toContain('Mars');
+    expect(everything(view)).not.toContain('Planets');
+  });
+
+  it('holds the 4th item and rule together once revealed, and not once hidden again', () => {
+    const view = sequenceAfter(revealClue, revealAnswer);
+
+    expect(view.clues).toEqual([text('Mercury')]);
+    expect(view.fourthItem).toEqual(text('Mars'));
+    expect(view.rule).toBe('Planets in order from the Sun');
+
+    const hidden = sequenceAfter(revealClue, revealAnswer, {
+      type: 'HIDE_ANSWER',
+    });
+    expect(everything(hidden)).not.toContain('Mars');
+    expect(everything(hidden)).not.toContain('Planets');
+  });
+
+  it('never holds the explanation or the codename, whatever is out', () => {
+    const view = sequenceAfter(
+      revealClue,
+      revealClue,
+      revealClue,
+      revealAnswer,
+    );
+
+    expect(everything(view)).not.toContain('Red Planet');
+    expect(everything(view)).not.toContain('Frosty');
+    expect(everything(view)).not.toContain('s1');
+  });
+});

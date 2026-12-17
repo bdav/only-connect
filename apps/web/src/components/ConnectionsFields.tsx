@@ -17,6 +17,9 @@ export function ConnectionsFields({
         </legend>
         <SortableClues
           clues={content.clues}
+          places={content.clues.map((_, index) => ({
+            label: `Clue ${index + 1}`,
+          }))}
           onChange={(clues) => onChange({ clues })}
         />
       </fieldset>

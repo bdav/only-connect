@@ -108,6 +108,68 @@ describe('the audience screen', () => {
     ).toHaveTextContent('Rocky planets');
   });
 
+  describe('a Sequence', () => {
+    type SequencesView = Extract<PublicView, { roundType: 'SEQUENCES' }>;
+
+    const sequence = (shown: Partial<SequencesView> = {}) =>
+      subscription({
+        data: {
+          finished: false,
+          round: 0,
+          roundType: 'SEQUENCES',
+          question: 1,
+          questionsInRound: 3,
+          clues: [],
+          fourthItem: null,
+          rule: null,
+          scoreboard: [{ name: 'Owls', score: 0 }],
+          timer: null,
+          ...shown,
+          version,
+        } satisfies SequencesView & { version: string },
+      });
+
+    const places = () =>
+      within(screen.getByRole('list', { name: 'Sequence' })).getAllByRole(
+        'listitem',
+      );
+
+    it('shows 4 places, the 4th a question mark until the answer is out', () => {
+      sequence({ clues: [text('Mercury'), text('Venus')] });
+      renderAudience();
+
+      expect(screen.getByText(/Round 1: Sequences/)).toBeInTheDocument();
+      expect(places().map((place) => place.textContent)).toEqual([
+        'Mercury',
+        'Venus',
+        '',
+        '?',
+      ]);
+      expect(screen.getByRole('region', { name: 'Rule' })).toHaveTextContent(
+        '',
+      );
+    });
+
+    it('shows the 4th item in its place, and the rule, once the answer is out', () => {
+      sequence({
+        clues: [text('Mercury')],
+        fourthItem: text('Mars'),
+        rule: 'Planets in order from the Sun',
+      });
+      renderAudience();
+
+      expect(places().map((place) => place.textContent)).toEqual([
+        'Mercury',
+        '',
+        '',
+        'Mars',
+      ]);
+      expect(screen.getByRole('region', { name: 'Rule' })).toHaveTextContent(
+        'Planets in order from the Sun',
+      );
+    });
+  });
+
   it("shows each team's score, in order", () => {
     watching({
       scoreboard: [

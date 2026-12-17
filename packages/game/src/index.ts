@@ -11,6 +11,13 @@ export {
   emptyConnectionsContent,
   type ConnectionsContent,
 } from './connections.js';
+export {
+  SEQUENCE_CLUES,
+  emptySequencesContent,
+  sequencesDraftSchema,
+  sequencesPlayableSchema,
+  type SequencesContent,
+} from './sequences.js';
 export { makeCodename } from './codenames.js';
 export {
   makeAudienceIdentifier,

@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react';
+import { prefersReducedMotion } from '@/lib/reducedMotion';
 
 const SLIDE_MS = 400;
 
@@ -40,7 +41,7 @@ export class SlidingTiles extends Component<Props> {
   // Mid-slide, where a tile has got to, so one interrupted carries on from there
   getSnapshotBeforeUpdate(before: Props): Places | null {
     if (before.arrangement === this.props.arrangement) return null;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    if (prefersReducedMotion()) return null;
     return new Map(
       this.tiles().map(({ key, element }) => [key, centreOf(element)]),
     );

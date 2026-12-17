@@ -744,10 +744,193 @@ describe('writing a Connections question', () => {
     expect(
       screen.queryByRole('textbox', { name: 'Category' }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Reverse' }),
+    ).not.toBeInTheDocument();
     expect(saveQuestion).toHaveBeenLastCalledWith({
       id: 'q-1',
       difficulty: null,
       content: expect.objectContaining({ connection: 'Rocky planets' }),
+    });
+  });
+});
+
+describe('writing a Sequence', () => {
+  beforeEach(() => {
+    trpc.questions.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        id: 'q-1',
+        codename: 'Brave Otter',
+        roundType: 'SEQUENCES',
+        difficulty: null,
+        playable: false,
+        content: {
+          clues: Array.from({ length: 3 }, () => ({ kind: 'text', text: '' })),
+          fourthItem: { kind: 'text', text: '' },
+          rule: '',
+          explanation: '',
+        },
+      },
+    });
+  });
+
+  it('writes its 3 clues, 4th item, rule and explanation, and saves them', async () => {
+    const user = renderEditor();
+
+    await user.type(screen.getByRole('textbox', { name: 'Clue 1' }), 'Mercury');
+    await user.type(screen.getByRole('textbox', { name: 'Clue 2' }), 'Venus');
+    await user.type(screen.getByRole('textbox', { name: 'Clue 3' }), 'Earth');
+    await user.type(screen.getByRole('textbox', { name: '4th item' }), 'Mars');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Rule' }),
+      'Planets in order from the Sun',
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Explanation/ }),
+      'Accept the Red Planet',
+    );
+    await autosave();
+
+    expect(saveQuestion).toHaveBeenLastCalledWith({
+      id: 'q-1',
+      difficulty: null,
+      content: {
+        clues: [
+          { kind: 'text', text: 'Mercury' },
+          { kind: 'text', text: 'Venus' },
+          { kind: 'text', text: 'Earth' },
+        ],
+        fourthItem: { kind: 'text', text: 'Mars' },
+        rule: 'Planets in order from the Sun',
+        explanation: 'Accept the Red Planet',
+      },
+    });
+  });
+
+  it('says what makes it Ready', () => {
+    renderEditor();
+
+    expect(
+      screen.getByText(
+        'Sequences · Ready once it has 3 clues, a 4th item and a rule',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  describe('once written', () => {
+    const planets = {
+      clues: [
+        { kind: 'text', text: 'Mercury' },
+        { kind: 'text', text: 'Venus' },
+        { kind: 'text', text: 'Earth' },
+      ],
+      fourthItem: { kind: 'text', text: 'Mars' },
+      rule: 'Planets in order from the Sun',
+      explanation: '',
+    };
+
+    // jsdom lays nothing out: each place gets its own box in a row, for
+    // dnd-kit to measure where an item can move to
+    const realRect = Element.prototype.getBoundingClientRect;
+    beforeEach(() => {
+      trpc.questions.get.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: {
+          id: 'q-1',
+          codename: 'Brave Otter',
+          roundType: 'SEQUENCES',
+          difficulty: null,
+          playable: true,
+          content: planets,
+        },
+      });
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        const place = Number(
+          this.closest('[data-place]')?.getAttribute('data-place') ?? 0,
+        );
+        return DOMRect.fromRect({
+          x: place * 120,
+          y: 0,
+          width: 100,
+          height: 40,
+        });
+      };
+    });
+    afterEach(() => {
+      Element.prototype.getBoundingClientRect = realRect;
+    });
+
+    it('moves any of its 4 items, saving whichever is last as the 4th item', async () => {
+      const user = renderEditor();
+
+      screen.getByRole('button', { name: 'Move 4th item' }).focus();
+      await user.keyboard(' ');
+      await user.keyboard('{ArrowLeft}');
+      await user.keyboard(' ');
+      await autosave();
+
+      expect(screen.getByRole('textbox', { name: '4th item' })).toHaveValue(
+        'Earth',
+      );
+      expect(saveQuestion).toHaveBeenLastCalledWith({
+        id: 'q-1',
+        difficulty: null,
+        content: {
+          ...planets,
+          clues: [
+            { kind: 'text', text: 'Mercury' },
+            { kind: 'text', text: 'Venus' },
+            { kind: 'text', text: 'Mars' },
+          ],
+          fourthItem: { kind: 'text', text: 'Earth' },
+        },
+      });
+    });
+
+    it('reverses all 4 items when asked, the 1st clue becoming the 4th item, and says so', async () => {
+      const user = renderEditor();
+
+      await user.click(screen.getByRole('button', { name: 'Reverse' }));
+      await autosave();
+
+      expect(
+        ['Clue 1', 'Clue 2', 'Clue 3', '4th item'].map(
+          (name) =>
+            (screen.getByRole('textbox', { name }) as HTMLInputElement).value,
+        ),
+      ).toEqual(['Mars', 'Earth', 'Venus', 'Mercury']);
+      expect(saveQuestion).toHaveBeenLastCalledWith({
+        id: 'q-1',
+        difficulty: null,
+        content: {
+          ...planets,
+          clues: [
+            { kind: 'text', text: 'Mars' },
+            { kind: 'text', text: 'Earth' },
+            { kind: 'text', text: 'Venus' },
+          ],
+          fourthItem: { kind: 'text', text: 'Mercury' },
+        },
+      });
+      expect(
+        screen.getByText('Reversed: Mars, Earth, Venus, then Mercury.'),
+      ).toHaveAttribute('aria-live', 'polite');
+    });
+
+    it('empties what Reverse said once the row changes another way, so the next is heard', async () => {
+      const user = renderEditor();
+      await user.click(screen.getByRole('button', { name: 'Reverse' }));
+      const said = screen.getByText(/^Reversed:/);
+
+      screen.getByRole('button', { name: 'Move clue 1' }).focus();
+      await user.keyboard(' ');
+      await user.keyboard('{ArrowRight}');
+      await user.keyboard(' ');
+
+      expect(said).toBeEmptyDOMElement();
     });
   });
 });

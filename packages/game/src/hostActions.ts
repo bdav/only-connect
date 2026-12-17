@@ -6,6 +6,9 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('REVEAL_CONNECTION') }),
   z.object({ type: z.literal('HIDE_CLUE') }),
   z.object({ type: z.literal('HIDE_CONNECTION') }),
+  /** A Sequence's 4th item and rule, revealed or hidden together */
+  z.object({ type: z.literal('REVEAL_ANSWER') }),
+  z.object({ type: z.literal('HIDE_ANSWER') }),
   /** Moves to the one after it, into the next round at a round's end */
   z.object({ type: z.literal('NEXT_QUESTION') }),
   /** Moves to any question, by its round and place in it, from 0 */
@@ -119,6 +122,8 @@ export type PlayAction = Extract<
       | 'REVEAL_CONNECTION'
       | 'HIDE_CLUE'
       | 'HIDE_CONNECTION'
+      | 'REVEAL_ANSWER'
+      | 'HIDE_ANSWER'
       | 'JUDGE_ANSWER';
   }
 >;

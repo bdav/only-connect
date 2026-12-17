@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyConnectionsContent } from './connections.js';
 import { emptyMissingVowelsContent } from './missingVowels.js';
+import { emptySequencesContent } from './sequences.js';
 import { questionTitle } from './roundContent.js';
 import { emptyWallContent } from './wall.js';
 
@@ -8,6 +9,8 @@ const withConnection = (connection: string) => ({
   ...emptyConnectionsContent(),
   connection,
 });
+
+const withRule = (rule: string) => ({ ...emptySequencesContent(), rule });
 
 const withCategory = (category: string) => ({
   ...emptyMissingVowelsContent(),
@@ -36,6 +39,21 @@ describe("a question's title", () => {
 
   it('is nothing while the connection is blank', () => {
     expect(questionTitle('CONNECTIONS', withConnection(' '))).toBeNull();
+  });
+
+  it("is a Sequence's rule, without the spaces around it", () => {
+    expect(
+      questionTitle('SEQUENCES', withRule(' Planets in order from the Sun ')),
+    ).toBe('Planets in order from the Sun');
+  });
+
+  it('is nothing while the rule is blank, whatever the 4th item', () => {
+    expect(
+      questionTitle('SEQUENCES', {
+        ...withRule(' '),
+        fourthItem: { kind: 'text', text: 'Mars' },
+      }),
+    ).toBeNull();
   });
 
   it("is a Missing Vowels question's category, without the spaces around it", () => {

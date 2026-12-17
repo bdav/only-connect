@@ -63,11 +63,36 @@ const teams = [
   { id: 't-owls', name: 'Owls' },
   { id: 't-larks', name: 'Larks' },
 ];
-const start = () => initialState(snapshot, teams);
+/** A round of one Sequence, played in place of the snapshot above. */
+const sequences = {
+  rounds: [
+    {
+      type: 'SEQUENCES' as const,
+      questions: [
+        {
+          id: 's1',
+          codename: 'Codename s1',
+          roundType: 'SEQUENCES' as const,
+          content: {
+            clues: [text('Mercury'), text('Venus'), text('Earth')],
+            fourthItem: text('Mars'),
+            rule: 'Planets in order from the Sun',
+            explanation: 'Accept the Red Planet',
+          },
+        },
+      ],
+    },
+  ],
+};
+
+/** The session's Snapshot: the Connections one, unless a test says. */
+let playing: typeof snapshot | typeof sequences = snapshot;
+
+const start = () => initialState(playing, teams);
 
 /** What differs from the start, in the state or its question's own play. */
 type Shown = Partial<SessionState> & {
-  play?: Partial<PlayState<'CONNECTIONS'>>;
+  play?: Partial<PlayState<'CONNECTIONS'>> | Partial<PlayState<'SEQUENCES'>>;
 };
 
 /** The actions sent, each of which carries a key of its own besides. */
@@ -105,7 +130,7 @@ function showing(state: Shown) {
       gameId: 'game-1',
       gameName: 'Friday night',
       settings: CUSTOM_DEFAULT_SETTINGS,
-      snapshot,
+      snapshot: playing,
       ...saved(state, 0),
     },
   };
@@ -149,6 +174,7 @@ const refusedAs = (code: string, message = 'No.') =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  playing = snapshot;
   keys.length = 0;
   trpc.useUtils.mockReturnValue({
     sessions: { get: { invalidate: vi.fn() } },
@@ -1520,6 +1546,100 @@ describe('PresenterPage', () => {
         teamId: 't-owls',
         correct: true,
       });
+    });
+  });
+
+  describe('a Sequence', () => {
+    beforeEach(() => {
+      playing = sequences;
+      showing({});
+    });
+
+    it("shows its 3 clues, then its 4th item and rule as one answer, and the explanation as the host's own", async () => {
+      showing({ play: { cluesRevealed: 2 } });
+      await renderPresenter();
+
+      expect(clues().map((clue) => clue.textContent)).toEqual([
+        expect.stringMatching(/Mercury.*Revealed/),
+        expect.stringMatching(/Venus.*Revealed/),
+        expect.stringMatching(/Earth.*Hidden/),
+      ]);
+      const answer = screen.getByRole('region', { name: 'Answer' });
+      expect(answer).toHaveTextContent(
+        /Mars.*Planets in order from the Sun.*Hidden/,
+      );
+      expect(
+        screen.getByRole('region', { name: 'Explanation' }),
+      ).toHaveTextContent('Accept the Red Planet');
+      expect(
+        screen.queryByRole('region', { name: 'Connection' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('offers each clue in turn, then the answer, then moves on', async () => {
+      const steps: [Shown, string][] = [
+        [{}, 'Reveal clue 1'],
+        [{ play: { cluesRevealed: 2 } }, 'Reveal clue 3'],
+        [{ play: { cluesRevealed: 3 } }, 'Reveal answer'],
+        [{ play: { cluesRevealed: 3, answerRevealed: true } }, 'Finish'],
+      ];
+      for (const [state, label] of steps) {
+        showing(state);
+        await renderPresenter();
+        expect(main(label)).toBeEnabled();
+        cleanup();
+      }
+    });
+
+    it('shows or hides the answer from the answer itself', async () => {
+      act.mockResolvedValue(noNews);
+      const user = await renderPresenter();
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Answer: Mars, Planets in order from the Sun',
+          pressed: false,
+        }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'REVEAL_ANSWER' },
+      });
+      cleanup();
+
+      showing({ play: { answerRevealed: true } });
+      const again = await renderPresenter();
+      await again.click(
+        screen.getByRole('button', {
+          name: 'Answer: Mars, Planets in order from the Sun',
+          pressed: true,
+        }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'HIDE_ANSWER' },
+      });
+    });
+
+    it('judges a right answer for 5, 3 or 2 points by the clues showing', async () => {
+      const right = () =>
+        within(
+          within(screen.getByRole('region', { name: 'Scores' })).getByRole(
+            'group',
+            { name: 'Owls' },
+          ),
+        ).getByRole('button', { name: /Right/ });
+      for (const [cluesRevealed, points] of [
+        [1, '+5'],
+        [2, '+3'],
+        [3, '+2'],
+      ] as const) {
+        showing({ play: { cluesRevealed } });
+        await renderPresenter();
+        expect(right()).toHaveTextContent(points);
+        expect(right()).toBeEnabled();
+        cleanup();
+      }
     });
   });
 });

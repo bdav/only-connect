@@ -3,6 +3,7 @@ import { type PlayAction } from './hostActions.js';
 import { type QuestionContent } from './roundContent.js';
 import { type SessionRoundType } from './roundTypes.js';
 import { type GameSettings } from './settings.js';
+import { sequencesPlay } from './sequencesPlay.js';
 import { type SnapshotQuestion } from './snapshot.js';
 
 /** What a team was judged on the current question, and scored for it. */
@@ -41,10 +42,11 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
 /**
  * Each round type a session can play (`SESSION_ROUND_TYPES`), which the
  * reducer and the Public View go through, so neither names a round type, as
- * `ROUND_CONTENT` is for writing one. #14, #16 and #18 each add their own.
+ * `ROUND_CONTENT` is for writing one. #16 and #18 each add their own.
  */
 export const ROUND_PLAY = {
   CONNECTIONS: connectionsPlay,
+  SEQUENCES: sequencesPlay,
 } as const satisfies Record<SessionRoundType, unknown>;
 
 /** How far a question has got, by its round type. */
