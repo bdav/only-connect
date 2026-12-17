@@ -188,9 +188,24 @@ function nextPlace(snapshot: Snapshot, state: SessionState): QuestionPlace {
 }
 
 /**
- * The state after one action taken `at` that time, with that sequence in the
- * Action Log, or InvalidActionError if it can't be. Pure: no clocks,
- * randomness or I/O (ADR-0002).
+ * When an action taken `at` that time takes effect: then, but for a pause
+ * after an interruption, which is as of the save before it, `lastSavedAt`,
+ * the time logged with the action before it. So the time that passed while
+ * the presenter was away is given back.
+ */
+export function takesEffectAt(
+  action: LoggedAction['action'],
+  at: number,
+  lastSavedAt: number | undefined,
+): number {
+  if (action.type !== 'PAUSE_AFTER_INTERRUPTION') return at;
+  return lastSavedAt ?? at;
+}
+
+/**
+ * The state after one action taking effect `at` that time (`takesEffectAt`),
+ * with that sequence in the Action Log, or InvalidActionError if it can't
+ * be. Pure: no clocks, randomness or I/O (ADR-0002).
  */
 export function applyAction(
   snapshot: Snapshot,
@@ -270,6 +285,13 @@ export function applyAction(
       if (timer.startedAt === null) refuse("The timer isn't running.");
       if (timeLeft(timer, at) > 0) refuse("The time isn't up yet.");
       return { ...state, timer: { ...timer, remainingMs: 0, startedAt: null } };
+    // Taken as of the last save before it (`takesEffectAt`)
+    case 'PAUSE_AFTER_INTERRUPTION':
+      if (timer.startedAt === null) refuse("The timer isn't running.");
+      return {
+        ...state,
+        timer: { ...timer, remainingMs: timeLeft(timer, at), startedAt: null },
+      };
     // The rest are the round type's own, or not, as its play says
     default: {
       const question = currentQuestion(snapshot, state);
@@ -374,7 +396,10 @@ const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
  */
 function withoutVoided(log: LoggedAction[]) {
   const counting: { action: StateAction; at: number; sequence: number }[] = [];
-  for (const { action, at, sequence } of log) {
+  let lastSavedAt: number | undefined;
+  for (const { action, at: taken, sequence } of log) {
+    const at = takesEffectAt(action, taken, lastSavedAt);
+    lastSavedAt = taken;
     if (action.type === 'UNDO') {
       if (counting.at(-1)?.action.type === 'FINISH') refuseFinished();
       const latest = counting.findLastIndex(

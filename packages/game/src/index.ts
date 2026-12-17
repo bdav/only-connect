@@ -57,9 +57,11 @@ export {
 export {
   InvalidActionError,
   hostActionSchema,
+  serverActionSchema,
   type HostAction,
   type LoggedAction,
   type PlayAction,
+  type ServerAction,
   type StateAction,
 } from './hostActions.js';
 export {

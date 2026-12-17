@@ -67,6 +67,20 @@ export const hostActionSchema = z.discriminatedUnion('type', [
 export type HostAction = z.infer<typeof hostActionSchema>;
 
 /**
+ * What the server takes itself, never the host: apart from
+ * `hostActionSchema`, so the host can't send one.
+ */
+export const serverActionSchema = z.discriminatedUnion('type', [
+  /**
+   * The presenter reopened an unfinished session while its timer ran: it
+   * stops at what it had left at the last save before, however long ago
+   */
+  z.object({ type: z.literal('PAUSE_AFTER_INTERRUPTION') }),
+]);
+
+export type ServerAction = z.infer<typeof serverActionSchema>;
+
+/**
  * An undo logged before it named its decision: it voided whichever was the
  * latest.
  */
@@ -78,7 +92,7 @@ export type UnnamedUndo = { type: 'UNDO'; decision?: undefined };
  * reducer ever sees.
  */
 export type LoggedAction = {
-  action: HostAction | UnnamedUndo;
+  action: HostAction | ServerAction | UnnamedUndo;
   at: number;
   sequence: number;
 };
@@ -87,7 +101,7 @@ export type LoggedAction = {
  * An action whose effect follows from the state alone. Undo's doesn't: it
  * takes the Action Log, so a session's actions go through `takeAction`.
  */
-export type StateAction = Exclude<HostAction, { type: 'UNDO' }>;
+export type StateAction = Exclude<HostAction | ServerAction, { type: 'UNDO' }>;
 
 /**
  * The actions a round type's play takes (`ROUND_PLAY`): each belongs to one
