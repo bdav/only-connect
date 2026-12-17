@@ -43,7 +43,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #14 Write and play a Sequences question
    - [x] #36 Convert a question between Connections and Sequences
    - [x] #15 Write a Missing Vowels question with generated spacing
-   - [ ] #16 Play a Missing Vowels category
+   - [x] #16 Play a Missing Vowels category
    - [x] #17 Write a Connecting Wall
    - [ ] #18 Play a Connecting Wall
 4. Game builder and rulesets
