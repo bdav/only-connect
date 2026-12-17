@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   InvalidActionError,
+  SCREENS_VERSION,
   gameSettingsSchema,
   hostActionSchema,
   initialState,
@@ -34,6 +35,14 @@ function noSessionAtLink(): never {
     code: 'NOT_FOUND',
     message: 'No session is showing at this link.',
   });
+}
+
+/**
+ * What a screen is sent, with the version of its shape, as a page loaded
+ * before a deploy can't be sure to read what comes after it.
+ */
+function toScreen<T extends object>(sent: T) {
+  return { ...sent, version: SCREENS_VERSION };
 }
 
 /**
@@ -147,11 +156,11 @@ export const sessionsRouter = router({
         id: input.id,
         by: { hostId: ctx.user.id },
       });
-      return {
+      return toScreen({
         ...session,
         gameId: game?.id ?? null,
         gameName: game?.name ?? null,
-      };
+      });
     }),
 
   /**
@@ -180,14 +189,24 @@ export const sessionsRouter = router({
   /**
    * Takes one host action, if it can be taken now: appends it to the log
    * and saves the state it leads to, together. Returns that state
-   * and the action's sequence.
+   * and the action's sequence. The screen makes the `key`, one for each
+   * action, and sends it again with the action if no reply comes: one
+   * already saved isn't applied again, and the reply is the newest state.
    */
   act: protectedProcedure
-    .input(z.object({ id: z.string(), action: hostActionSchema }))
+    .input(
+      z.object({
+        id: z.string(),
+        key: z.string().min(1).max(100),
+        action: hostActionSchema,
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const access = { id: input.id, by: { hostId: ctx.user.id } };
       try {
-        return await appendAction(ctx.prisma, access, input.action);
+        return toScreen(
+          await appendAction(ctx.prisma, access, input.action, input.key),
+        );
       } catch (error) {
         if (!(error instanceof InvalidActionError)) throw error;
         throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
@@ -227,14 +246,15 @@ export const sessionsRouter = router({
         access,
         signal,
       )) {
-        yield { ...changed, serverTime: Date.now() };
+        yield toScreen({ ...changed, serverTime: Date.now() });
       }
     }),
 
   /**
    * The audience's, signed out: the Public View of the session at an
    * Audience Identifier, as typed, now and after every change. Only the
-   * Public View and the server's time, for the timer, are ever sent, so
+   * Public View, the server's time, for the timer, and the version of their
+   * shape are ever sent, so
    * nothing hidden reaches the audience's browser (ADR-0001). It changes
    * nothing. It ends with NOT_FOUND once the host makes a new identifier.
    */
@@ -258,10 +278,10 @@ export const sessionsRouter = router({
         // Checked even at first, as it may have changed since it was found
         if (session.audienceIdentifier !== identifier) noSessionAtLink();
         if ('state' in changed) {
-          yield {
+          yield toScreen({
             ...publicView(session.snapshot, session.state),
             serverTime: Date.now(),
-          };
+          });
         }
       }
     }),

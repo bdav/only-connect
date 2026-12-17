@@ -91,6 +91,7 @@ export {
   takeAction,
   type StoredSession,
 } from './storedSession.js';
+export { SCREENS_VERSION } from './screensVersion.js';
 export { timeLeft, type Timer } from './timer.js';
 export { publicView, type PublicView } from './publicView.js';
 export {

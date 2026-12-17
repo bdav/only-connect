@@ -61,7 +61,13 @@ const storedSelect = {
   state: true,
   actions: {
     orderBy: { sequence: 'asc' },
-    select: { type: true, payload: true, createdAt: true },
+    select: {
+      sequence: true,
+      type: true,
+      payload: true,
+      key: true,
+      createdAt: true,
+    },
   },
 } satisfies Prisma.GameSessionSelect;
 
@@ -156,32 +162,43 @@ export async function listSessions(
  * the log and saves the state it leads to, together, then tells everyone
  * following. Returns that state and the action's sequence. Throws NOT_FOUND,
  * or the engine's InvalidActionError if it can't be taken, saving nothing.
+ *
+ * The host's screen gives each action a `key` of its own, and sends it again
+ * with the same one if it never hears back. One already in the log is never
+ * applied again: it just returns the session as it is now. The server's own
+ * actions need none.
  */
 export async function appendAction(
   prisma: PrismaClient,
   access: SessionAccess,
   action: HostAction,
+  key?: string,
 ): Promise<SequencedState> {
   const { id } = access;
-  const saved = await prisma.$transaction(async (tx) => {
-    // Counting the action first locks the session until this one is saved,
-    // so another sent at once waits, then is checked against the state this
-    // one leads to
-    const counted = await tx.gameSession.updateMany({
+  const { saved, isNew } = await prisma.$transaction(async (tx) => {
+    // Written to without changing it, which locks the session until this
+    // action is saved, so another sent at once waits, then is checked against
+    // the state this one leads to
+    const locked = await tx.gameSession.updateMany({
       where: whereReached(access),
-      data: { lastSequence: { increment: 1 } },
+      data: { lastSequence: { increment: 0 } },
     });
-    if (counted.count === 0) notFound();
+    if (locked.count === 0) notFound();
     const session = await tx.gameSession.findUniqueOrThrow({
       where: { id },
       select: currentSelect,
     });
-    const sequence = session.lastSequence;
+    const stored = asStored(session);
+    if (key && session.actions.some((logged) => logged.key === key)) {
+      const { lastSequence: sequence } = session;
+      return { saved: { state: readState(stored), sequence }, isNew: false };
+    }
+    const sequence = session.lastSequence + 1;
 
     // Taken once the session is locked, so the log's times are in order.
     // The same time is logged, so a replay counts timers the same
     const at = Date.now();
-    const state = takeAction(asStored(session), action, at);
+    const state = takeAction(stored, action, at, sequence);
 
     const { type, ...payload } = action;
     await tx.sessionAction.create({
@@ -190,6 +207,7 @@ export async function appendAction(
         sequence,
         type,
         payload,
+        key,
         createdAt: new Date(at),
       },
     });
@@ -197,15 +215,16 @@ export async function appendAction(
       where: { id },
       // Nothing is taken once it's finished, so the result is saved just once
       data: {
+        lastSequence: sequence,
         state: storeState(state),
         status: state.result ?? 'UNFINISHED',
         finishedAt: state.result && new Date(at),
       },
     });
-    return { state, sequence };
+    return { saved: { state, sequence }, isNew: true };
   });
   // Only once it's saved, so no screen shows what didn't happen
-  publishSessionUpdate(id, saved);
+  if (isNew) publishSessionUpdate(id, saved);
   return saved;
 }
 

@@ -1,8 +1,8 @@
 import {
   InvalidActionError,
+  checkUndone,
   refuse,
   refuseFinished,
-  refuseUndo,
   type HostAction,
   type LoggedAction,
   type PlayAction,
@@ -32,8 +32,11 @@ type Decided = { teamId: string; points: number } & (
 /** A question's place in the session: its round and its place there, from 0. */
 export type QuestionPlace = { round: number; question: number };
 
-/** A scoring decision, with the question it was made on. */
-export type ScoringDecision = Decided & QuestionPlace;
+/**
+ * A scoring decision, with the question it was made on, and the sequence of
+ * the action that made it, which undo names it by.
+ */
+export type ScoringDecision = Decided & QuestionPlace & { sequence: number };
 
 /** How far one question has got, kept after play leaves it. */
 export type QuestionProgress = {
@@ -185,8 +188,9 @@ function nextPlace(snapshot: Snapshot, state: SessionState): QuestionPlace {
 }
 
 /**
- * The state after one action taken `at` that time, or InvalidActionError if
- * it can't be. Pure: no clocks, randomness or I/O (ADR-0002).
+ * The state after one action taken `at` that time, with that sequence in the
+ * Action Log, or InvalidActionError if it can't be. Pure: no clocks,
+ * randomness or I/O (ADR-0002).
  */
 export function applyAction(
   snapshot: Snapshot,
@@ -194,6 +198,7 @@ export function applyAction(
   state: SessionState,
   action: StateAction,
   at: number,
+  sequence: number,
 ): SessionState {
   const { timer } = state;
   if (state.result !== null) refuseFinished();
@@ -227,7 +232,7 @@ export function applyAction(
     }
     case 'AWARD_POINTS':
     case 'CORRECT_SCORE':
-      return { ...state, ...withDecision(state, action) };
+      return { ...state, ...withDecision(state, action, sequence) };
     case 'START_TIMER':
       if (timer.startedAt !== null) refuse('The timer is already running.');
       if (timer.remainingMs === 0) refuse('The time is up. Reset the timer.');
@@ -271,7 +276,8 @@ export function applyAction(
       const { play, judged } = takeInPlay(question, action, settings);
       return {
         ...state,
-        ...(judged && withDecision(state, { type: 'JUDGE_ANSWER', ...judged })),
+        ...(judged &&
+          withDecision(state, { type: 'JUDGE_ANSWER', ...judged }, sequence)),
         progress: withCurrent(state, { play }),
       };
     }
@@ -288,6 +294,7 @@ function checkTeam(state: SessionState, teamId: string) {
 function withDecision(
   state: SessionState,
   decision: Decided,
+  sequence: number,
 ): Pick<SessionState, 'teams' | 'decisions'> {
   const { round, question } = state;
   return {
@@ -296,14 +303,17 @@ function withDecision(
         ? { ...team, score: team.score + decision.points }
         : team,
     ),
-    decisions: [...state.decisions, { ...decision, round, question }],
+    decisions: [...state.decisions, { ...decision, round, question, sequence }],
   };
 }
 
 /** Refuses an undo that can't be taken now, saying why. */
-export function checkUndo(state: SessionState) {
+export function checkUndo(
+  state: SessionState,
+  undo: Extract<HostAction, { type: 'UNDO' }>,
+) {
   if (state.result !== null) refuseFinished();
-  if (state.decisions.length === 0) refuseUndo();
+  checkUndone(state.decisions.at(-1)?.sequence, undo);
 }
 
 /**
@@ -318,8 +328,9 @@ export function canTake(
   at: number,
 ): boolean {
   try {
-    if (action.type === 'UNDO') checkUndo(state);
-    else applyAction(snapshot, settings, state, action, at);
+    if (action.type === 'UNDO') checkUndo(state, action);
+    // What it leads to isn't kept, so no sequence is needed
+    else applyAction(snapshot, settings, state, action, at, 0);
     return true;
   } catch (error) {
     if (error instanceof InvalidActionError) return false;
@@ -358,20 +369,21 @@ const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
 
 /**
  * The log's actions that still count: each undo voids the latest scoring
- * decision before it not already voided, even from an earlier question.
+ * decision before it not already voided, which it names, even from an earlier
+ * question.
  */
 function withoutVoided(log: LoggedAction[]) {
-  const counting: { action: StateAction; at: number }[] = [];
-  for (const { action, at } of log) {
+  const counting: { action: StateAction; at: number; sequence: number }[] = [];
+  for (const { action, at, sequence } of log) {
     if (action.type === 'UNDO') {
       if (counting.at(-1)?.action.type === 'FINISH') refuseFinished();
       const latest = counting.findLastIndex(
         (made) => made.action.type in SCORING_DECISIONS,
       );
-      if (latest === -1) refuseUndo();
+      checkUndone(counting[latest]?.sequence, action);
       counting.splice(latest, 1);
     } else {
-      counting.push({ action, at });
+      counting.push({ action, at, sequence });
     }
   }
   return counting;
@@ -395,8 +407,8 @@ export function reduce(
   log: LoggedAction[],
 ): SessionState {
   return withoutVoided(log).reduce(
-    (state, { action, at }) =>
-      applyAction(snapshot, settings, state, action, at),
+    (state, { action, at, sequence }) =>
+      applyAction(snapshot, settings, state, action, at, sequence),
     initialState(snapshot, teams),
   );
 }

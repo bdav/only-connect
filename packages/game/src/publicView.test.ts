@@ -69,7 +69,7 @@ const publicViewAfter = (...actions: HostAction[]) =>
       snapshot,
       { ...CUSTOM_DEFAULT_SETTINGS, competition: 'COMPETITIVE' },
       teams,
-      actions.map((action) => ({ action, at: 0 })),
+      actions.map((action, index) => ({ action, at: 0, sequence: index + 1 })),
     ),
   );
 
@@ -246,7 +246,9 @@ describe('publicView', () => {
       { name: 'Owls', score: 5 },
       { name: 'Larks', score: -2 },
     ]);
-    expect(viewAfter(...decided, { type: 'UNDO' }).scoreboard).toEqual([
+    expect(
+      viewAfter(...decided, { type: 'UNDO', decision: 3 }).scoreboard,
+    ).toEqual([
       { name: 'Owls', score: 5 },
       { name: 'Larks', score: 0 },
     ]);

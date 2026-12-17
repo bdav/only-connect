@@ -41,8 +41,15 @@ export const hostActionSchema = z.discriminatedUnion('type', [
       .max(100)
       .refine((points) => points !== 0),
   }),
-  /** Voids the latest scoring decision not already voided */
-  z.object({ type: z.literal('UNDO') }),
+  /**
+   * Voids the latest scoring decision not already voided, naming it by the
+   * sequence of the action that made it: refused if that's no longer the
+   * latest, so one the host never saw is never voided
+   */
+  z.object({
+    type: z.literal('UNDO'),
+    decision: z.number().int().min(1),
+  }),
   /** Starts the question's timer, or carries on from where it's paused */
   z.object({ type: z.literal('START_TIMER') }),
   z.object({ type: z.literal('PAUSE_TIMER') }),
@@ -60,10 +67,21 @@ export const hostActionSchema = z.discriminatedUnion('type', [
 export type HostAction = z.infer<typeof hostActionSchema>;
 
 /**
- * An action as the Action Log holds it, with when the server took it, in
- * milliseconds since the epoch: the only time the reducer ever sees.
+ * An undo logged before it named its decision: it voided whichever was the
+ * latest.
  */
-export type LoggedAction = { action: HostAction; at: number };
+export type UnnamedUndo = { type: 'UNDO'; decision?: undefined };
+
+/**
+ * An action as the Action Log holds it, with its sequence there, from 1, and
+ * when the server took it, in milliseconds since the epoch: the only time the
+ * reducer ever sees.
+ */
+export type LoggedAction = {
+  action: HostAction | UnnamedUndo;
+  at: number;
+  sequence: number;
+};
 
 /**
  * An action whose effect follows from the state alone. Undo's doesn't: it
@@ -98,9 +116,21 @@ export function refuse(message: string): never {
   throw new InvalidActionError(message);
 }
 
-/** Refuses an undo with no scoring decision left to void. */
-export function refuseUndo(): never {
-  refuse('There is no scoring decision to undo.');
+/**
+ * Refuses an undo, given the sequence of the latest scoring decision still
+ * counting, unless that's the one it names. One from before undo named any
+ * needs only that there is one.
+ */
+export function checkUndone(
+  latest: number | undefined,
+  { decision }: Extract<HostAction, { type: 'UNDO' }> | UnnamedUndo,
+) {
+  if (latest === undefined) refuse('There is no scoring decision to undo.');
+  if (decision !== undefined && decision !== latest) {
+    refuse(
+      'The latest scoring decision has changed. Check it, then undo again.',
+    );
+  }
 }
 
 /** Refuses anything once the session is finished. */

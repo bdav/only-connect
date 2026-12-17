@@ -10,6 +10,7 @@ import {
 import { type Prisma, type PrismaClient } from '@prisma/client';
 import {
   CUSTOM_DEFAULT_SETTINGS,
+  SCREENS_VERSION,
   currentPlay,
   makeAudienceIdentifier,
   reduce,
@@ -64,11 +65,31 @@ function serverClockAt(time: string | number) {
   return Date.now();
 }
 
+type Router = ReturnType<typeof appRouter.createCaller>;
+type ActInput = Parameters<Router['sessions']['act']>[0];
+
+/** The API as a user calls it, each action with a key of its own by default. */
 function callerFor(user: SignedInUser | null) {
-  return appRouter.createCaller(
+  const { questions, games, sessions } = appRouter.createCaller(
     { prisma, user, authSessionToken: null },
     { signal: screensOpen.signal },
   );
+  const { start, get, list, act, newAudienceIdentifier, updates, watch } =
+    sessions;
+  return {
+    questions,
+    games,
+    sessions: {
+      start,
+      get,
+      list,
+      newAudienceIdentifier,
+      updates,
+      watch,
+      act: (input: Omit<ActInput, 'key'> & { key?: string }) =>
+        act({ key: crypto.randomUUID(), ...input }),
+    },
+  };
 }
 
 /** A subscription's updates, taken one at a time. */
@@ -408,8 +429,8 @@ describe('undoing and correcting', () => {
       { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
       revealClue,
       { type: 'CORRECT_SCORE', teamId: larks!.id, points: -2 },
-      { type: 'UNDO' },
-      { type: 'UNDO' },
+      { type: 'UNDO', decision: 4 },
+      { type: 'UNDO', decision: 2 },
       { type: 'JUDGE_ANSWER', teamId: larks!.id, correct: true },
       { type: 'CORRECT_SCORE', teamId: owls!.id, points: 4 },
     ];
@@ -423,7 +444,11 @@ describe('undoing and correcting', () => {
           snapshot,
           settings,
           begun.teams,
-          log.slice(0, index + 1).map((action) => ({ action, at: 0 })),
+          log.slice(0, index + 1).map((action, earlier) => ({
+            action,
+            at: 0,
+            sequence: earlier + 1,
+          })),
         ),
       );
       expect((await sessions.get({ id })).state).toEqual(state);
@@ -459,11 +484,10 @@ describe('undoing and correcting', () => {
       id,
       action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 1 },
     });
-    await sessions.act({ id, action: { type: 'UNDO' } });
+    const undo = { type: 'UNDO', decision: 1 } as const;
+    await sessions.act({ id, action: undo });
 
-    await expect(
-      sessions.act({ id, action: { type: 'UNDO' } }),
-    ).rejects.toThrow(
+    await expect(sessions.act({ id, action: undo })).rejects.toThrow(
       expect.objectContaining({
         code: 'BAD_REQUEST',
         message: 'There is no scoring decision to undo.',
@@ -474,7 +498,7 @@ describe('undoing and correcting', () => {
     );
   });
 
-  it('voids two decisions for two undos sent at once', async () => {
+  it('voids one decision for two undos sent at once, refusing the second', async () => {
     const { id, sessions } = await startedSession();
     const [owls] = (await sessions.get({ id })).state.teams;
     for (const points of [1, 2, 4]) {
@@ -483,13 +507,24 @@ describe('undoing and correcting', () => {
         action: { type: 'AWARD_POINTS', teamId: owls!.id, points },
       });
     }
+    const undo = { type: 'UNDO', decision: 3 } as const;
 
-    await Promise.all([
-      sessions.act({ id, action: { type: 'UNDO' } }),
-      sessions.act({ id, action: { type: 'UNDO' } }),
+    const results = await Promise.allSettled([
+      sessions.act({ id, action: undo }),
+      sessions.act({ id, action: undo }),
     ]);
 
-    expect((await sessions.get({ id })).state.teams[0]!.score).toBe(1);
+    const refused = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason as unknown] : [],
+    );
+    expect(refused).toEqual([
+      expect.objectContaining({
+        code: 'BAD_REQUEST',
+        message:
+          'The latest scoring decision has changed. Check it, then undo again.',
+      }),
+    ]);
+    expect((await sessions.get({ id })).state.teams[0]!.score).toBe(3);
   });
 });
 
@@ -519,7 +554,7 @@ describe('the question timer', () => {
     await act(20, { type: 'START_TIMER' });
     await act(30, { type: 'SET_TIMER', remainingMs: 10_000 });
     // Replays the whole log, so its times must be the ones first used
-    const undone = await act(35, { type: 'UNDO' });
+    const undone = await act(35, { type: 'UNDO', decision: 3 });
     expect(undone.timer).toEqual({
       durationMs: 40_000,
       remainingMs: 10_000,
@@ -550,9 +585,10 @@ describe('the question timer', () => {
         snapshot,
         settings,
         begun.teams,
-        log.map(({ type, payload, createdAt }) => ({
+        log.map(({ sequence, type, payload, createdAt }) => ({
           action: { type, ...(payload as object) } as HostAction,
           at: createdAt.getTime(),
+          sequence,
         })),
       ),
     ).toEqual(ranOut);
@@ -717,7 +753,10 @@ describe('a session saved before its state listed scoring decisions', () => {
       (await sessions.act({ id, action: revealClue })).state.decisions,
     ).toHaveLength(1);
     await forget(id, 'decisions', 'timer', 'timerShown');
-    const undone = await sessions.act({ id, action: { type: 'UNDO' } });
+    const undone = await sessions.act({
+      id,
+      action: { type: 'UNDO', decision: 2 },
+    });
     expect(undone.state.teams[0]!.score).toBe(0);
   });
 
@@ -797,7 +836,11 @@ describe('finishing a session', () => {
     await sessions.act({ id, action: finish });
     const listed = await sessions.list({ gameId });
 
-    for (const action of [{ type: 'UNDO' }, revealClue, finish] as const) {
+    for (const action of [
+      { type: 'UNDO', decision: 1 },
+      revealClue,
+      finish,
+    ] as const) {
       await expect(sessions.act({ id, action })).rejects.toThrow(
         expect.objectContaining({
           code: 'BAD_REQUEST',
@@ -834,6 +877,7 @@ describe('finishing a session', () => {
           { name: 'Larks', score: 0 },
         ],
         serverTime: expect.any(Number),
+        version: SCREENS_VERSION,
       });
     }
   });
@@ -924,6 +968,46 @@ describe("a game's sessions", () => {
     expect(await sessions.list({ gameId })).toMatchObject([
       { status: 'UNFINISHED', teams: [{ score: 2 }, { score: 0 }] },
     ]);
+  });
+});
+
+describe('an action sent again', () => {
+  it('is applied once, by its key', async () => {
+    const { id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    const award = {
+      id,
+      key: crypto.randomUUID(),
+      action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 2 },
+    } as const;
+
+    const first = await sessions.act(award);
+    const again = await sessions.act(award);
+
+    expect(again).toEqual(first);
+    expect((await sessions.get({ id })).state.teams[0]!.score).toBe(2);
+  });
+});
+
+describe('the version of what the screens are sent', () => {
+  it('comes with everything either screen gets', async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const nextUpdate = await following(sessions.updates({ id }));
+    const nextView = await following(
+      callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+    );
+    const version = { version: SCREENS_VERSION };
+
+    expect(await sessions.get({ id })).toMatchObject(version);
+    expect(await nextUpdate()).toMatchObject(version);
+    expect(await nextView()).toMatchObject(version);
+    expect(await sessions.act({ id, action: revealClue })).toMatchObject(
+      version,
+    );
+    expect(await nextUpdate()).toMatchObject(version);
+    expect(await nextView()).toMatchObject(version);
+    await sessions.newAudienceIdentifier({ id });
+    expect(await nextUpdate()).toMatchObject(version);
   });
 });
 
@@ -1178,6 +1262,7 @@ describe('the audience screen', () => {
       ],
       timer: null,
       serverTime: expect.any(Number),
+      version: SCREENS_VERSION,
     });
   });
 
@@ -1298,6 +1383,7 @@ describe("the presenter's updates", () => {
       sequence: 0,
       audienceIdentifier,
       serverTime: expect.any(Number),
+      version: SCREENS_VERSION,
     });
     await sessions.act({ id, action: revealClue });
     expect(await nextUpdate()).toEqual({
@@ -1318,11 +1404,13 @@ describe("the presenter's updates", () => {
       }),
       sequence: 1,
       serverTime: expect.any(Number),
+      version: SCREENS_VERSION,
     });
     const made = await sessions.newAudienceIdentifier({ id });
     expect(await nextUpdate()).toEqual({
       audienceIdentifier: made.audienceIdentifier,
       serverTime: expect.any(Number),
+      version: SCREENS_VERSION,
     });
   });
 
@@ -1339,7 +1427,7 @@ describe("the presenter's updates", () => {
       });
 
       expect(currentPlay(state)).toMatchObject({ cluesRevealed: sequence });
-      expect(numbered).toEqual({ sequence });
+      expect(numbered).toMatchObject({ sequence });
       expect(await nextUpdate()).toMatchObject({ state, sequence });
       expect(await sessions.get({ id })).toMatchObject({ state, sequence });
     }
