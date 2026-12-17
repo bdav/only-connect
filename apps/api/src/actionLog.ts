@@ -12,6 +12,7 @@ import {
   takeAction,
   type GameSettings,
   type HostAction,
+  type ServerAction,
   type SessionState,
   type Snapshot,
   type StoredSession,
@@ -158,7 +159,8 @@ export async function listSessions(
 }
 
 /**
- * Takes one action, whatever it is, if it can be taken now: appends it to
+ * Takes one action, the host's or the server's own, whatever it is, if it
+ * can be taken now: appends it to
  * the log and saves the state it leads to, together, then tells everyone
  * following. Returns that state and the action's sequence. Throws NOT_FOUND,
  * or the engine's InvalidActionError if it can't be taken, saving nothing.
@@ -171,7 +173,7 @@ export async function listSessions(
 export async function appendAction(
   prisma: PrismaClient,
   access: SessionAccess,
-  action: HostAction,
+  action: HostAction | ServerAction,
   key?: string,
 ): Promise<SequencedState> {
   const { id } = access;
