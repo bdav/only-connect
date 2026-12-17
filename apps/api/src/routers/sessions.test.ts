@@ -748,6 +748,185 @@ describe('a session saved before its state listed scoring decisions', () => {
   });
 });
 
+describe('finishing a session', () => {
+  const finish = { type: 'FINISH' } as const;
+
+  it('records the result and when, with the action that finished it', async () => {
+    const { id, sessions, gameId } = await startedSession();
+    expect(await sessions.list({ gameId })).toMatchObject([
+      { id, status: 'UNFINISHED', finishedAt: null },
+    ]);
+    const at = serverClockAt('2026-12-16T22:00:00.000Z');
+
+    const { state } = await sessions.act({ id, action: finish });
+
+    expect(state.result).toBe('COMPLETED');
+    expect(await sessions.list({ gameId })).toMatchObject([
+      { id, status: 'COMPLETED', finishedAt: new Date(at) },
+    ]);
+    const { createdAt } = await prisma.sessionAction.findFirstOrThrow({
+      where: { sessionId: id, type: 'FINISH' },
+    });
+    expect(createdAt).toEqual(new Date(at));
+  });
+
+  it('records one ended before every question was reached as ended early', async () => {
+    const author = await makeAuthor();
+    const questions = [await makeQuestion(author), await makeQuestion(author)];
+    const gameId = await makeGame(author, [
+      [questions[0]!.id],
+      [questions[1]!.id],
+    ]);
+    const sessions = callerFor(author).sessions;
+    const { id } = await sessions.start({ gameId, ...twoTeams });
+
+    await sessions.act({ id, action: finish });
+
+    expect(await sessions.list({ gameId })).toMatchObject([
+      { id, status: 'ENDED_EARLY' },
+    ]);
+  });
+
+  it('refuses anything more, undo included, leaving the result as it was', async () => {
+    const { id, sessions, gameId } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({
+      id,
+      action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 1 },
+    });
+    await sessions.act({ id, action: finish });
+    const listed = await sessions.list({ gameId });
+
+    for (const action of [{ type: 'UNDO' }, revealClue, finish] as const) {
+      await expect(sessions.act({ id, action })).rejects.toThrow(
+        expect.objectContaining({
+          code: 'BAD_REQUEST',
+          message: 'The session is finished.',
+        }),
+      );
+    }
+
+    expect(await sessions.list({ gameId })).toEqual(listed);
+  });
+
+  it("shows the final scoreboard at the audience's link, then and whenever it's opened", async () => {
+    const { id, sessions, audienceIdentifier } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({ id, action: revealClue });
+    await sessions.act({
+      id,
+      action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
+    });
+    const watch = () =>
+      following(
+        callerFor(null).sessions.watch({ identifier: audienceIdentifier }),
+      );
+    const watching = await watch();
+    expect(await watching()).toMatchObject({ finished: false });
+
+    await sessions.act({ id, action: finish });
+
+    for (const nextView of [watching, await watch()]) {
+      expect(await nextView()).toEqual({
+        finished: true,
+        scoreboard: [
+          { name: 'Owls', score: 5 },
+          { name: 'Larks', score: 0 },
+        ],
+        serverTime: expect.any(Number),
+      });
+    }
+  });
+});
+
+describe("a game's sessions", () => {
+  it('are listed newest first, with their teams and scores, and leave out other games', async () => {
+    const { author, gameId, id: first, sessions } = await startedSession();
+    const { id: second } = await sessions.start({
+      gameId,
+      competition: 'COOPERATIVE',
+      teamNames: ['Everyone'],
+    });
+    const other = await makeGame(author, [[(await makeQuestion(author)).id]]);
+    await sessions.start({ gameId: other, ...twoTeams });
+    const [, larks] = (await sessions.get({ id: first })).state.teams;
+    await sessions.act({
+      id: first,
+      action: { type: 'AWARD_POINTS', teamId: larks!.id, points: 4 },
+    });
+
+    expect(await sessions.list({ gameId })).toEqual([
+      {
+        id: second,
+        status: 'UNFINISHED',
+        startedAt: expect.any(Date),
+        finishedAt: null,
+        teams: [{ name: 'Everyone', score: 0 }],
+      },
+      {
+        id: first,
+        status: 'UNFINISHED',
+        startedAt: expect.any(Date),
+        finishedAt: null,
+        teams: [
+          { name: 'Owls', score: 0 },
+          { name: 'Larks', score: 4 },
+        ],
+      },
+    ]);
+  });
+
+  it('are none for a game never played', async () => {
+    const author = await makeAuthor();
+    const gameId = await makeGame(author, []);
+
+    expect(await callerFor(author).sessions.list({ gameId })).toEqual([]);
+  });
+
+  it('keep the earlier result intact when the game is played again', async () => {
+    const { gameId, id: first, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id: first })).state.teams;
+    await sessions.act({ id: first, action: revealClue });
+    await sessions.act({
+      id: first,
+      action: { type: 'JUDGE_ANSWER', teamId: owls!.id, correct: true },
+    });
+    await sessions.act({ id: first, action: { type: 'FINISH' } });
+    const [result] = await sessions.list({ gameId });
+    const finished = await sessions.get({ id: first });
+
+    const { id: second } = await sessions.start({ gameId, ...twoTeams });
+    const fresh = await sessions.get({ id: second });
+    expect(fresh.state).toMatchObject({
+      ...outSoFar({ cluesRevealed: 0, verdicts: [] }),
+      teams: [{ score: 0 }, { score: 0 }],
+      result: null,
+    });
+    expect(fresh.audienceIdentifier).not.toBe(finished.audienceIdentifier);
+    await sessions.act({ id: second, action: revealClue });
+
+    expect(await sessions.list({ gameId })).toEqual([
+      expect.objectContaining({ id: second, status: 'UNFINISHED' }),
+      result,
+    ]);
+    expect(await sessions.get({ id: first })).toEqual(finished);
+  });
+
+  it('show the scores of one saved by an older version', async () => {
+    const { gameId, id, sessions } = await startedSession();
+    const [owls] = (await sessions.get({ id })).state.teams;
+    await sessions.act({
+      id,
+      action: { type: 'AWARD_POINTS', teamId: owls!.id, points: 2 },
+    });
+    await forget(id, 'progress', 'result');
+
+    expect(await sessions.list({ gameId })).toMatchObject([
+      { status: 'UNFINISHED', teams: [{ score: 2 }, { score: 0 }] },
+    ]);
+  });
+});
+
 describe('refusing an action', () => {
   it('refuses a 5th clue, and leaves the state and log as they were', async () => {
     const author = await makeAuthor();
@@ -914,6 +1093,7 @@ describe('privacy', () => {
         notFound,
       );
       await expect(sessions.get({ id })).rejects.toThrow(notFound);
+      await expect(sessions.list({ gameId })).rejects.toThrow(notFound);
       await expect(sessions.act({ id, action: revealClue })).rejects.toThrow(
         notFound,
       );
@@ -931,6 +1111,9 @@ describe('privacy', () => {
       sessions.start({ gameId: 'any', ...twoTeams }),
     ).rejects.toThrow(unauthorized);
     await expect(sessions.get({ id: 'any' })).rejects.toThrow(unauthorized);
+    await expect(sessions.list({ gameId: 'any' })).rejects.toThrow(
+      unauthorized,
+    );
     await expect(
       sessions.act({ id: 'any', action: revealClue }),
     ).rejects.toThrow(unauthorized);
@@ -966,7 +1149,7 @@ async function startedSession() {
   const sessions = callerFor(author).sessions;
   const { id } = await sessions.start({ gameId, ...twoTeams });
   const { audienceIdentifier } = await sessions.get({ id });
-  return { author, id, sessions, audienceIdentifier };
+  return { author, gameId, id, sessions, audienceIdentifier };
 }
 
 describe('the audience screen', () => {

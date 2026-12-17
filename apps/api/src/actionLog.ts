@@ -1,4 +1,8 @@
-import { type Prisma, type PrismaClient } from '@prisma/client';
+import {
+  type GameSessionStatus,
+  type Prisma,
+  type PrismaClient,
+} from '@prisma/client';
 import { TRPCError } from '@trpc/server';
 import {
   gameSettingsSchema,
@@ -8,6 +12,7 @@ import {
   takeAction,
   type GameSettings,
   type HostAction,
+  type SessionState,
   type Snapshot,
   type StoredSession,
 } from 'game';
@@ -19,7 +24,8 @@ import {
 
 /**
  * The one way in and out of a session's Action Log (ADR-0002): append an
- * action, read the state the log has led to, and follow what changes.
+ * action, read the state the log has led to, list a game's sessions by it,
+ * and follow what changes.
  */
 
 /**
@@ -111,6 +117,40 @@ export async function readSession(
   };
 }
 
+/** A session as its game lists it. */
+export type ListedSession = {
+  id: string;
+  status: GameSessionStatus;
+  startedAt: Date;
+  finishedAt: Date | null;
+  state: SessionState;
+};
+
+/** A game's sessions that this host started, newest first. */
+export async function listSessions(
+  prisma: PrismaClient,
+  { gameId, hostId }: { gameId: string; hostId: string },
+): Promise<ListedSession[]> {
+  const sessions = await prisma.gameSession.findMany({
+    where: { gameId, ownerId: hostId },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      ...storedSelect,
+      id: true,
+      status: true,
+      startedAt: true,
+      finishedAt: true,
+    },
+  });
+  return sessions.map((session) => ({
+    id: session.id,
+    status: session.status,
+    startedAt: session.startedAt,
+    finishedAt: session.finishedAt,
+    state: readState(asStored(session)),
+  }));
+}
+
 /**
  * Takes one action, whatever it is, if it can be taken now: appends it to
  * the log and saves the state it leads to, together, then tells everyone
@@ -155,7 +195,12 @@ export async function appendAction(
     });
     await tx.gameSession.update({
       where: { id },
-      data: { state: storeState(state) },
+      // Nothing is taken once it's finished, so the result is saved just once
+      data: {
+        state: storeState(state),
+        status: state.result ?? 'UNFINISHED',
+        finishedAt: state.result && new Date(at),
+      },
     });
     return { state, sequence };
   });

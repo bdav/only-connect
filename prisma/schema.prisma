@@ -140,16 +140,24 @@ model RoundEntry {
   @@index([questionId])
 }
 
+/// Whether a session is still being played, or how it finished: completed
+/// if every question was reached
+enum GameSessionStatus {
+  UNFINISHED
+  COMPLETED
+  ENDED_EARLY
+}
+
 /// One playthrough: its Snapshot of the questions it plays, its settings,
 /// and its Action Log, whose state is cached here (ADR-0002, ADR-0003)
 model GameSession {
-  id                 String          @id @default(cuid())
+  id                 String            @id @default(cuid())
   ownerId            String
-  owner              User            @relation(fields: [ownerId], references: [id])
+  owner              User              @relation(fields: [ownerId], references: [id])
   /// The game it was started from. Later edits to it never change the
   /// session, which plays its Snapshot
   gameId             String?
-  game               Game?           @relation(fields: [gameId], references: [id], onDelete: SetNull)
+  game               Game?             @relation(fields: [gameId], references: [id], onDelete: SetNull)
   ruleset            Ruleset
   /// The game's settings as the session started, checked by gameSettingsSchema
   settings           Json
@@ -160,14 +168,19 @@ model GameSession {
   /// its shape (the engine's storeState), as one at another is replayed
   state              Json
   /// The sequence of the latest action in the log, 0 before any
-  lastSequence       Int             @default(0)
+  lastSequence       Int               @default(0)
   /// Its audience link's name, such as frosty-toucan, from the engine's
   /// makeAudienceIdentifier. Making a new one cuts off the old link. Unique
-  /// among unfinished sessions; until sessions finish (#11), among all
-  audienceIdentifier String          @unique
+  /// among all sessions, as a finished one's link shows its final scores
+  audienceIdentifier String            @unique
   actions            SessionAction[]
   teams              SessionTeam[]
-  startedAt          DateTime        @default(now())
+  startedAt          DateTime          @default(now())
+  /// Set from the state with the action that finishes it, as finishedAt is,
+  /// so neither ever disagrees with the Action Log
+  status             GameSessionStatus @default(UNFINISHED)
+  /// When the server took that action
+  finishedAt         DateTime?
 
   @@index([ownerId])
   @@index([gameId])
