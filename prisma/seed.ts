@@ -37,31 +37,44 @@ const text = (value: string) => ({ kind: 'text' as const, text: value });
 
 // Fixed ids and codenames outside the generator's words, so seeding again
 // finds them and never takes a codename an author's question could draw
-const questions: {
+const rounds: {
   id: string;
   codename: string;
   content: ConnectionsContent;
-}[] = [
-  {
-    id: 'seed-question-planets',
-    codename: 'Seed Alpha',
-    content: {
-      clues: [text('Mercury'), text('Venus'), text('Earth'), text('Mars')],
-      connection: 'Rocky planets',
-      explanation: 'The four inner planets of the Solar System',
+}[][] = [
+  [
+    {
+      id: 'seed-question-planets',
+      codename: 'Seed Alpha',
+      content: {
+        clues: [text('Mercury'), text('Venus'), text('Earth'), text('Mars')],
+        connection: 'Rocky planets',
+        explanation: 'The four inner planets of the Solar System',
+      },
     },
-  },
-  {
-    id: 'seed-question-colours',
-    codename: 'Seed Beta',
-    content: {
-      clues: [text('Red'), text('Orange'), text('Yellow'), text('Green')],
-      connection: 'Colours of the rainbow',
-      explanation: 'The first four, in order',
+    {
+      id: 'seed-question-colours',
+      codename: 'Seed Beta',
+      content: {
+        clues: [text('Red'), text('Orange'), text('Yellow'), text('Green')],
+        connection: 'Colours of the rainbow',
+        explanation: 'The first four, in order',
+      },
     },
-  },
+  ],
+  [
+    {
+      id: 'seed-question-trees',
+      codename: 'Seed Gamma',
+      content: {
+        clues: [text('Ash'), text('Elm'), text('Oak'), text('Yew')],
+        connection: 'Trees with three letters',
+        explanation: '',
+      },
+    },
+  ],
 ];
-for (const question of questions) {
+for (const question of rounds.flat()) {
   const fields = {
     ownerId: user.id,
     roundType: 'CONNECTIONS' as const,
@@ -90,19 +103,21 @@ await prisma.$transaction([
     create: { id: gameId, ...game },
   }),
   prisma.round.deleteMany({ where: { gameId } }),
-  prisma.round.create({
-    data: {
-      gameId,
-      position: 0,
-      type: 'CONNECTIONS',
-      entries: {
-        create: questions.map((question, position) => ({
-          position,
-          questionId: question.id,
-        })),
+  ...rounds.map((questions, position) =>
+    prisma.round.create({
+      data: {
+        gameId,
+        position,
+        type: 'CONNECTIONS',
+        entries: {
+          create: questions.map((question, position) => ({
+            position,
+            questionId: question.id,
+          })),
+        },
       },
-    },
-  }),
+    }),
+  ),
 ]);
 console.log(`Seeded game: ${game.name}, at /games/${gameId}`);
 

@@ -52,6 +52,8 @@ export default function AudiencePage() {
     );
   } else if (!view) {
     content = <Message>Connecting…</Message>;
+  } else if (view.finished) {
+    content = <FinalScores scores={view.scoreboard} />;
   } else {
     content = <Question view={view} clock={clock} />;
   }
@@ -66,7 +68,25 @@ function Message({ children }: { children: ReactNode }) {
   );
 }
 
-function Question({ view, clock }: { view: PublicView; clock: ServerClock }) {
+/** What the link shows once the session is finished. */
+function FinalScores({ scores }: { scores: PublicView['scoreboard'] }) {
+  // A session from before teams has no scores
+  if (scores.length === 0) return <Message>The quiz is over.</Message>;
+  return (
+    <div className="mx-auto mt-16 max-w-6xl">
+      <h1 className="text-center text-5xl font-bold">Final scores</h1>
+      <Scoreboard scores={scores} />
+    </div>
+  );
+}
+
+function Question({
+  view,
+  clock,
+}: {
+  view: Extract<PublicView, { finished: false }>;
+  clock: ServerClock;
+}) {
   return (
     <div className="mx-auto max-w-6xl">
       {/* As tall with the timer as without, so nothing moves as it starts */}

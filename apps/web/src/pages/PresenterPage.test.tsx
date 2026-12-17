@@ -13,7 +13,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CUSTOM_DEFAULT_SETTINGS,
+  currentPlay,
   initialState,
+  reduce,
+  type HostAction,
   type PlayState,
   type SessionState,
 } from 'game';
@@ -50,6 +53,7 @@ const snapshot = {
       type: 'CONNECTIONS' as const,
       questions: [question('q1', 'The four inner planets'), question('q2')],
     },
+    { type: 'CONNECTIONS' as const, questions: [question('q3')] },
   ],
 };
 
@@ -59,8 +63,8 @@ const teams = [
 ];
 const start = () => initialState(snapshot, teams);
 
-/** What differs from the start, in the state or the question's own play. */
-type Shown = Partial<Omit<SessionState, 'play'>> & {
+/** What differs from the start, in the state or its question's own play. */
+type Shown = Partial<SessionState> & {
   play?: Partial<PlayState<'CONNECTIONS'>>;
 };
 
@@ -68,10 +72,17 @@ const act = vi.fn();
 const newAudienceIdentifier = vi.fn();
 
 /** A saved state by its sequence. What's shown first is on 0. */
-const saved = ({ play, ...state }: Shown, sequence: number) => ({
-  state: { ...start(), ...state, play: { ...start().play, ...play } },
-  sequence,
-});
+const saved = ({ play, ...shown }: Shown, sequence: number) => {
+  const state = { ...start(), ...shown };
+  const progress = state.progress.map((questions, round) =>
+    questions.map((question, index) =>
+      round === state.round && index === state.question
+        ? { ...question, play: { ...currentPlay(state), ...play } }
+        : question,
+    ),
+  );
+  return { state: { ...state, progress }, sequence };
+};
 /** A reply no newer than what's shown, for tests only of what's sent. */
 const noNews = saved({}, 0);
 
@@ -211,14 +222,20 @@ describe('PresenterPage', () => {
     }
   });
 
-  it('ends the round with nothing more to do', async () => {
+  it('says the main step moves into the next round at the end of one', async () => {
+    act.mockResolvedValue(noNews);
     showing({
       question: 1,
       play: { cluesRevealed: 4, connectionRevealed: true },
     });
-    await renderPresenter();
+    const user = await renderPresenter();
 
-    expect(main('End of the round')).toBeDisabled();
+    await user.click(main('Next round'));
+
+    expect(act).toHaveBeenLastCalledWith({
+      id: 'session-1',
+      action: { type: 'NEXT_QUESTION' },
+    });
   });
 
   it('sends the main step, and shows the state the server returns', async () => {
@@ -345,6 +362,21 @@ describe('PresenterPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('opens the audience screen in a new tab', async () => {
+    await renderPresenter({ uncover: false });
+
+    const open = within(
+      screen.getByRole('region', { name: 'Audience view' }),
+    ).getByRole('link', { name: 'Open audience screen in a new tab' });
+    expect(open).toHaveAttribute(
+      'href',
+      `${window.location.origin}/watch/frosty-toucan`,
+    );
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(open).toHaveAttribute('title', 'Open audience screen in a new tab');
+  });
+
   it('makes a new audience link once the host confirms, cutting off the old one', async () => {
     newAudienceIdentifier.mockResolvedValue({
       audienceIdentifier: 'brave-narwhal',
@@ -400,6 +432,284 @@ describe('PresenterPage', () => {
     settle(() => onData({ audienceIdentifier: 'brave-narwhal', serverTime }));
     expect(link).toHaveTextContent('brave-narwhal');
     expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
+  });
+
+  /** The state once the actions given are taken. */
+  const after = (...actions: HostAction[]) =>
+    reduce(
+      snapshot,
+      CUSTOM_DEFAULT_SETTINGS,
+      teams,
+      actions.map((action) => ({ action, at: 0 })),
+    );
+  const next: HostAction = { type: 'NEXT_QUESTION' };
+  const skip: HostAction = { type: 'SKIP_QUESTION' };
+  const finish: HostAction = { type: 'FINISH' };
+  const everythingOut: HostAction[] = [
+    ...Array<HostAction>(4).fill({ type: 'REVEAL_CLUE' }),
+    { type: 'REVEAL_CONNECTION' },
+  ];
+
+  describe('navigation', () => {
+    const round = (name: string) =>
+      within(screen.getByRole('list', { name })).getAllByRole('listitem');
+
+    it('lists every round and question by codename, with its status, even while covered', async () => {
+      showing(
+        after(skip, next, { type: 'GO_TO_QUESTION', round: 0, question: 1 }),
+      );
+      await renderPresenter({ uncover: false });
+
+      expect(
+        round('Round 1: Connections').map((item) => item.textContent),
+      ).toEqual([
+        expect.stringMatching(/Question 1.*Codename q1.*Skipped/),
+        expect.stringMatching(/Question 2.*Codename q2.*Now/),
+      ]);
+      expect(
+        round('Round 2: Connections').map((item) => item.textContent),
+      ).toEqual([expect.stringMatching(/Question 1.*Codename q3.*Completed/)]);
+      cleanup();
+
+      showing({});
+      await renderPresenter({ uncover: false });
+      expect(round('Round 2: Connections')[0]).toHaveTextContent('Not reached');
+    });
+
+    it('goes to a question pressed, but not the one play is on', async () => {
+      act.mockResolvedValue(noNews);
+      const user = await renderPresenter();
+
+      expect(main(/Codename q1/)).toBeDisabled();
+      await user.click(main(/Codename q3/));
+
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'GO_TO_QUESTION', round: 1, question: 0 },
+      });
+    });
+
+    it('shows a question returned to as it was left', async () => {
+      showing(
+        after({ type: 'REVEAL_CLUE' }, next, {
+          type: 'GO_TO_QUESTION',
+          round: 0,
+          question: 0,
+        }),
+      );
+      await renderPresenter();
+
+      expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
+      expect(clues()[1]).toHaveTextContent(/Venus.*Hidden/);
+    });
+
+    it('skips a question, unless it is the last', async () => {
+      act.mockResolvedValue(noNews);
+      const user = await renderPresenter();
+
+      await user.click(main('Skip'));
+      expect(act).toHaveBeenLastCalledWith({ id: 'session-1', action: skip });
+      cleanup();
+
+      showing(after(next, next));
+      await renderPresenter();
+      expect(main('Skip')).toBeDisabled();
+    });
+  });
+
+  describe('finishing', () => {
+    it('finishes from the main button after the last question, once the host confirms', async () => {
+      act.mockResolvedValue({ state: after(next, next, finish), sequence: 1 });
+      showing(after(next, next, ...everythingOut));
+      const user = await renderPresenter();
+
+      // A press too many on "Reveal connection" lands here, so it only asks
+      await user.click(main('Finish'));
+      expect(act).not.toHaveBeenCalled();
+      await user.click(
+        within(
+          screen.getByRole('dialog', { name: 'Finish the session?' }),
+        ).getByRole('button', { name: 'Finish session' }),
+      );
+
+      expect(act).toHaveBeenCalledExactlyOnceWith({
+        id: 'session-1',
+        action: finish,
+      });
+      expect(
+        screen.getByRole('heading', { name: 'Final scores' }),
+      ).toBeInTheDocument();
+    });
+
+    it('ends the session early once the host confirms, even while covered', async () => {
+      act.mockResolvedValue(noNews);
+      const user = await renderPresenter({ uncover: false });
+
+      await user.click(main('End session early'));
+      expect(act).not.toHaveBeenCalled();
+      const confirming = within(
+        screen.getByRole('dialog', { name: 'End the session early?' }),
+      );
+      expect(
+        confirming.getByText(/2 questions haven't been reached/),
+      ).toBeInTheDocument();
+      await user.click(confirming.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(act).not.toHaveBeenCalled();
+
+      await user.click(main('End session early'));
+      await user.click(main('End session'));
+      expect(act).toHaveBeenCalledExactlyOnceWith({
+        id: 'session-1',
+        action: finish,
+      });
+    });
+
+    it("can't be cancelled while it's being saved, and says in the dialog if it fails", async () => {
+      let fail = () => {};
+      act.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('Failed to fetch'));
+        }),
+      );
+      const user = await renderPresenter();
+      await user.click(main('End session early'));
+      const dialog = screen.getByRole('dialog');
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+      const escape = () =>
+        fireEvent(dialog, new Event('cancel', { cancelable: true }));
+
+      await user.click(main('End session'));
+      expect(cancel).toBeDisabled();
+      expect(main('End session')).toBeDisabled();
+      escape();
+      expect(dialog).toBeInTheDocument();
+      await settle(async () => fail());
+
+      expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      // Then it can be tried again, or left
+      expect(main('End session')).toBeEnabled();
+      escape();
+      expect(dialog).not.toBeInTheDocument();
+    });
+
+    it("can't be asked for while another action is being saved, whose failure it would hide", async () => {
+      let fail = () => {};
+      act.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('Failed to fetch'));
+        }),
+      );
+      const user = await renderPresenter();
+
+      await user.click(main('Reveal clue 1'));
+      expect(main('End session early')).toBeDisabled();
+      await settle(async () => fail());
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(main('End session early')).toBeEnabled();
+    });
+
+    it('leaves the focus on the button that asked, for the dialog to give back', async () => {
+      await renderPresenter();
+
+      // As in Safari, where clicking a button doesn't focus it
+      fireEvent.click(main('End session early'));
+      expect(main('End session early')).toHaveFocus();
+
+      cleanup();
+      showing(after(next, next, ...everythingOut));
+      await renderPresenter();
+      fireEvent.click(main('Finish'));
+      expect(main('Finish')).toHaveFocus();
+    });
+
+    it("doesn't repeat in the dialog why an earlier action failed", async () => {
+      act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      const user = await renderPresenter();
+      await user.click(main('Reveal clue 1'));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+      await user.click(main('End session early'));
+
+      expect(
+        within(screen.getByRole('dialog')).queryByRole('alert'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('says so when finishing after the last question leaves one unreached', async () => {
+      showing(
+        after(
+          { type: 'GO_TO_QUESTION', round: 1, question: 0 },
+          ...everythingOut,
+        ),
+      );
+      const user = await renderPresenter();
+
+      await user.click(main('Finish'));
+
+      expect(act).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole('dialog', { name: 'End the session early?' }),
+      ).toHaveTextContent("1 question hasn't been reached");
+    });
+
+    it('can finish from an earlier question once every one was reached', async () => {
+      showing(
+        after(next, next, { type: 'GO_TO_QUESTION', round: 0, question: 0 }),
+      );
+      act.mockResolvedValue(noNews);
+      const user = await renderPresenter();
+
+      await user.click(main('Finish session'));
+      expect(act).not.toHaveBeenCalled();
+      await user.click(
+        within(
+          screen.getByRole('dialog', { name: 'Finish the session?' }),
+        ).getByRole('button', { name: 'Finish session' }),
+      );
+
+      expect(act).toHaveBeenCalledExactlyOnceWith({
+        id: 'session-1',
+        action: finish,
+      });
+    });
+
+    it('shows a finished session its final scores, with nothing left to do', async () => {
+      showing(
+        after(
+          { type: 'AWARD_POINTS', teamId: 't-owls', points: 7 },
+          skip,
+          finish,
+        ),
+      );
+      await renderPresenter({ uncover: false });
+
+      expect(screen.getByText(/Ended early/)).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('region', { name: 'Final scores' }))
+          .getAllByRole('listitem')
+          .map((team) => team.textContent),
+      ).toEqual(['Owls7', 'Larks0']);
+      expect(
+        screen.getByRole('list', { name: 'Round 1: Connections' }),
+      ).toHaveTextContent(/q1.*Skipped.*q2.*Completed/);
+      expect(screen.getByText('frosty-toucan')).toBeInTheDocument();
+      // Only the audience link's own controls are left
+      expect(
+        screen.getAllByRole('button').map((button) => button.textContent),
+      ).toEqual([expect.stringMatching(/Copy link/), 'New link']);
+      expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+      expect(screen.getByText(/To play it again/)).toBeInTheDocument();
+    });
+
+    it('says when a finished session was completed', async () => {
+      showing(after(next, next, finish));
+      await renderPresenter({ uncover: false });
+
+      expect(screen.getByText(/Completed/, { selector: 'p' })).toBeVisible();
+    });
   });
 
   describe('scores', () => {

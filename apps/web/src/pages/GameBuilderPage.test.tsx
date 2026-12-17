@@ -1,5 +1,12 @@
 import { StrictMode } from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +24,7 @@ const trpc = vi.hoisted(() => ({
   },
   sessions: {
     start: { useMutation: vi.fn() },
+    list: { useQuery: vi.fn() },
   },
 }));
 
@@ -33,6 +41,17 @@ const question = (id: string, codename: string, playable = true) => ({
 const otter = question('q-otter', 'Brave Otter');
 const yak = question('q-yak', 'Calm Yak', false);
 const toucan = question('q-toucan', 'Frosty Toucan');
+
+/** The game's sessions, newest first, as the server lists them. */
+const played = (sessions: object[]) =>
+  trpc.sessions.list.useQuery.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: sessions,
+  });
+
+/** The dialog the teams are set up in, if it's open. */
+const dialog = () => screen.queryByRole('dialog', { name: 'Start a session' });
 
 const saveGame = vi.fn();
 const createQuestion = vi.fn();
@@ -61,6 +80,7 @@ beforeEach(() => {
     isError: false,
     data: [toucan, otter, yak],
   });
+  played([]);
   trpc.games.save.useMutation.mockReturnValue({ mutateAsync: saveGame });
   trpc.sessions.start.useMutation.mockReturnValue({
     mutateAsync: startSession,
@@ -77,9 +97,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Renders the page again, as news from the server does. */
+let renderAgain: () => void;
+
 function renderBuilder() {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  render(
+  const page = () => (
     <StrictMode>
       <MemoryRouter initialEntries={['/games/game-1']}>
         <Routes>
@@ -94,8 +117,10 @@ function renderBuilder() {
           />
         </Routes>
       </MemoryRouter>
-    </StrictMode>,
+    </StrictMode>
   );
+  const { rerender } = render(page());
+  renderAgain = () => rerender(page());
   return user;
 }
 
@@ -352,7 +377,9 @@ describe('GameBuilderPage', () => {
     const teams = screen.getByRole('form', { name: 'Teams' });
     await user.click(within(teams).getByRole('radio', { name: /two teams/ }));
     expect(startSession).not.toHaveBeenCalled();
-    await user.click(within(teams).getByRole('button', { name: 'Start' }));
+    await user.click(
+      within(teams).getByRole('button', { name: 'Start playing' }),
+    );
 
     expect(saveGame).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -379,16 +406,143 @@ describe('GameBuilderPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start session' }));
     const teams = screen.getByRole('form', { name: 'Teams' });
-    await user.click(within(teams).getByRole('button', { name: 'Start' }));
+    await user.click(
+      within(teams).getByRole('button', { name: 'Start playing' }),
+    );
     await user.click(within(teams).getByRole('button', { name: /Start/ }));
-    // Nor can the form be closed under it
+    // Nor can the dialog be closed under it
     expect(
-      screen.getByRole('button', { name: 'Start session' }),
+      within(teams).getByRole('button', { name: 'Cancel' }),
     ).toBeDisabled();
+    fireEvent(dialog()!, new Event('cancel', { cancelable: true }));
+    expect(dialog()).toBeInTheDocument();
     await act(async () => saved());
 
     expect(await screen.findByText('Presenting a session')).toBeInTheDocument();
     expect(startSession).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the team setup', () => {
+    async function openSetup() {
+      const user = renderBuilder();
+      await user.click(screen.getByRole('button', { name: 'Start session' }));
+      return user;
+    }
+
+    it('opens in a dialog over the page, which its Cancel closes', async () => {
+      const user = await openSetup();
+      expect(
+        within(dialog()!).getByRole('form', { name: 'Teams' }),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(dialog()).not.toBeInTheDocument();
+      expect(startSession).not.toHaveBeenCalled();
+    });
+
+    it('is only ever opened by Start session, never closed', async () => {
+      const user = await openSetup();
+
+      await user.click(screen.getByRole('button', { name: 'Start session' }));
+
+      expect(dialog()).toBeInTheDocument();
+    });
+
+    it('leaves the focus on Start session, for the dialog to give back', () => {
+      renderBuilder();
+      const start = screen.getByRole('button', { name: 'Start session' });
+
+      // As in Safari, where clicking a button doesn't focus it
+      fireEvent.click(start);
+
+      expect(start).toHaveFocus();
+    });
+
+    it('closes on Escape', async () => {
+      await openSetup();
+
+      // What the browser sends for it
+      fireEvent(dialog()!, new Event('cancel', { cancelable: true }));
+
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('closes on a press of the backdrop, but not one that began in the form', async () => {
+      const user = await openSetup();
+      const name = screen.getByRole('textbox', { name: 'Team name' });
+
+      // A press on the backdrop lands on the dialog itself
+      await user.pointer([
+        { keys: '[MouseLeft>]', target: name },
+        { keys: '[/MouseLeft]', target: dialog()! },
+      ]);
+      await user.click(name);
+      expect(dialog()).toBeInTheDocument();
+      await user.click(dialog()!);
+
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('stays open while a session starts, though the browser closes it', async () => {
+      let fail = () => {};
+      startSession.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('Failed to fetch'));
+        }),
+      );
+      const user = await openSetup();
+      await user.click(screen.getByRole('button', { name: 'Start playing' }));
+
+      // As it does on a second Escape, without asking
+      const shown = dialog() as HTMLDialogElement;
+      shown.close();
+      fireEvent(shown, new Event('close'));
+      await act(async () => fail());
+
+      expect(await within(dialog()!).findByRole('alert')).toHaveTextContent(
+        "Couldn't start the session. Try again.",
+      );
+    });
+
+    it('stays open if nothing is Ready any more, as after an edit in another tab', async () => {
+      const user = await openSetup();
+      const name = screen.getByRole('textbox', { name: 'Team name' });
+      await user.clear(name);
+      trpc.questions.list.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: [{ ...otter, playable: false }, yak],
+      });
+
+      await user.type(name, 'Wrens');
+      renderAgain();
+
+      expect(
+        screen.getByRole('button', { name: 'Start session' }),
+      ).toBeDisabled();
+      expect(
+        within(dialog()!).getByRole('textbox', { name: 'Team name' }),
+      ).toHaveValue('Wrens');
+    });
+
+    it("says in the dialog when the session couldn't start, and can be tried again", async () => {
+      startSession.mockRejectedValueOnce(new Error('Failed to fetch'));
+      startSession.mockResolvedValue({ id: 'session-1' });
+      const user = await openSetup();
+      const startPlaying = () =>
+        user.click(screen.getByRole('button', { name: 'Start playing' }));
+
+      await startPlaying();
+      expect(await within(dialog()!).findByRole('alert')).toHaveTextContent(
+        "Couldn't start the session. Try again.",
+      );
+      await startPlaying();
+
+      expect(
+        await screen.findByText('Presenting a session'),
+      ).toBeInTheDocument();
+    });
   });
 
   it('says a session leaves out the questions not yet Ready', () => {
@@ -414,6 +568,113 @@ describe('GameBuilderPage', () => {
     expect(
       screen.getByRole('button', { name: 'Start session' }),
     ).toBeDisabled();
+  });
+});
+
+describe("the game's sessions", () => {
+  const unfinished = {
+    id: 'session-2',
+    status: 'UNFINISHED',
+    startedAt: '2026-12-12T20:00:00.000Z',
+    finishedAt: null,
+    teams: [
+      { name: 'Wrens', score: 3 },
+      { name: 'Finches', score: 0 },
+    ],
+  };
+  const finished = {
+    id: 'session-1',
+    status: 'COMPLETED',
+    startedAt: '2026-12-05T20:00:00.000Z',
+    finishedAt: '2026-12-05T21:00:00.000Z',
+    teams: [{ name: 'Everyone', score: 12 }],
+  };
+  const listed = () =>
+    within(screen.getByRole('region', { name: 'Sessions' })).getAllByRole(
+      'listitem',
+    );
+
+  it('are listed with their status, start date, teams and scores', () => {
+    played([unfinished, finished, { ...finished, status: 'ENDED_EARLY' }]);
+    renderBuilder();
+
+    expect(trpc.sessions.list.useQuery.mock.lastCall![0]).toEqual({
+      gameId: 'game-1',
+    });
+    const [latest, earlier, endedEarly] = listed();
+    expect(latest).toHaveTextContent(
+      new Date(unfinished.startedAt).toLocaleDateString(undefined, {
+        dateStyle: 'medium',
+      }),
+    );
+    expect(latest).toHaveTextContent(/Unfinished.*Wrens 3 · Finches 0/);
+    expect(earlier).toHaveTextContent(/Completed.*Everyone 12/);
+    expect(endedEarly).toHaveTextContent('Ended early');
+  });
+
+  it('offers to resume an unfinished one, and to open a finished one', async () => {
+    played([unfinished, finished]);
+    const user = renderBuilder();
+
+    expect(
+      within(listed()[1]!).getByRole('link', { name: /Final scores/ }),
+    ).toHaveAttribute('href', '/sessions/session-1');
+    await user.click(
+      within(listed()[0]!).getByRole('link', { name: /Resume/ }),
+    );
+
+    expect(screen.getByText('Presenting a session')).toBeInTheDocument();
+  });
+
+  it("aren't mentioned before there are any, and say so if they can't be loaded", () => {
+    renderBuilder();
+    expect(
+      screen.queryByRole('region', { name: 'Sessions' }),
+    ).not.toBeInTheDocument();
+    cleanup();
+
+    trpc.sessions.list.useQuery.mockReturnValue({
+      isPending: false,
+      isError: true,
+    });
+    renderBuilder();
+    expect(
+      screen.getByText("Couldn't load this game's sessions."),
+    ).toBeInTheDocument();
+  });
+
+  it("fill in the latest one's teams even if Start session is pressed before they load", async () => {
+    trpc.sessions.list.useQuery.mockReturnValue({
+      isPending: true,
+      isError: false,
+      data: undefined,
+    });
+    const user = renderBuilder();
+    await user.click(screen.getByRole('button', { name: 'Start session' }));
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+
+    played([unfinished]);
+    // Anything that renders the page again, as the sessions arriving does
+    await user.click(screen.getByRole('button', { name: 'Show titles' }));
+
+    expect(screen.getByRole('textbox', { name: 'Team 1' })).toHaveValue(
+      'Wrens',
+    );
+  });
+
+  it("start again with the latest one's teams filled in", async () => {
+    played([unfinished, finished]);
+    startSession.mockResolvedValue({ id: 'session-3' });
+    const user = renderBuilder();
+
+    await user.click(screen.getByRole('button', { name: 'Start session' }));
+    await user.click(screen.getByRole('button', { name: 'Start playing' }));
+
+    expect(startSession).toHaveBeenCalledWith({
+      gameId: 'game-1',
+      competition: 'COMPETITIVE',
+      teamNames: ['Wrens', 'Finches'],
+    });
   });
 });
 

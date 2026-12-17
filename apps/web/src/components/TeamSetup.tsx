@@ -22,22 +22,31 @@ const SUGGESTED: Record<Competition, string[]> = {
 
 /**
  * Sets up a session's teams before it starts: playing together as one
- * team, or two teams competing, and their names. Tracked players come in
+ * team, or two teams competing, and their names, starting from the teams
+ * that last played the game, if any. Tracked players come in
  * milestone 8.
  */
 export function TeamSetup({
+  lastTeams,
   onStart,
   onCancel,
   starting,
 }: {
+  /** The names of the game's latest session's teams, none before there's one */
+  lastTeams: string[];
   onStart: (teams: SessionTeams) => void;
   onCancel: () => void;
   starting: boolean;
 }) {
-  const [competition, setCompetition] = useState<Competition>(
-    CUSTOM_DEFAULT_SETTINGS.competition,
+  const [competition, setCompetition] = useState<Competition>(() => {
+    if (lastTeams.length === 0) return CUSTOM_DEFAULT_SETTINGS.competition;
+    return lastTeams.length === 1 ? 'COOPERATIVE' : 'COMPETITIVE';
+  });
+  const [names, setNames] = useState(() =>
+    lastTeams.length === 0
+      ? SUGGESTED
+      : { ...SUGGESTED, [competition]: lastTeams },
   );
-  const [names, setNames] = useState(SUGGESTED);
   const shown = names[competition];
   // The server's own check, so the form never offers what it would refuse
   const checked = sessionTeamsSchema.safeParse({
@@ -62,13 +71,9 @@ export function TeamSetup({
   }
 
   return (
-    <form
-      aria-label="Teams"
-      onSubmit={submit}
-      className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4"
-    >
+    <form aria-label="Teams" onSubmit={submit} className="mt-4">
       <fieldset>
-        <legend className="font-semibold">How will the room play?</legend>
+        <legend className="font-medium">How will the room play?</legend>
         <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
           {CHOICES.map((choice) => (
             <label
@@ -109,20 +114,21 @@ export function TeamSetup({
       </div>
       {problem && <p className="mt-2 text-sm text-red-700">{problem}</p>}
 
-      <div className="mt-4 flex gap-2">
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={starting}
+          className="rounded-md px-4 py-2 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+        >
+          Cancel
+        </button>
         <button
           type="submit"
           disabled={problem !== null || starting}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
-          {starting ? 'Starting…' : 'Start'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-md px-4 py-2 text-neutral-700 hover:bg-neutral-100"
-        >
-          Cancel
+          {starting ? 'Starting…' : 'Start playing'}
         </button>
       </div>
     </form>

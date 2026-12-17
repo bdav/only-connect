@@ -71,11 +71,17 @@ export {
 export {
   applyAction,
   canTake,
+  currentPlay,
   currentQuestion,
   initialState,
   nextAction,
+  questionStatus,
   reduce,
+  type QuestionPlace,
+  type QuestionProgress,
+  type SessionQuestionStatus,
   type ScoringDecision,
+  type SessionResult,
   type SessionState,
   type Team,
 } from './session.js';

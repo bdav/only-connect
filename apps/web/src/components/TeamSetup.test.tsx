@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TeamSetup } from './TeamSetup';
 
@@ -9,15 +9,20 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-function renderSetup({ starting = false } = {}) {
+function renderSetup({ starting = false, lastTeams = [] as string[] } = {}) {
   const user = userEvent.setup();
   render(
-    <TeamSetup onStart={onStart} onCancel={onCancel} starting={starting} />,
+    <TeamSetup
+      lastTeams={lastTeams}
+      onStart={onStart}
+      onCancel={onCancel}
+      starting={starting}
+    />,
   );
   return user;
 }
 
-const start = () => screen.getByRole('button', { name: 'Start' });
+const start = () => screen.getByRole('button', { name: 'Start playing' });
 
 describe('TeamSetup', () => {
   it('starts cooperatively by default, with one team to name', async () => {
@@ -48,6 +53,29 @@ describe('TeamSetup', () => {
       competition: 'COMPETITIVE',
       teamNames: ['Team 1', 'Larks'],
     });
+  });
+
+  it("starts from the last session's teams, with names to suggest for the other way", async () => {
+    const user = renderSetup({ lastTeams: ['Wrens', 'Finches'] });
+
+    expect(screen.getByRole('radio', { name: /two teams/ })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Team 1' })).toHaveValue(
+      'Wrens',
+    );
+    expect(screen.getByRole('textbox', { name: 'Team 2' })).toHaveValue(
+      'Finches',
+    );
+    await user.click(screen.getByRole('radio', { name: /one team/ }));
+    expect(screen.getByRole('textbox', { name: 'Team name' })).toHaveValue(
+      'Everyone',
+    );
+    cleanup();
+
+    renderSetup({ lastTeams: ['The Quizzards'] });
+    expect(screen.getByRole('radio', { name: /one team/ })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Team name' })).toHaveValue(
+      'The Quizzards',
+    );
   });
 
   it('needs every team named, each differently', async () => {

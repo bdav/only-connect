@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  ExternalLink,
   EyeOff,
+  Flag,
   RefreshCw,
   ShieldAlert,
   Undo2,
@@ -23,11 +25,13 @@ import {
   type SessionState,
   type StateAction,
 } from 'game';
+import { ConfirmFinish } from '@/components/ConfirmFinish';
 import {
   ConnectionsJudging,
   ConnectionsStepLabel,
   ConnectionsToReveal,
 } from '@/components/ConnectionsPresenter';
+import { SessionQuestions } from '@/components/SessionQuestions';
 import TimerFace from '@/components/TimerFace';
 import { useHostedSession } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
@@ -35,6 +39,7 @@ import { type ServerClock } from '@/hooks/useServerClock';
 import { type HostControls } from '@/lib/hostControls';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { refusal } from '@/lib/refusal';
+import { SESSION_STATUS_LABELS } from '@/lib/sessionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
 
 type PresenterSession = RouterOutputs['sessions']['get'];
@@ -76,6 +81,7 @@ function Presenter({ session }: { session: PresenterSession }) {
     failure,
   } = useHostedSession(session);
   const [covered, setCovered] = useState(true);
+  const [confirmingFinish, setConfirmingFinish] = useState(false);
   const { snapshot, settings } = session;
   const round = snapshot.rounds[state.round]!;
   const question = currentQuestion(snapshot, state);
@@ -84,26 +90,88 @@ function Presenter({ session }: { session: PresenterSession }) {
   const can = (action: HostAction) =>
     !saving && canTake(snapshot, settings, state, action, clock.now());
 
+  /** The state an action would lead to, or null if it can't be taken now. */
+  function outcome(action: StateAction) {
+    try {
+      return applyAction(snapshot, settings, state, action, clock.now());
+    } catch (error) {
+      if (error instanceof InvalidActionError) return null;
+      throw error;
+    }
+  }
+
+  const back = (
+    <Link
+      to={session.gameId ? `/games/${session.gameId}` : '/'}
+      className="inline-flex items-center gap-1 text-neutral-700 hover:text-neutral-950 hover:underline"
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      {session.gameId ? session.gameName || 'Untitled game' : 'My Games'}
+    </Link>
+  );
+  const questions = (
+    <SessionQuestions snapshot={snapshot} state={state} can={can} take={take} />
+  );
+  const audienceLink = (
+    <AudienceLink
+      sessionId={session.id}
+      identifier={audienceIdentifier}
+      onNewIdentifier={hearIdentifier}
+    />
+  );
+
+  if (state.result !== null) {
+    return (
+      <>
+        <div className="text-sm">{back}</div>
+        <h1 className="mt-2 text-2xl font-semibold">Quizmaster view</h1>
+        <p className="text-neutral-600">
+          Finished · {SESSION_STATUS_LABELS[state.result]}
+        </p>
+        {state.teams.length > 0 && <FinalScores state={state} />}
+        {session.gameId && (
+          <p className="mt-3 text-sm text-neutral-600">
+            To play it again, start another session from its game.
+          </p>
+        )}
+        {questions}
+        {audienceLink}
+      </>
+    );
+  }
+
+  const endsEarly = outcome({ type: 'FINISH' })?.result === 'ENDED_EARLY';
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <Link
-          to={session.gameId ? `/games/${session.gameId}` : '/'}
-          className="inline-flex items-center gap-1 text-neutral-700 hover:text-neutral-950 hover:underline"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          {session.gameId ? session.gameName || 'Untitled game' : 'My Games'}
-        </Link>
-        {!covered && (
+        {back}
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setCovered(true)}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setConfirmingFinish(true);
+            }}
+            // Or the dialog would hide why that action failed, and couldn't
+            // be closed until it was saved
+            disabled={saving}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 disabled:opacity-40"
           >
-            <EyeOff className="size-4" aria-hidden />
-            Hide screen
+            <Flag className="size-4" aria-hidden />
+            {endsEarly ? 'End session early' : 'Finish session'}
           </button>
-        )}
+          {!covered && (
+            <button
+              type="button"
+              onClick={() => setCovered(true)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
+            >
+              <EyeOff className="size-4" aria-hidden />
+              Hide screen
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
@@ -116,17 +184,49 @@ function Presenter({ session }: { session: PresenterSession }) {
           </p>
         </div>
         {!covered && (
-          <button
-            type="button"
-            onClick={() => step && take(step)}
-            disabled={!step || saving}
-            className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
-          >
-            <StepLabel step={step} question={question} />
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void take({ type: 'SKIP_QUESTION' })}
+              disabled={!can({ type: 'SKIP_QUESTION' })}
+              className="rounded-md px-4 py-3 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
+            >
+              Skip
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                // Asked about first, as it can't be undone and stands where
+                // the last reveal's button just was
+                if (step?.type === 'FINISH') {
+                  event.currentTarget.focus();
+                  setConfirmingFinish(true);
+                } else if (step) void take(step);
+              }}
+              disabled={!step || saving}
+              className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
+            >
+              <StepLabel
+                step={step}
+                question={question}
+                endOfRound={state.question === round.questions.length - 1}
+              />
+            </button>
+          </div>
         )}
       </div>
-      {failure && (
+      {confirmingFinish && (
+        <ConfirmFinish
+          endsEarly={endsEarly}
+          state={state}
+          saving={saving}
+          failure={failure}
+          onFinish={() => void take({ type: 'FINISH' })}
+          onCancel={() => setConfirmingFinish(false)}
+        />
+      )}
+      {/* While it's open, the dialog says why it couldn't finish */}
+      {failure && !confirmingFinish && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {failure}
         </p>
@@ -146,29 +246,37 @@ function Presenter({ session }: { session: PresenterSession }) {
           question={question}
           can={can}
           take={take}
-          outcome={(action) => {
-            try {
-              return applyAction(
-                snapshot,
-                settings,
-                state,
-                action,
-                clock.now(),
-              );
-            } catch (error) {
-              if (error instanceof InvalidActionError) return null;
-              throw error;
-            }
-          }}
+          outcome={outcome}
         />
       )}
 
-      <AudienceLink
-        sessionId={session.id}
-        identifier={audienceIdentifier}
-        onNewIdentifier={hearIdentifier}
-      />
+      {questions}
+      {audienceLink}
     </>
+  );
+}
+
+/** Each team's score once the session is finished. */
+function FinalScores({ state }: { state: SessionState }) {
+  return (
+    <section aria-labelledby="final-scores" className="mt-6">
+      <h2 id="final-scores" className="text-lg font-semibold">
+        Final scores
+      </h2>
+      <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+        {state.teams.map((team) => (
+          <li
+            key={team.id}
+            className="flex items-baseline justify-between gap-3 rounded-md border border-neutral-200 p-3"
+          >
+            <span className="text-lg font-medium break-all">{team.name}</span>
+            <span className="text-3xl font-semibold tabular-nums">
+              {team.score}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -212,12 +320,18 @@ function Judging({
 function StepLabel({
   step,
   question,
+  endOfRound,
 }: {
   step: ReturnType<typeof nextAction>;
   question: QuestionInPlay;
-}): ReactElement {
-  if (!step) return <>End of the round</>;
-  if (step.type === 'NEXT_QUESTION') return <>Next question</>;
+  endOfRound: boolean;
+}): ReactElement | null {
+  // Only once the session is finished, when there's no main button
+  if (!step) return null;
+  if (step.type === 'FINISH') return <>Finish</>;
+  if (step.type === 'NEXT_QUESTION') {
+    return <>{endOfRound ? 'Next round' : 'Next question'}</>;
+  }
   switch (question.roundType) {
     case 'CONNECTIONS':
       return <ConnectionsStepLabel step={step} play={question.play} />;
@@ -627,21 +741,32 @@ function AudienceLink({
       <div className="min-w-0 flex-1">
         {heading}
         <p className="text-4xl font-semibold break-all">{identifier}</p>
-        {/* Copies it, to open the audience view in another window here */}
-        <button
-          type="button"
-          onClick={copyLink}
-          title="Copy link"
-          className="-mx-2 mt-1 flex w-fit max-w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950"
-        >
-          <span className="break-all">{url.replace(/^https?:\/\//, '')}</span>
-          {copied ? (
-            <Check className="size-3.5 shrink-0" aria-hidden />
-          ) : (
-            <Copy className="size-3.5 shrink-0" aria-hidden />
-          )}
-          <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
-        </button>
+        <div className="-mx-2 mt-1 flex items-center text-neutral-600">
+          <button
+            type="button"
+            onClick={copyLink}
+            title="Copy link"
+            className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            <span className="break-all">{url.replace(/^https?:\/\//, '')}</span>
+            {copied ? (
+              <Check className="size-3.5 shrink-0" aria-hidden />
+            ) : (
+              <Copy className="size-3.5 shrink-0" aria-hidden />
+            )}
+            <span className="sr-only">{copied ? 'Copied' : 'Copy link'}</span>
+          </button>
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open audience screen in a new tab"
+            title="Open audience screen in a new tab"
+            className="rounded-md p-1.5 hover:bg-neutral-100 hover:text-neutral-950"
+          >
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        </div>
         <button
           type="button"
           onClick={() => setConfirming(true)}

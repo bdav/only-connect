@@ -18,6 +18,7 @@ const text = (value: string) => ({ kind: 'text' as const, text: value });
 type ConnectionsView = Extract<PublicView, { roundType: 'CONNECTIONS' }>;
 
 const view = (shown: Partial<ConnectionsView> = {}): ConnectionsView => ({
+  finished: false,
   round: 0,
   roundType: 'CONNECTIONS',
   question: 1,
@@ -123,6 +124,45 @@ describe('the audience screen', () => {
         'listitem',
       ),
     ).toHaveTextContent(/Everyone.*8/);
+  });
+
+  describe('once the session is finished', () => {
+    const finished = (scoreboard: PublicView['scoreboard']) =>
+      trpc.sessions.watch.useSubscription.mockReturnValue({
+        status: 'pending',
+        data: { finished: true, scoreboard },
+        error: null,
+      });
+
+    it('shows the final scoreboard, and nothing of the last question', () => {
+      finished([
+        { name: 'Owls', score: 12 },
+        { name: 'Larks', score: 9 },
+      ]);
+      renderAudience();
+
+      expect(
+        screen.getByRole('heading', { name: 'Final scores' }),
+      ).toBeInTheDocument();
+      const scores = within(
+        screen.getByRole('region', { name: 'Scores' }),
+      ).getAllByRole('listitem');
+      expect(scores.map((team) => team.textContent)).toEqual([
+        expect.stringMatching(/Owls.*12/),
+        expect.stringMatching(/Larks.*9/),
+      ]);
+      expect(screen.queryByText(/Question/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('list', { name: 'Clues' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('says the quiz is over in a session from before teams', () => {
+      finished([]);
+      renderAudience();
+
+      expect(screen.getByText(/The quiz is over/)).toBeInTheDocument();
+    });
   });
 
   it('has no controls', () => {

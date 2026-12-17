@@ -39,6 +39,21 @@ const snapshot: Snapshot = {
         },
       ],
     },
+    {
+      type: 'CONNECTIONS',
+      questions: [
+        {
+          id: 'q3',
+          codename: 'Brave Heron',
+          roundType: 'CONNECTIONS',
+          content: {
+            clues: [text('Oak'), text('Ash'), text('Elm'), text('Yew')],
+            connection: 'Trees of three letters',
+            explanation: '',
+          },
+        },
+      ],
+    },
   ],
 };
 
@@ -47,8 +62,7 @@ const teams = [
   { id: 't-larks', name: 'Larks' },
 ];
 
-/** What the audience sees of a Connections question, as these both are. */
-const viewAfter = (...actions: HostAction[]) =>
+const publicViewAfter = (...actions: HostAction[]) =>
   publicView(
     snapshot,
     reduce(
@@ -57,7 +71,14 @@ const viewAfter = (...actions: HostAction[]) =>
       teams,
       actions.map((action) => ({ action, at: 0 })),
     ),
-  ) as Extract<PublicView, { roundType: 'CONNECTIONS' }>;
+  );
+
+/** What the audience sees of a Connections question, as every one here is. */
+const viewAfter = (...actions: HostAction[]) =>
+  publicViewAfter(...actions) as Extract<
+    PublicView,
+    { roundType: 'CONNECTIONS' }
+  >;
 
 /** Everything the view holds, however deep, as one string to search. */
 const everything = (value: unknown) => JSON.stringify(value);
@@ -70,6 +91,7 @@ describe('publicView', () => {
     const view = viewAfter();
 
     expect(view).toEqual({
+      finished: false,
       round: 0,
       roundType: 'CONNECTIONS',
       question: 0,
@@ -146,6 +168,53 @@ describe('publicView', () => {
     expect(view).toMatchObject({ question: 1, clues: [], connection: null });
     expect(everything(view)).not.toContain('Mercury');
     expect(everything(view)).not.toContain('Red');
+  });
+
+  it('follows play across rounds and back, showing again only what was out', () => {
+    const skip: HostAction = { type: 'SKIP_QUESTION' };
+    const next: HostAction = { type: 'NEXT_QUESTION' };
+
+    const ahead = viewAfter(revealClue, revealClue, skip, next, revealClue);
+    expect(ahead).toMatchObject({
+      round: 1,
+      question: 0,
+      questionsInRound: 1,
+      clues: [text('Oak')],
+    });
+    expect(everything(ahead)).not.toContain('Mercury');
+    expect(everything(ahead)).not.toContain('SKIPPED');
+
+    const back = viewAfter(revealClue, revealClue, skip, next, revealClue, {
+      type: 'GO_TO_QUESTION',
+      round: 0,
+      question: 0,
+    });
+    expect(back).toMatchObject({
+      round: 0,
+      question: 0,
+      clues: [text('Mercury'), text('Venus')],
+      connection: null,
+    });
+    for (const hidden of ['Earth', 'Rocky', 'Oak']) {
+      expect(everything(back)).not.toContain(hidden);
+    }
+  });
+
+  it('shows only the final scoreboard once finished', () => {
+    expect(
+      publicViewAfter(
+        revealClue,
+        { type: 'JUDGE_ANSWER', teamId: 't-larks', correct: true },
+        { type: 'START_TIMER' },
+        { type: 'FINISH' },
+      ),
+    ).toEqual({
+      finished: true,
+      scoreboard: [
+        { name: 'Owls', score: 0 },
+        { name: 'Larks', score: 5 },
+      ],
+    });
   });
 
   it("shows each team's score, in order, and nothing else of judging", () => {

@@ -15,6 +15,7 @@ import {
 import {
   appendAction,
   followSession,
+  listSessions,
   readSession,
   saveAudienceIdentifier,
 } from '../actionLog.js';
@@ -151,6 +152,29 @@ export const sessionsRouter = router({
         gameId: game?.id ?? null,
         gameName: game?.name ?? null,
       };
+    }),
+
+  /**
+   * One of the author's games' sessions, newest first, as the game page
+   * lists them: each one's status, when it was played, and its scores.
+   */
+  list: protectedProcedure
+    .input(z.object({ gameId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const game = await ctx.prisma.game.findFirst({
+        where: { id: input.gameId, ownerId: ctx.user.id },
+        select: { id: true },
+      });
+      if (!game) noSuchGame();
+
+      const sessions = await listSessions(ctx.prisma, {
+        gameId: game.id,
+        hostId: ctx.user.id,
+      });
+      return sessions.map(({ state, ...session }) => ({
+        ...session,
+        teams: state.teams.map(({ name, score }) => ({ name, score })),
+      }));
     }),
 
   /**

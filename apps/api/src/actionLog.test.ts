@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Prisma, type PrismaClient } from '@prisma/client';
-import { InvalidActionError } from 'game';
+import { currentPlay, InvalidActionError, type PlayState } from 'game';
 import {
   appendAction,
   followSession,
@@ -81,6 +81,11 @@ async function startedSession() {
 
 const revealClue = { type: 'REVEAL_CLUE' } as const;
 
+/** A state on the game's only question, with what's out of it. */
+const outSoFar = (play: Partial<PlayState<'CONNECTIONS'>>) => ({
+  progress: [[{ play }]],
+});
+
 describe('appending an action', () => {
   it('saves one the server takes itself, with the state it leads to', async () => {
     const { byServer, byHost } = await startedSession();
@@ -90,7 +95,7 @@ describe('appending an action', () => {
     const saved = await appendAction(prisma, byServer, revealClue);
 
     expect(saved).toMatchObject({
-      state: { play: { cluesRevealed: 1 } },
+      state: outSoFar({ cluesRevealed: 1 }),
       sequence: 1,
     });
     for (const reader of [byServer, byHost]) {
@@ -120,7 +125,7 @@ describe('appending an action', () => {
     expect(saved).toMatchObject(
       [1, 2, 3, 4].map((nth) => ({
         sequence: nth,
-        state: { play: { cluesRevealed: nth } },
+        state: outSoFar({ cluesRevealed: nth }),
       })),
     );
     expect(refused).toEqual([
@@ -128,7 +133,7 @@ describe('appending an action', () => {
       expect.any(InvalidActionError),
     ]);
     expect(await readSession(prisma, byHost)).toMatchObject({
-      state: { play: { cluesRevealed: 4 } },
+      state: outSoFar({ cluesRevealed: 4 }),
       sequence: 4,
     });
   });
@@ -153,7 +158,7 @@ describe('appending an action', () => {
 
     // The first change heard is the one that was saved
     expect((await nextChange()).changed).toMatchObject({
-      state: { play: { cluesRevealed: 0, connectionRevealed: true } },
+      state: outSoFar({ cluesRevealed: 0, connectionRevealed: true }),
       sequence: 1,
     });
   });
@@ -185,7 +190,9 @@ describe('following a session', () => {
     const sequences = followed.map(({ sequence }) => sequence);
     expect(sequences[0]).toBe(2);
     expect(sequences).toEqual([...sequences].sort());
-    expect(followed.at(-1)!.state.play).toMatchObject({ cluesRevealed: 3 });
+    expect(currentPlay(followed.at(-1)!.state)).toMatchObject({
+      cluesRevealed: 3,
+    });
   });
 
   it('tells of a new Audience Identifier, apart from the state', async () => {

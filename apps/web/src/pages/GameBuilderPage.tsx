@@ -11,6 +11,8 @@ import {
   type SupportedRoundType,
 } from 'game';
 import { type BankQuestion, BankPicker } from '@/components/BankPicker';
+import { GameSessions } from '@/components/GameSessions';
+import { ModalDialog } from '@/components/ModalDialog';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { SlideOpen } from '@/components/SlideOpen';
@@ -114,6 +116,8 @@ function Builder({
   const save = trpc.games.save.useMutation();
   const createQuestion = trpc.questions.create.useMutation();
   const startSession = trpc.sessions.start.useMutation();
+  // Not cached once left, as playing one changes what it says
+  const sessions = trpc.sessions.list.useQuery({ gameId: id }, { gcTime: 0 });
   const [startFailure, setStartFailure] = useState<string | null>(null);
   const [settingUpTeams, setSettingUpTeams] = useState(false);
   // From the save before it until the presenter opens, so it starts once
@@ -298,25 +302,44 @@ function Builder({
         <SaveIndicator status={status} refusal={refusal} />
         <button
           type="button"
-          onClick={() => setSettingUpTeams((open) => !open)}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            setStartFailure(null);
+            setSettingUpTeams(true);
+          }}
           disabled={!canStart || starting}
-          aria-expanded={settingUpTeams}
+          aria-haspopup="dialog"
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
           Start session
         </button>
       </div>
-      {settingUpTeams && canStart && (
-        <TeamSetup
-          onStart={(teams) => void start(teams)}
-          onCancel={() => setSettingUpTeams(false)}
-          starting={starting}
-        />
-      )}
-      {startFailure && (
-        <p role="alert" className="mt-1 text-sm text-red-700">
-          {startFailure}
-        </p>
+      {/* Whatever canStart becomes, so nothing typed or said in it is lost */}
+      {settingUpTeams && (
+        <ModalDialog
+          title="Start a session"
+          onClose={() => setSettingUpTeams(false)}
+          busy={starting}
+        >
+          {/* Once the sessions are known: it starts from the latest's teams */}
+          {sessions.isPending ? (
+            <p className="mt-4 text-neutral-600">Loading…</p>
+          ) : (
+            <TeamSetup
+              lastTeams={
+                sessions.data?.[0]?.teams.map((team) => team.name) ?? []
+              }
+              onStart={(teams) => void start(teams)}
+              onCancel={() => setSettingUpTeams(false)}
+              starting={starting}
+            />
+          )}
+          {startFailure && (
+            <p role="alert" className="mt-3 text-sm text-red-700">
+              {startFailure}
+            </p>
+          )}
+        </ModalDialog>
       )}
       <ReadinessNote
         readiness={readiness}
@@ -481,6 +504,15 @@ function Builder({
           </button>
         ))}
       </div>
+
+      {sessions.isError && (
+        <p className="mt-10 text-sm text-red-700">
+          Couldn&apos;t load this game&apos;s sessions.
+        </p>
+      )}
+      {sessions.data && sessions.data.length > 0 && (
+        <GameSessions sessions={sessions.data} />
+      )}
     </>
   );
 }

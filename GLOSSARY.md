@@ -128,6 +128,14 @@ _Avoid_: Hieroglyph (the show's), icon
 One playthrough, with its own teams, settings, Snapshot, Action Log and result. The model is `GameSession`; login sessions are `AuthSession`, and code never uses an unqualified `Session`.
 _Avoid_: Game (that's the Authored Game), match, playthrough (fine in prose)
 
+**Finished**:
+A session in which nothing more can be done: completed, when every question was reached, or ended early. Until then it's unfinished.
+_Avoid_: Closed, over (fine in UI copy), abandoned
+
+**Skipped**:
+A question play left by skipping it. Left any other way, or returned to and left again, it's completed.
+_Avoid_: Passed, unplayed (one never reached is "not reached")
+
 **Snapshot**:
 The copy of every included question's content, order and rounds that a session takes when it starts. Later edits never change it.
 _Avoid_: Version, copy
