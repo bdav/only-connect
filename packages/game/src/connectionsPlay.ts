@@ -37,6 +37,7 @@ export const connectionsPlay: RoundPlay<
   // The traditional 40 seconds (plan.md §7.2), whatever the game's `timers`
   // setting, as the host starts it by hand until milestone 4 (#10)
   timerMs: 40_000,
+  timerSpans: 'QUESTION',
 
   start: () => ({ cluesRevealed: 0, connectionRevealed: false, verdicts: [] }),
 

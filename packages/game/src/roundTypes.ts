@@ -28,11 +28,12 @@ export type SupportedRoundType = (typeof SUPPORTED_ROUND_TYPES)[number];
 /**
  * The round types a session can play so far: starting one leaves rounds of
  * the others out (`takeSnapshot`). Each needs its entry in `ROUND_PLAY`.
- * Missing Vowels joins with #16, and the Connecting Wall with #18.
+ * The Connecting Wall joins with #18.
  */
 export const SESSION_ROUND_TYPES = [
   'CONNECTIONS',
   'SEQUENCES',
+  'MISSING_VOWELS',
 ] as const satisfies readonly SupportedRoundType[];
 
 export type SessionRoundType = (typeof SESSION_ROUND_TYPES)[number];

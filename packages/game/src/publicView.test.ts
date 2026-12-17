@@ -371,3 +371,118 @@ describe("a Sequence's public view", () => {
     expect(everything(view)).not.toContain('s1');
   });
 });
+
+describe("a Missing Vowels category's public view", () => {
+  const phrases = [
+    { text: 'Mercury', puzzle: 'MRC RY' },
+    { text: 'Venus', puzzle: 'VN S' },
+    { text: 'Jupiter', puzzle: 'JP TR' },
+    { text: 'Saturn', puzzle: 'ST RN' },
+  ];
+  const missingVowels: Snapshot = {
+    rounds: [
+      {
+        type: 'MISSING_VOWELS',
+        questions: [
+          {
+            id: 'mv1',
+            codename: 'Frosty Toucan',
+            roundType: 'MISSING_VOWELS',
+            content: {
+              category: 'Planets',
+              phrases,
+              explanation: 'Gas giants and rocky ones',
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const categoryAfter = (...actions: HostAction[]) =>
+    publicView(
+      missingVowels,
+      reduce(
+        missingVowels,
+        CUSTOM_DEFAULT_SETTINGS,
+        teams.slice(0, 1),
+        actions.map((action, index) => ({
+          action,
+          at: 0,
+          sequence: index + 1,
+        })),
+      ),
+    ) as Extract<PublicView, { roundType: 'MISSING_VOWELS' }>;
+
+  const nextPhrase: HostAction = { type: 'NEXT_PHRASE' };
+  const revealPhrase: HostAction = { type: 'REVEAL_PHRASE' };
+
+  const noneOf = (view: PublicView, texts: string[]) => {
+    for (const hidden of texts) expect(everything(view)).not.toContain(hidden);
+  };
+
+  it('shows only the category as it opens, and how many phrases it has', () => {
+    const view = categoryAfter();
+
+    expect(view).toEqual({
+      finished: false,
+      round: 0,
+      roundType: 'MISSING_VOWELS',
+      question: 0,
+      questionsInRound: 1,
+      category: 'Planets',
+      phraseCount: 4,
+      current: null,
+      scoreboard: [{ name: 'Owls', score: 0 }],
+      timer: null,
+    });
+    noneOf(
+      view,
+      phrases.flatMap(({ text, puzzle }) => [text, puzzle]),
+    );
+  });
+
+  it('holds the current puzzle and which it is, but never its phrase until revealed, or a future puzzle', () => {
+    const view = categoryAfter(nextPhrase, nextPhrase);
+
+    expect(view.current).toEqual({ number: 2, puzzle: 'VN S', phrase: null });
+    noneOf(view, ['Venus', 'JP TR', 'Jupiter', 'ST RN', 'Saturn']);
+  });
+
+  it('holds the phrase once revealed, and not once hidden again', () => {
+    expect(categoryAfter(nextPhrase, revealPhrase).current).toEqual({
+      number: 1,
+      puzzle: 'MRC RY',
+      phrase: 'Mercury',
+    });
+    const hidden = categoryAfter(nextPhrase, revealPhrase, {
+      type: 'HIDE_PHRASE',
+    });
+    expect(hidden.current?.phrase).toBeNull();
+    noneOf(hidden, ['Mercury']);
+  });
+
+  it('never holds an earlier puzzle or phrase once play moves on', () => {
+    const view = categoryAfter(nextPhrase, revealPhrase, nextPhrase);
+
+    expect(view.current).toEqual({ number: 2, puzzle: 'VN S', phrase: null });
+    noneOf(view, ['MRC RY', 'Mercury', 'Venus', 'JP TR', 'ST RN']);
+  });
+
+  it('never holds the explanation or the codename, whatever is out', () => {
+    const view = categoryAfter(
+      nextPhrase,
+      nextPhrase,
+      nextPhrase,
+      nextPhrase,
+      revealPhrase,
+    );
+
+    expect(view.current).toEqual({
+      number: 4,
+      puzzle: 'ST RN',
+      phrase: 'Saturn',
+    });
+    noneOf(view, ['Gas giants', 'Frosty', 'mv1']);
+  });
+});

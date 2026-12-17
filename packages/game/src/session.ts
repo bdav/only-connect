@@ -12,6 +12,7 @@ import {
 import {
   playSteps,
   playTimerMs,
+  playTimerSpans,
   startPlay,
   takeInPlay,
   type PlayState,
@@ -79,7 +80,8 @@ export type SessionState = {
   decisions: ScoringDecision[];
   /**
    * The current question's timer, waiting in full until the host starts it.
-   * One for each visit: a question returned to gets a fresh one
+   * One for each visit: a question returned to gets a fresh one, unless its
+   * round type's runs for the whole round (`arriveAt`)
    */
   timer: Timer;
   /** Whether the audience sees it: from its start until play moves on */
@@ -88,12 +90,25 @@ export type SessionState = {
   result: SessionResult | null;
 };
 
-/** Play arriving at a question, whose timer starts afresh, hidden. */
-function arriveAt(snapshot: Snapshot, place: QuestionPlace) {
+/**
+ * Play arriving at a question, from the state it leaves, if any. Its timer
+ * starts afresh, hidden, unless its round type's timer covers the whole
+ * round and play comes from within it, when it carries on as it was.
+ */
+function arriveAt(
+  snapshot: Snapshot,
+  place: QuestionPlace,
+  from?: SessionState,
+): Pick<SessionState, 'round' | 'question' | 'timer' | 'timerShown'> {
+  const { round, question } = place;
   const { roundType } = questionAt(snapshot, place);
+  if (from?.round === round && playTimerSpans(roundType) === 'ROUND') {
+    const { timer, timerShown } = from;
+    return { round, question, timer, timerShown };
+  }
   return {
-    round: place.round,
-    question: place.question,
+    round,
+    question,
     timer: newTimer(playTimerMs(roundType)),
     timerShown: false,
   };
@@ -174,7 +189,7 @@ function moveTo(
   return {
     ...state,
     progress: withCurrent(state, { left }),
-    ...arriveAt(snapshot, place),
+    ...arriveAt(snapshot, place, state),
   };
 }
 

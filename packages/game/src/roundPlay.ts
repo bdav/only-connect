@@ -1,5 +1,6 @@
 import { connectionsPlay } from './connectionsPlay.js';
 import { type PlayAction } from './hostActions.js';
+import { missingVowelsPlay } from './missingVowelsPlay.js';
 import { type QuestionContent } from './roundContent.js';
 import { type SessionRoundType } from './roundTypes.js';
 import { type GameSettings } from './settings.js';
@@ -17,6 +18,12 @@ export type Verdict = { teamId: string; correct: boolean; points: number };
 export type RoundPlay<Content, Play extends object, View extends object> = {
   /** What a question's timer counts down from, in ms */
   timerMs: number;
+  /**
+   * What one timer covers: each visit to a question, or the whole round,
+   * carrying on from one question to the next within it and starting afresh
+   * only as play arrives at the round from another
+   */
+  timerSpans: 'QUESTION' | 'ROUND';
   /** A question's play as it opens, with nothing revealed */
   start: () => Play;
   /**
@@ -42,11 +49,12 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
 /**
  * Each round type a session can play (`SESSION_ROUND_TYPES`), which the
  * reducer and the Public View go through, so neither names a round type, as
- * `ROUND_CONTENT` is for writing one. #16 and #18 each add their own.
+ * `ROUND_CONTENT` is for writing one. #18 adds the Connecting Wall's.
  */
 export const ROUND_PLAY = {
   CONNECTIONS: connectionsPlay,
   SEQUENCES: sequencesPlay,
+  MISSING_VOWELS: missingVowelsPlay,
 } as const satisfies Record<SessionRoundType, unknown>;
 
 /** How far a question has got, by its round type. */
@@ -86,6 +94,11 @@ export function startPlay(roundType: SessionRoundType): PlayState {
 /** What a question's timer counts down from, in ms, for its round type. */
 export function playTimerMs(roundType: SessionRoundType): number {
   return playOf(roundType).timerMs;
+}
+
+/** What one timer covers in a round of this type. */
+export function playTimerSpans(roundType: SessionRoundType) {
+  return playOf(roundType).timerSpans;
 }
 
 /** The steps of a question's play that the main button offers, in order. */
