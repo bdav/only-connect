@@ -41,6 +41,16 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   }),
   /** Lays out the groups not found, ending play on the tiles */
   z.object({ type: z.literal('SHOW_SOLUTION') }),
+  /**
+   * The playing team's connection for a wall's group, by its place in the
+   * wall's content, judged right or wrong, which reveals it too
+   */
+  z.object({
+    type: z.literal('JUDGE_CONNECTION'),
+    teamId: z.string().max(100),
+    group: z.number().int().min(0).max(3),
+    correct: z.boolean(),
+  }),
   /** Moves to the one after it, into the next round at a round's end */
   z.object({ type: z.literal('NEXT_QUESTION') }),
   /** Moves to any question, by its round and place in it, from 0 */
@@ -164,6 +174,7 @@ export type PlayAction = Extract<
       | 'SELECT_TILE'
       | 'DESELECT_TILE'
       | 'SHOW_SOLUTION'
+      | 'JUDGE_CONNECTION'
       | 'JUDGE_ANSWER';
   }
 >;

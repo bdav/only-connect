@@ -641,7 +641,7 @@ describe("a Connecting Wall's public view", () => {
     expect(view.tiles).toEqual([]);
   });
 
-  it('holds each connection only once revealed, and never an explanation', () => {
+  it('holds each connection only once judged, which reveals it, and never an explanation', () => {
     const solved = [
       larksPlay,
       showWall,
@@ -649,7 +649,12 @@ describe("a Connecting Wall's public view", () => {
       ...groupAt(1),
       ...groupAt(0),
     ];
-    const view = wallAfter(...solved, { type: 'REVEAL_CONNECTION' });
+    const view = wallAfter(...solved, {
+      type: 'JUDGE_CONNECTION',
+      teamId: 't-larks',
+      group: 3,
+      correct: false,
+    });
     expect(view.groups.map(({ connection }) => connection)).toEqual([
       'Cheeses',
       null,

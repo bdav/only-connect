@@ -10,6 +10,7 @@ import {
   type StateAction,
 } from './hostActions.js';
 import {
+  playAfterVoided,
   playAtTimeUp,
   playWaits,
   playSteps,
@@ -462,23 +463,31 @@ export function nextAction(
   );
 }
 
-/** Every kind of scoring decision, which are the actions undo can void. */
-const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
+/**
+ * Every action that makes a scoring decision, which are the actions undo can
+ * void: a judgement, of an answer or a wall's connection, an award or a
+ * correction.
+ */
+const SCORING_DECISIONS: Record<
+  ScoringDecision['type'] | 'JUDGE_CONNECTION',
+  true
+> = {
   JUDGE_ANSWER: true,
+  JUDGE_CONNECTION: true,
   AWARD_POINTS: true,
   CORRECT_SCORE: true,
 };
 
 /**
- * The log's actions that still count: each undo voids the latest scoring
- * decision before it not already voided, which it names, even from an earlier
- * question.
+ * The log's actions, each undo marking the latest scoring decision before
+ * it not already voided, which it names, even from an earlier question.
  */
 function withoutVoided(log: LoggedAction[]) {
   const counting: {
     action: AppliedAction;
     at: number;
     sequence: number;
+    voided?: true;
   }[] = [];
   let lastSavedAt: number | undefined;
   for (const { action, at: taken, sequence } of log) {
@@ -487,10 +496,10 @@ function withoutVoided(log: LoggedAction[]) {
     if (action.type === 'UNDO') {
       if (counting.at(-1)?.action.type === 'FINISH') refuseFinished();
       const latest = counting.findLastIndex(
-        (made) => made.action.type in SCORING_DECISIONS,
+        (made) => !made.voided && made.action.type in SCORING_DECISIONS,
       );
       checkNamesLatest(counting[latest]?.sequence, action);
-      counting.splice(latest, 1);
+      counting[latest] = { ...counting[latest]!, voided: true };
     } else {
       counting.push({ action, at, sequence });
     }
@@ -502,10 +511,12 @@ function withoutVoided(log: LoggedAction[]) {
  * A session's state: its Action Log replayed over its Snapshot, without
  * the actions undo has voided (ADR-0002).
  *
- * Leaving those out never makes a later action invalid: undo voids the
- * latest decision first, so no later one that counts was made with it in
- * force, and reveals, navigation, finishing and the timer don't depend on
- * scores or verdicts.
+ * A voided decision leaves only what its round type's play keeps of it
+ * (`voided`), as a wall's judged connection stays revealed. Voiding never
+ * makes a later action invalid: undo voids the latest decision first, so no
+ * later one that counts was made with it in force, what it showed the room
+ * stays shown, and reveals, navigation, finishing and the timer don't depend
+ * on scores or verdicts.
  * Anything that comes to depend on them, such as another round type's play
  * or milestone 4's steals, must keep this true.
  */
@@ -516,8 +527,26 @@ export function reduce(
   log: LoggedAction[],
 ): SessionState {
   return withoutVoided(log).reduce(
-    (state, { action, at, sequence }) =>
-      applyAction(snapshot, settings, state, action, at, sequence),
+    (state, { action, at, sequence, voided }) =>
+      voided
+        ? afterVoided(snapshot, state, action)
+        : applyAction(snapshot, settings, state, action, at, sequence),
     initialState(snapshot, teams),
   );
+}
+
+/** The state as a voided scoring decision leaves it: as it was, but for play. */
+function afterVoided(
+  snapshot: Snapshot,
+  state: SessionState,
+  action: AppliedAction,
+): SessionState {
+  if (action.type === 'AWARD_POINTS' || action.type === 'CORRECT_SCORE') {
+    return state;
+  }
+  const play = playAfterVoided(
+    currentQuestion(snapshot, state),
+    action as PlayAction,
+  );
+  return { ...state, progress: withCurrent(state, { play }) };
 }

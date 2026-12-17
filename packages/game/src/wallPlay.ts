@@ -50,7 +50,10 @@ type WallPlay = {
 
 /** How many lives a wall gives once 2 groups are found, if it gives any. */
 const LIVES = 3;
-/** A wall solved, all four groups found, scores this much more. */
+/**
+ * A wall's bonus: every group found by its playing team and every connection
+ * named right, scored with the judgement that completes it, for 10 in all
+ */
 const BONUS = 2;
 
 /**
@@ -97,6 +100,20 @@ export function wallTileText(
 ) {
   const { group, clue } = layout[place]!;
   return content.groups[group]!.clues[clue]!.text;
+}
+
+/**
+ * Whether naming this last connection right earns the wall's bonus: every
+ * group found by the playing team, none laid out by Show solution, and every
+ * connection named right, as on the show.
+ */
+function earnsBonus(play: WallPlay, verdicts: { correct: boolean }[]) {
+  return (
+    !play.solutionShown &&
+    play.found.length === 4 &&
+    verdicts.length === 4 &&
+    verdicts.every((verdict) => verdict.correct)
+  );
 }
 
 /** Whether the tiles can still be played. */
@@ -167,14 +184,6 @@ export function wallGroupAsked(
   return rows[play.connectionsRevealed] ?? null;
 }
 
-/** The group being asked, refusing while there's none. */
-function groupAsked(play: WallPlay) {
-  if (wallRows(play).length < 4) refuse('The groups are still being found.');
-  const group = wallGroupAsked(play);
-  if (group === null) refuse('Every connection is already out.');
-  return group;
-}
-
 /** Points for the playing team, as scoring allows, or none. */
 function scoring(
   teamId: string | null,
@@ -223,7 +232,7 @@ function checkFour(
       lives: livesStart ? LIVES : play.lives,
     },
     // The group just found, and the 4th with it once the wall's solved
-    ...scoring(play.teamId, solved ? 1 + 1 + BONUS : 1, settings),
+    ...scoring(play.teamId, solved ? 2 : 1, settings),
     stopsTimer: solved,
   };
 }
@@ -313,45 +322,42 @@ export const wallPlay: RoundPlay<WallContent, WallPlay, WallView, WallTile[]> =
             stopsTimer: true,
           };
         // The playing team names each group's connection in turn, untimed
-        case 'JUDGE_ANSWER': {
-          const group = groupAsked(play);
-          if (action.teamId !== play.teamId) {
+        // Judging a connection reveals it, if it isn't out already, as one
+        // judged and then undone is
+        case 'JUDGE_CONNECTION': {
+          const { teamId, group, correct } = action;
+          if (wallRows(play).length < 4) {
+            refuse('The groups are still being found.');
+          }
+          if (teamId !== play.teamId) {
             refuse('Only the team playing the wall names its connections.');
           }
           if (play.verdicts.some((verdict) => verdict.group === group)) {
             refuse("That team has already named this group's connection.");
           }
-          const { teamId, correct } = action;
+          const revealed = wallRows(play)
+            .slice(0, play.connectionsRevealed)
+            .includes(group);
+          if (!revealed && group !== wallGroupAsked(play)) {
+            refuse('The connections are named in the order of the rows.');
+          }
+          const named = [...play.verdicts, { correct }];
+          const bonus = earnsBonus(play, named) ? BONUS : 0;
           const judged = {
             teamId,
             correct,
-            points: correct && settings.scoring ? 1 : 0,
+            points: correct && settings.scoring ? 1 + bonus : 0,
           };
           return {
             play: {
               ...play,
+              connectionsRevealed:
+                play.connectionsRevealed + (revealed ? 0 : 1),
               verdicts: [...play.verdicts, { ...judged, group }],
             },
             judged,
           };
         }
-        case 'REVEAL_CONNECTION':
-          groupAsked(play);
-          return {
-            play: {
-              ...play,
-              connectionsRevealed: play.connectionsRevealed + 1,
-            },
-          };
-        // The latest out, so the one asked goes back to it
-        case 'HIDE_CONNECTION':
-          if (play.connectionsRevealed === 0) refuse('No connection is out.');
-          return {
-            play: {
-              ...play,
-              connectionsRevealed: play.connectionsRevealed - 1,
-            },
-          };
         default:
           return refuse("That can't be done in a Connecting Wall.");
       }
@@ -365,12 +371,21 @@ export const wallPlay: RoundPlay<WallContent, WallPlay, WallView, WallTile[]> =
         teamId: id,
       })),
       { type: 'SHOW_SOLUTION' },
-      { type: 'REVEAL_CONNECTION' },
     ],
 
-    // The main button offers nothing that would end play on the tiles: the
-    // host shows the solution early from the wall itself
-    waits: inPlay,
+    // The main button offers nothing that would end play on the tiles, or
+    // pass connections by unnamed: the host shows the solution early from
+    // the wall itself, and judges each connection in its row
+    waits: (play) =>
+      inPlay(play) || (wallRows(play).length === 4 && play.verdicts.length < 4),
+
+    // Undo voids a judgement's points, never the connection it revealed
+    voided: ({ play }, action) => {
+      if (action.type !== 'JUDGE_CONNECTION') return play;
+      const out = wallRows(play).slice(0, play.connectionsRevealed);
+      if (out.includes(action.group)) return play;
+      return { ...play, connectionsRevealed: play.connectionsRevealed + 1 };
+    },
 
     // Play on the tiles stops, keeping what's selected
     timeUp: (play) =>

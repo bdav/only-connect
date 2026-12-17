@@ -102,11 +102,15 @@ const selectGroup = (group: number) => placesOf(group).map(select);
 const wrongFour = [0, 1, 2, 3].map(select);
 /** A wrong four from groups 2 and 3, once groups 0 and 1 are found. */
 const wrongOfTheRest = [2, 3, 6, 7].map(select);
-const revealConnection: HostAction = { type: 'REVEAL_CONNECTION' };
-const hideConnection: HostAction = { type: 'HIDE_CONNECTION' };
-const judge = (team: { id: string }, correct: boolean): HostAction => ({
-  type: 'JUDGE_ANSWER',
+/** Judging a team's connection for a group, which reveals it too. */
+const judge = (
+  team: { id: string },
+  group: number,
+  correct: boolean,
+): HostAction => ({
+  type: 'JUDGE_CONNECTION',
   teamId: team.id,
+  group,
   correct,
 });
 
@@ -239,10 +243,10 @@ describe('finding three groups', () => {
     expect(wallPlay(solved).found).toEqual([3, 1, 0, 2]);
   });
 
-  it('scores 1 for each of the four, the fourth included, and 2 more for finding them all', () => {
+  it('scores 1 for each of the four, the fourth included, and no bonus for the groups alone', () => {
     expect(scores(solved)).toEqual([
       ['Owls', 0],
-      ['Larks', 6],
+      ['Larks', 4],
     ]);
   });
 
@@ -405,6 +409,7 @@ describe('showing the solution', () => {
 });
 
 describe("a wall's connections", () => {
+  // Found 3, 1, then 0, which resolves 2: asked in that order
   const solved = [
     larksPlay,
     showWall,
@@ -413,73 +418,64 @@ describe("a wall's connections", () => {
     ...selectGroup(0),
   ];
 
-  it('are asked only once play on the tiles is over and every group laid out', () => {
-    expect(
-      can(play(larksPlay, showWall, ...selectGroup(3)), judge(larks, true)),
-    ).toBe(false);
-    expect(
-      can(play(larksPlay, showWall, ...selectGroup(3)), revealConnection),
-    ).toBe(false);
-    expect(can(play(...solved), judge(larks, true))).toBe(true);
+  it('are judged only once play on the tiles is over and every group laid out', () => {
+    const playing = play(larksPlay, showWall, ...selectGroup(3));
+    expect(can(playing, judge(larks, 3, true))).toBe(false);
+    expect(can(play(...solved), judge(larks, 3, true))).toBe(true);
     const timedOut = playAt(
       [0, larksPlay],
       [0, showWall],
       [150, { type: 'TIME_UP' }],
     );
-    expect(can(timedOut, judge(larks, true))).toBe(false);
+    expect(can(timedOut, judge(larks, 0, true))).toBe(false);
   });
 
-  it('are judged in the order the groups were found, 1 for each named right', () => {
+  it('are revealed as they are judged, right for 1 and wrong for nothing', () => {
     const state = play(
       ...solved,
-      judge(larks, true),
-      revealConnection,
-      judge(larks, false),
-      revealConnection,
-      judge(larks, true),
+      judge(larks, 3, true),
+      judge(larks, 1, false),
     );
+    expect(wallPlay(state).connectionsRevealed).toBe(2);
     expect(wallPlay(state).verdicts).toEqual([
       { group: 3, teamId: larks.id, correct: true, points: 1 },
       { group: 1, teamId: larks.id, correct: false, points: 0 },
-      { group: 0, teamId: larks.id, correct: true, points: 1 },
     ]);
-    expect(wallPlay(state).connectionsRevealed).toBe(2);
     expect(scores(state)).toEqual([
       ['Owls', 0],
-      ['Larks', 8],
+      ['Larks', 5],
     ]);
   });
 
-  it('are judged for the playing team alone, once each', () => {
-    expect(can(play(...solved), judge(owls, true))).toBe(false);
-    expect(can(play(...solved, judge(larks, false)), judge(larks, true))).toBe(
-      false,
-    );
+  it('are judged in the order the rows are laid out, for the playing team alone, once each', () => {
+    expect(can(play(...solved), judge(larks, 0, true))).toBe(false);
+    expect(can(play(...solved), judge(owls, 3, true))).toBe(false);
+    expect(
+      can(play(...solved, judge(larks, 3, false)), judge(larks, 3, true)),
+    ).toBe(false);
   });
 
-  it('are revealed by the main button in turn, then the wall is done', () => {
+  it('can no longer be revealed or hidden apart from judging', () => {
+    const state = play(...solved, judge(larks, 3, true));
+    expect(can(state, { type: 'REVEAL_CONNECTION' })).toBe(false);
+    expect(can(state, { type: 'HIDE_CONNECTION' })).toBe(false);
+    expect(
+      can(state, { type: 'JUDGE_ANSWER', teamId: larks.id, correct: true }),
+    ).toBe(false);
+  });
+
+  it('keep the main button waiting until every one is judged', () => {
     const next = (...actions: HostAction[]) =>
       nextAction(snapshot, competitive, play(...solved, ...actions));
-    expect(next()).toEqual(revealConnection);
-    const all = [
-      revealConnection,
-      revealConnection,
-      revealConnection,
-      revealConnection,
-    ];
-    expect(next(...all)).toEqual({ type: 'NEXT_QUESTION' });
-    expect(can(play(...solved, ...all), judge(larks, true))).toBe(false);
-  });
-
-  it('can hide the latest revealed again', () => {
-    const state = play(
-      ...solved,
-      revealConnection,
-      revealConnection,
-      hideConnection,
-    );
-    expect(wallPlay(state).connectionsRevealed).toBe(1);
-    expect(can(play(...solved), hideConnection)).toBe(false);
+    expect(next(judge(larks, 3, true))).toBeNull();
+    expect(
+      next(
+        judge(larks, 3, true),
+        judge(larks, 1, true),
+        judge(larks, 0, true),
+        judge(larks, 2, true),
+      ),
+    ).toEqual({ type: 'NEXT_QUESTION' });
   });
 
   it('follow the solution shown after those found', () => {
@@ -488,36 +484,147 @@ describe("a wall's connections", () => {
       showWall,
       ...selectGroup(2),
       showSolution,
-      revealConnection,
-      judge(larks, true),
+      judge(larks, 2, true),
+      judge(larks, 0, true),
     );
-    expect(wallPlay(state).verdicts).toEqual([
-      { group: 0, teamId: larks.id, correct: true, points: 1 },
-    ]);
+    expect(wallPlay(state).connectionsRevealed).toBe(2);
+    expect(can(state, judge(larks, 3, true))).toBe(false);
   });
 
   it('score nothing with scoring off', () => {
     const unscored = untimed({ ...competitive, scoring: false });
-    expect(scores(unscored(...solved, judge(larks, true)))).toEqual([
+    expect(scores(unscored(...solved, judge(larks, 3, true)))).toEqual([
       ['Owls', 0],
       ['Larks', 0],
     ]);
   });
+});
 
-  it('can be undone, as scoring decisions, leaving the points for groups found', () => {
-    const judged = play(...solved, judge(larks, true));
-    const decision = judged.decisions.at(-1)!.sequence;
-    const undone = play(...solved, judge(larks, true), {
-      type: 'UNDO',
-      decision,
-    });
-    expect(wallPlay(undone).verdicts).toEqual([]);
-    expect(wallPlay(undone).found).toEqual([3, 1, 0, 2]);
-    expect(scores(undone)).toEqual([
+describe("a wall's bonus", () => {
+  const solved = [
+    larksPlay,
+    showWall,
+    ...selectGroup(3),
+    ...selectGroup(1),
+    ...selectGroup(0),
+  ];
+  const allRight = [3, 1, 0, 2].map((group) => judge(larks, group, true));
+
+  it('scores 2 more with the judgement that names the 4th connection right, once all four groups are found, for 10', () => {
+    const state = play(...solved, ...allRight);
+    expect(state.decisions.at(-1)!.points).toBe(3);
+    expect(scores(state)).toEqual([
+      ['Owls', 0],
+      ['Larks', 10],
+    ]);
+  });
+
+  it('scores nothing more with only 3 connections right', () => {
+    const state = play(
+      ...solved,
+      ...allRight.slice(0, 3),
+      judge(larks, 2, false),
+    );
+    expect(scores(state)).toEqual([
+      ['Owls', 0],
+      ['Larks', 7],
+    ]);
+  });
+
+  it('is never scored for a wall laid out by Show solution', () => {
+    const state = play(
+      larksPlay,
+      showWall,
+      ...selectGroup(3),
+      ...selectGroup(1),
+      showSolution,
+      ...[3, 1, 0, 2].map((group) => judge(larks, group, true)),
+    );
+    expect(scores(state)).toEqual([
       ['Owls', 0],
       ['Larks', 6],
     ]);
-    expect(can(undone, judge(larks, true))).toBe(true);
+  });
+
+  it('goes with the judgement that completed it when that is undone, leaving its connection revealed', () => {
+    const judged = play(...solved, ...allRight);
+    const decision = judged.decisions.at(-1)!.sequence;
+    const undone = play(...solved, ...allRight, { type: 'UNDO', decision });
+    expect(scores(undone)).toEqual([
+      ['Owls', 0],
+      ['Larks', 7],
+    ]);
+    expect(wallPlay(undone).connectionsRevealed).toBe(4);
+    expect(wallPlay(undone).verdicts.map(({ group }) => group)).toEqual([
+      3, 1, 0,
+    ]);
+    // Judged again, as it can be
+    expect(
+      scores(
+        play(
+          ...solved,
+          ...allRight,
+          { type: 'UNDO', decision },
+          judge(larks, 2, true),
+        ),
+      ),
+    ).toEqual([
+      ['Owls', 0],
+      ['Larks', 10],
+    ]);
+  });
+});
+
+describe('undoing a judgement of a connection', () => {
+  const solved = [
+    larksPlay,
+    showWall,
+    ...selectGroup(3),
+    ...selectGroup(1),
+    ...selectGroup(0),
+  ];
+
+  it('voids its points, leaving the connection revealed and the next still asked next', () => {
+    const judged = play(...solved, judge(larks, 3, true));
+    const decision = judged.decisions.at(-1)!.sequence;
+    const undone = play(...solved, judge(larks, 3, true), {
+      type: 'UNDO',
+      decision,
+    });
+    expect(scores(undone)).toEqual([
+      ['Owls', 0],
+      ['Larks', 4],
+    ]);
+    expect(wallPlay(undone).connectionsRevealed).toBe(1);
+    expect(wallPlay(undone).verdicts).toEqual([]);
+    expect(can(undone, judge(larks, 1, true))).toBe(true);
+    // Judged again, it isn't revealed twice
+    const again = play(
+      ...solved,
+      judge(larks, 3, true),
+      { type: 'UNDO', decision },
+      judge(larks, 3, false),
+    );
+    expect(wallPlay(again).connectionsRevealed).toBe(1);
+  });
+
+  it('keeps the reveals of judgements voided in turn, so the replay holds', () => {
+    const both = [...solved, judge(larks, 3, true), judge(larks, 1, true)];
+    const second = play(...both).decisions.at(-1)!.sequence;
+    const first = play(...both).decisions.at(-2)!.sequence;
+    const state = play(
+      ...both,
+      { type: 'UNDO', decision: second },
+      { type: 'UNDO', decision: first },
+    );
+    expect(wallPlay(state).connectionsRevealed).toBe(2);
+    expect(wallPlay(state).verdicts).toEqual([]);
+    expect(scores(state)).toEqual([
+      ['Owls', 0],
+      ['Larks', 4],
+    ]);
+    expect(can(state, judge(larks, 0, true))).toBe(true);
+    expect(can(state, judge(larks, 3, true))).toBe(true);
   });
 });
 

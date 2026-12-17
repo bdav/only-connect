@@ -106,6 +106,15 @@ export type RoundPlay<
    */
   timeUp?: (play: Play) => Play;
   /**
+   * What's left of one of its scoring decisions once undo voids it: what it
+   * showed the room, as judging a wall's connection reveals it, which undo
+   * never takes back. Without it, a voided decision changes nothing
+   */
+  voided?: (
+    question: { content: Content; play: Play; layout: Layout },
+    action: PlayAction,
+  ) => Play;
+  /**
    * Whether the room is playing the question itself, as a wall's tiles are,
    * so the main button waits, offering no step that would end it
    */
@@ -230,6 +239,17 @@ export function playAtTimeUp(play: PlayState): PlayState {
   const { roundType } = play;
   const timeUp = playOf(roundType).timeUp;
   return timeUp ? ({ ...timeUp(play), roundType } as PlayState) : play;
+}
+
+/** A question's play once undo voids one of its scoring decisions. */
+export function playAfterVoided(
+  question: QuestionInPlay,
+  action: PlayAction,
+): PlayState {
+  const { roundType } = question;
+  const voided = playOf(roundType).voided;
+  if (!voided) return question.play;
+  return { ...voided(asTaken(question), action), roundType } as PlayState;
 }
 
 /** The parts of a question in play its round type's functions take. */
