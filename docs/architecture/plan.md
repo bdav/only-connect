@@ -32,11 +32,11 @@ ADR-0002. A Session is an append-only log of host actions, each with a sequence 
 - **Round types**: each is played through its own module, its entry in `ROUND_PLAY`: its question's play state, its own actions and what they do, its steps for the presenter's main button, its timer's length and its part of the Public View. The scores, scoring decisions, undo, navigation and timer are the session's, the same for all of them.
 - **Presenter**: renders from the state the server returns. It never applies actions itself.
 - **Preview**: runs the same reducer in memory in the browser. It never calls the server, so it never saves history or records exposure.
-- **Undo**: an `undo` action voids the latest scoring decision that isn't already voided (a judgement, an award or a score correction). The reducer replays the log without voided actions. Undo can be repeated, reaches back to earlier questions, and leaves reveals and navigation alone. A correction is an action apart from an award, adding or taking away 1 to 100 points, so statistics can tell fixes from bonus points; a score may go below zero.
+- **Undo**: an `undo` action voids the latest scoring decision that isn't already voided (a judgement, an award or a score correction). The reducer replays the log without voided actions. Undo can be repeated, reaches back to earlier questions, and leaves reveals and navigation alone. Once the session is finished nothing more is taken, undo included. A correction is an action apart from an award, adding or taking away 1 to 100 points, so statistics can tell fixes from bonus points; a score may go below zero.
 - **Statistics**: worked out from the log afterwards (clues revealed, time to answer, points). Their definitions can change without migrating data.
 - **Testing**: the reducer is where TDD pays off most, with a test for each rule.
 
-Actions include, for example: choose a question (by symbol or in order), reveal the next clue, hide the latest clue or the connection again, judge an answer for a team, open a steal, reveal the answer, award or correct points, undo, start, pause, reset or set the timer, toggle a wall tile, advance to the next Missing Vowels phrase, skip, go to a question, play, pause or seek audio, enlarge an image, set the sound source, pause after interruption, and finish. Hiding takes back a reveal, as after a misclick; once an answer has been judged, hiding a clue leaves the points it scored, which are fixed by the clues showing as it's judged. Within a question each team is judged at most once, and once one is right, no more; judging never reveals the connection, and awarding points by hand is always allowed.
+Actions include, for example: choose a question (by symbol or in order), reveal the next clue, hide the latest clue or the connection again, judge an answer for a team, open a steal, reveal the answer, award or correct points, undo, start, pause, reset or set the timer, toggle a wall tile, advance to the next Missing Vowels phrase, skip, go to a question, play, pause or seek audio, enlarge an image, set the sound source, pause after interruption, and finish. Hiding takes back a reveal, as after a misclick; once an answer has been judged, hiding a clue leaves the points it scored, which are fixed by the clues showing as it's judged. The state keeps every question's play, so going back to one shows what the room has already seen, revealing and hiding nothing; its timer starts afresh. Leaving a question, by the next question, going to another or finishing, completes it, and skipping marks it skipped; one skipped, returned to and left counts as completed. Skipping is refused on the last question, with none to move on to. A finished session is completed when every question was reached, else ended early. None of this depends on scores or verdicts. Within a question each team is judged at most once, and once one is right, no more; judging never reveals the connection, and awarding points by hand is always allowed.
 
 ## 4. Live sync and the audience screen
 
@@ -51,7 +51,7 @@ ADR-0001.
 
 ### Audience Identifier
 
-Each session has a memorable **Audience Identifier**, such as `disgruntled-flamingo`, made by the codename generator (§6.3). It's unique among unfinished sessions and can be reused once a session finishes. The audience URL is `/watch/<identifier>`. It ignores capitals and treats spaces as hyphens, so "Disgruntled Flamingo" typed on a TV remote works. The presenter view shows it in large type with a QR code. The host can regenerate it, which cuts off old links. After the session finishes, the link shows the final scoreboard. Security here is light by choice: a guessed identifier shows only what the room can already see.
+Each session has a memorable **Audience Identifier**, such as `disgruntled-flamingo`, made by the codename generator (§6.3). It's unique among all sessions, so a finished one's link keeps showing its final scoreboard (reusing them is parked, §15). The audience URL is `/watch/<identifier>`. It ignores capitals and treats spaces as hyphens, so "Disgruntled Flamingo" typed on a TV remote works. The presenter view shows it in large type with a QR code. The host can regenerate it, which cuts off old links. After the session finishes, the link shows the final scoreboard. Security here is light by choice: a guessed identifier shows only what the room can already see.
 
 An author can have any number of unfinished sessions, each with its own identifier. Phase 2 can reuse the identifier as the one players type to join a live game.
 
@@ -83,7 +83,7 @@ Planned Prisma models; the schema in `prisma/schema.prisma` becomes the truth on
 - **`Game`**: owner, name, `ruleset` (`CLASSIC` or `CUSTOM`), default `settings` (JSON), `archivedAt`.
 - **`Round`**: game, position, `type` (one of the four round types, or `MIXED` in Custom games), optional display name.
 - **`RoundEntry`**: round, position, and the question it refers to. Deleting a question leaves the entry with no question: a visible "removed question" slot (§7.4).
-- **`GameSession`**: owner, the game it was started from (none for a casual list made in the bank, or once the game is deleted), the game's name as it started (so History keeps it after the game is deleted, §7.4), `audienceIdentifier`, `ruleset`, `settings`, `snapshot` (JSON, §5.1), cached `state` (JSON), `soundSource`, status (`UNFINISHED` or `FINISHED`, and whether it was completed or ended early), `startedAt`, `finishedAt`.
+- **`GameSession`**: owner, the game it was started from (none for a casual list made in the bank, or once the game is deleted), the game's name as it started (so History keeps it after the game is deleted, §7.4), `audienceIdentifier`, `ruleset`, `settings`, `snapshot` (JSON, §5.1), cached `state` (JSON), `soundSource`, `status` (`UNFINISHED`, `COMPLETED` or `ENDED_EARLY`), `startedAt`, `finishedAt`. The status and `finishedAt` are saved from the state, with the action that finishes it.
 - **`SessionAction`**: session, sequence number, type, payload (JSON), timestamp. Which actions an undo voids isn't stored: replaying the log works it out.
 - **`SessionTeam`** and **`SessionParticipant`**: a session's teams by name and order, and the tracked players on each.
 - **`PlayerProfile`**: a name, who created it, and `mergedIntoId` after a merge (§11).
@@ -223,7 +223,7 @@ Questions and games are put away the same way. Archiving is the everyday action:
 
 ## 9. Navigation
 
-Home is **My Games**, with Create Game and Play actions, each game's draft or ready status and an Archived view, plus links to My Question Bank and Play History. The admin area is separate, at `/admin`. History lists unfinished and finished sessions; an unfinished one can be resumed, and any game can be played again as a new session.
+Home is **My Games**, with Create Game and Play actions, each game's draft or ready status and an Archived view, plus links to My Question Bank and Play History. The admin area is separate, at `/admin`. Each game's page lists its own sessions, unfinished and finished, with their teams and scores: an unfinished one can be resumed, a finished one opened for its final scores, and the game played again as a new session, its team setup filled in from the latest one's. History (milestone 8) lists every game's.
 
 ## 10. Access and the admin area
 
@@ -282,6 +282,7 @@ Not built in Phase 1. What Phase 1 must leave room for is noted.
 - **Phase 2: spoiler-free presenter.** The Public View is already worked out on the server; a spoiler-free presenter is another projection of the same state.
 - **Phase 2: phone buzzers.** The SSE relay can carry buzzes, and the reducer takes "a team answered" as an action whoever reports it.
 - **Public release: import, export and sharing**, anonymous use with local storage, and original licensed branding. Theme assets are already original.
+- **Reusing Audience Identifiers** once a session finishes, if they ever run short. It needs a partial unique index over unfinished sessions, written by hand in a migration as Prisma has none, and `sessions.watch` to choose between an unfinished session and finished ones at the same link. Until then a finished session keeps its own.
 - **Future: paid accounts and cloud storage.** No commitment.
 
 ## 16. The PRD's open decisions
