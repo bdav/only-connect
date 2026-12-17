@@ -70,6 +70,8 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
 **Waiting on design or triage**, outside the order until a session gives them a slot:
 
 - #26 Show the question bank in separate tables per question type (for milestone 5's breakdown)
+- #32 Send feedback from the app as a GitHub issue
+- #33 Walk a new author through the app at their first sign-in (once the UI settles, probably after milestone 9)
 
 Work planned and deliberately not being built is listed under Parked in `docs/architecture/plan.md` §15.
 
