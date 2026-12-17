@@ -594,6 +594,37 @@ describe('PresenterPage', () => {
       expect(dialog).not.toBeInTheDocument();
     });
 
+    it("can't be asked for while another action is being saved, whose failure it would hide", async () => {
+      let fail = () => {};
+      act.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('Failed to fetch'));
+        }),
+      );
+      const user = await renderPresenter();
+
+      await user.click(main('Reveal clue 1'));
+      expect(main('End session early')).toBeDisabled();
+      await settle(async () => fail());
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(main('End session early')).toBeEnabled();
+    });
+
+    it('leaves the focus on the button that asked, for the dialog to give back', async () => {
+      await renderPresenter();
+
+      // As in Safari, where clicking a button doesn't focus it
+      fireEvent.click(main('End session early'));
+      expect(main('End session early')).toHaveFocus();
+
+      cleanup();
+      showing(after(next, next, ...everythingOut));
+      await renderPresenter();
+      fireEvent.click(main('Finish'));
+      expect(main('Finish')).toHaveFocus();
+    });
+
     it("doesn't repeat in the dialog why an earlier action failed", async () => {
       act.mockRejectedValueOnce(new Error('Failed to fetch'));
       const user = await renderPresenter();

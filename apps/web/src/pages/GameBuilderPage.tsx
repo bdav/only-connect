@@ -302,7 +302,8 @@ function Builder({
         <SaveIndicator status={status} refusal={refusal} />
         <button
           type="button"
-          onClick={() => {
+          onClick={(event) => {
+            event.currentTarget.focus();
             setStartFailure(null);
             setSettingUpTeams(true);
           }}

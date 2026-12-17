@@ -149,8 +149,14 @@ function Presenter({ session }: { session: PresenterSession }) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setConfirmingFinish(true)}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setConfirmingFinish(true);
+            }}
+            // Or the dialog would hide why that action failed, and couldn't
+            // be closed until it was saved
+            disabled={saving}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 disabled:opacity-40"
           >
             <Flag className="size-4" aria-hidden />
             {endsEarly ? 'End session early' : 'Finish session'}
@@ -189,11 +195,13 @@ function Presenter({ session }: { session: PresenterSession }) {
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={(event) => {
                 // Asked about first, as it can't be undone and stands where
                 // the last reveal's button just was
-                if (step?.type === 'FINISH') setConfirmingFinish(true);
-                else if (step) void take(step);
+                if (step?.type === 'FINISH') {
+                  event.currentTarget.focus();
+                  setConfirmingFinish(true);
+                } else if (step) void take(step);
               }}
               disabled={!step || saving}
               className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"

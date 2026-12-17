@@ -3,8 +3,9 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 /**
  * A dialog over the page, which can't be used until it closes; rendering it
  * opens it. The browser moves focus into it, and back to where it was once
- * it's gone. Escape and a press on the backdrop ask to close it, except while
- * it's `busy`.
+ * it's gone: whatever opens it takes the focus first, as Safari doesn't focus
+ * a button that's clicked. Escape and a press on the backdrop ask to close it,
+ * except while it's `busy`.
  */
 export function ModalDialog({
   title,

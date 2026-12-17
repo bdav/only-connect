@@ -449,6 +449,16 @@ describe('GameBuilderPage', () => {
       expect(dialog()).toBeInTheDocument();
     });
 
+    it('leaves the focus on Start session, for the dialog to give back', () => {
+      renderBuilder();
+      const start = screen.getByRole('button', { name: 'Start session' });
+
+      // As in Safari, where clicking a button doesn't focus it
+      fireEvent.click(start);
+
+      expect(start).toHaveFocus();
+    });
+
     it('closes on Escape', async () => {
       await openSetup();
 
