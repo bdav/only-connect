@@ -282,7 +282,10 @@ describe('a game holding a question converted since', () => {
       },
     ];
     await callerFor(author).games.save({ id, name: 'Pub Quiz', rounds });
-    await callerFor(author).questions.convert({ id: converted.id });
+    await callerFor(author).questions.convert({
+      id: converted.id,
+      from: 'CONNECTIONS',
+    });
     return { games: callerFor(author).games, id, kept, converted, rounds };
   }
 

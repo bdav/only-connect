@@ -1261,7 +1261,10 @@ describe("a session's snapshot", () => {
     const sessions = callerFor(author).sessions;
     const before = await sessions.start({ gameId, ...twoTeams });
 
-    await callerFor(author).questions.convert({ id: converted.id });
+    await callerFor(author).questions.convert({
+      id: converted.id,
+      from: 'CONNECTIONS',
+    });
     const after = await sessions.start({ gameId, ...twoTeams });
 
     const questionsOf = async (id: string) =>

@@ -4,6 +4,7 @@ import {
   DIFFICULTIES,
   SUPPORTED_ROUND_TYPES,
   convertQuestion,
+  convertsTo,
   emptyContent,
   isPlayable,
   makeCodename,
@@ -173,14 +174,18 @@ export const questionsRouter = router({
 
   /**
    * Turns a Connections question into a Sequence, or a Sequence into
-   * Connections, in place, by the engine's `convertQuestion`: it keeps its
+   * Connections, in place, once however often it's sent, by the engine's `convertQuestion`: it keeps its
    * id, codename, difficulty and explanation, and its title and whether
    * it's Ready are worked out again. Games holding it keep it where it is,
    * now out of place; sessions keep their own Snapshot. Other round types
    * don't convert.
    */
   convert: protectedProcedure
-    .input(z.object({ id: z.string() }))
+    .input(
+      // The type it's converted from, so sending it again, as when a reply
+      // is lost, can't convert it back
+      z.object({ id: z.string(), from: z.enum(SUPPORTED_ROUND_TYPES) }),
+    )
     .mutation(({ ctx, input }) =>
       ctx.prisma.$transaction(async (tx) => {
         // Writing to it first locks it, so a save can't land in between
@@ -193,6 +198,13 @@ export const questionsRouter = router({
           where: { id: input.id },
           select: forEditor,
         });
+        if (question.roundType !== input.from) {
+          // Converted already, as the author asked
+          if (question.roundType === convertsTo(input.from)) {
+            return typed(question);
+          }
+          refuseWrongType();
+        }
         const converted = convertQuestion(typed(question));
         if (!converted) {
           throw new TRPCError({

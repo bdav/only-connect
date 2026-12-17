@@ -20,6 +20,7 @@ vi.mock('@/lib/trpc', () => ({ trpc }));
 const saveQuestion = vi.fn();
 const convertQuestion = vi.fn();
 const setQuestionData = vi.fn();
+const cancelQuestion = vi.fn();
 
 const missingVowels = (content: object) => ({
   isPending: false,
@@ -46,7 +47,7 @@ beforeEach(() => {
   saveQuestion.mockResolvedValue({ playable: false });
   trpc.useUtils.mockReturnValue({
     questions: {
-      get: { setData: setQuestionData },
+      get: { setData: setQuestionData, cancel: cancelQuestion },
       list: { invalidate: vi.fn() },
       gamesHolding: { invalidate: vi.fn() },
     },
@@ -1014,7 +1015,10 @@ describe('converting between Connections and Sequences', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Change' }));
     renderAgain();
 
-    expect(convertQuestion).toHaveBeenCalledWith({ id: 'q-1' });
+    expect(convertQuestion).toHaveBeenCalledWith({
+      id: 'q-1',
+      from: 'CONNECTIONS',
+    });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '4th item' })).toHaveValue(
       'Mars',
@@ -1031,6 +1035,20 @@ describe('converting between Connections and Sequences', () => {
     // What it holds now is the server's, so there's nothing more to save
     await autosave();
     expect(saveQuestion).not.toHaveBeenCalled();
+  });
+
+  it('drops a reading of the question already under way, which would bring back its old type', async () => {
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(cancelQuestion).toHaveBeenCalledWith({ id: 'q-1' });
+    const lastWrite = setQuestionData.mock.invocationCallOrder.at(-1)!;
+    expect(cancelQuestion.mock.invocationCallOrder[0]).toBeLessThan(lastWrite);
+    expect(setQuestionData).toHaveBeenLastCalledWith({ id: 'q-1' }, asSequence);
   });
 
   it('says when no game holds it', async () => {

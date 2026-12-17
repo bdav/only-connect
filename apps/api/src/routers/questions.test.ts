@@ -531,7 +531,7 @@ describe('converting a question', () => {
       await makeAuthor(),
     );
 
-    const converted = await questions.convert({ id });
+    const converted = await questions.convert({ id, from: 'CONNECTIONS' });
 
     const sequence = {
       id,
@@ -554,7 +554,7 @@ describe('converting a question', () => {
       playable: true,
     });
 
-    await questions.convert({ id });
+    await questions.convert({ id, from: 'SEQUENCES' });
     expect(await questions.get({ id })).toEqual({
       id,
       codename,
@@ -563,6 +563,16 @@ describe('converting a question', () => {
       playable: true,
       content: planets,
     });
+  });
+
+  it('converts once however often it is sent, as when a reply is lost and the author tries again', async () => {
+    const { id, questions } = await makeConnections(await makeAuthor());
+    const converted = await questions.convert({ id, from: 'CONNECTIONS' });
+
+    expect(await questions.convert({ id, from: 'CONNECTIONS' })).toEqual(
+      converted,
+    );
+    expect(await questions.get({ id })).toEqual(converted);
   });
 
   it("leaves another author's question alone, even the administrator's attempt, as if it weren't there", async () => {
@@ -574,7 +584,7 @@ describe('converting a question', () => {
       await makeAuthor(),
     ]) {
       await expect(
-        callerFor(outsider).questions.convert({ id }),
+        callerFor(outsider).questions.convert({ id, from: 'CONNECTIONS' }),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     }
     expect(await questions.get({ id })).toMatchObject({
@@ -589,7 +599,9 @@ describe('converting a question', () => {
       const { id } = await questions.create({ roundType });
       const before = await questions.get({ id });
 
-      await expect(questions.convert({ id })).rejects.toMatchObject({
+      await expect(
+        questions.convert({ id, from: roundType }),
+      ).rejects.toMatchObject({
         code: 'BAD_REQUEST',
       });
       expect(await questions.get({ id })).toEqual(before);
@@ -598,7 +610,7 @@ describe('converting a question', () => {
 
   it("refuses a save made before converting, so it can't write the old type's content", async () => {
     const { id, questions } = await makeConnections(await makeAuthor());
-    const converted = await questions.convert({ id });
+    const converted = await questions.convert({ id, from: 'CONNECTIONS' });
 
     await expect(
       questions.save({
@@ -615,6 +627,7 @@ describe('converting a question', () => {
     async () => {
       const { id, questions } = await makeConnections(await makeAuthor());
 
+      let roundType: 'CONNECTIONS' | 'SEQUENCES' = 'CONNECTIONS';
       const read = await readWhileWriting(
         // Refused whenever the question is a Sequence by then
         () =>
@@ -622,7 +635,9 @@ describe('converting a question', () => {
             .save({ id, difficulty: null, content: planets })
             .catch(() => {}),
         async () => {
-          await questions.convert({ id });
+          // There and back, time after time
+          await questions.convert({ id, from: roundType });
+          roundType = roundType === 'CONNECTIONS' ? 'SEQUENCES' : 'CONNECTIONS';
           return (await questions.get({ id })).roundType;
         },
       );

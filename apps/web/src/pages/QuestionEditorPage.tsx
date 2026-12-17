@@ -142,7 +142,9 @@ function Editor({
    */
   async function convertAndReopen(to: SupportedRoundType) {
     await flush();
-    const converted = await convert.mutateAsync({ id });
+    const converted = await convert.mutateAsync({ id, from: fields.roundType });
+    // A reading already under way would bring back the old type over it
+    await utils.questions.get.cancel({ id });
     utils.questions.get.setData({ id }, converted);
     void utils.questions.list.invalidate();
     void utils.questions.gamesHolding.invalidate();
