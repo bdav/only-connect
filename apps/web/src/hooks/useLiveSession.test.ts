@@ -86,6 +86,44 @@ describe('a subscription the server refuses', () => {
 });
 
 describe('a dropped connection', () => {
+  it('is not back until it has heard how the session is now', () => {
+    const { result } = following();
+    receive('one clue');
+    become({ status: 'connecting', error: dropped });
+
+    // As tRPC says once the server answers, before it has read the session
+    become({ status: 'pending', error: null });
+    expect(result.current).toMatchObject({
+      connectionStatus: 'connecting',
+      reconnecting: true,
+    });
+
+    receive('two clues');
+    expect(result.current).toMatchObject({
+      connectionStatus: 'connected',
+      reconnecting: false,
+    });
+  });
+
+  it('is tried afresh when an attempt goes 15 seconds unanswered', async () => {
+    following();
+    receive('one clue');
+    become({ status: 'error', error: dropped });
+    await pass(1_000);
+    expect(reset).toHaveBeenCalledOnce();
+
+    for (const attempts of [2, 3]) {
+      await pass(14_999);
+      expect(reset).toHaveBeenCalledTimes(attempts - 1);
+      await pass(1);
+      expect(reset).toHaveBeenCalledTimes(attempts);
+    }
+
+    receive('two clues');
+    await pass(60_000);
+    expect(reset).toHaveBeenCalledTimes(3);
+  });
+
   it('is being made again, keeping what was last heard', () => {
     const { result } = following();
     receive('one clue');
@@ -153,6 +191,17 @@ describe('a dropped connection', () => {
       latest: { shown: 'one clue' },
     });
     await pass(1_000);
+    expect(reset).toHaveBeenCalledOnce();
+  });
+
+  it('is not the first attempt, until that goes unanswered', async () => {
+    const { result } = following();
+
+    await pass(14_999);
+    expect(result.current.reconnecting).toBe(false);
+    await pass(1);
+
+    expect(result.current.reconnecting).toBe(true);
     expect(reset).toHaveBeenCalledOnce();
   });
 

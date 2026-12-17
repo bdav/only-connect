@@ -89,6 +89,8 @@ let sent: {
 }[];
 const refetch = vi.fn();
 let status: 'connecting' | 'pending' | 'error';
+/** The last update, as tRPC holds it. */
+let heard: object | undefined;
 
 /** An answer that never comes, as when the network drops. */
 const noAnswer = new TypeError('Failed to fetch');
@@ -102,6 +104,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sent = [];
   status = 'pending';
+  heard = undefined;
   // With no `setData`: the newest state is the hook's own, not the cache's
   trpc.useUtils.mockReturnValue({
     sessions: { get: { invalidate: refetch } },
@@ -119,7 +122,7 @@ beforeEach(() => {
   });
   trpc.sessions.updates.useSubscription.mockImplementation(() => ({
     status,
-    data: undefined,
+    data: heard,
     error: status === 'error' ? refusedAs('UNAUTHORIZED') : null,
     reset: vi.fn(),
   }));
@@ -304,22 +307,31 @@ describe("the host's actions", () => {
     expect(result.current.failure).toBeNull();
   });
 
-  it("sends time's up again with its key when no answer comes, before the host's action", async () => {
+  it("sends time's up again with its key when no answer comes, without queuing the host's action behind it", async () => {
     const { result } = hosting(read(1, { timer }));
     hear(after(1, { timer }));
     await pass(40_250);
     await act(async () => void result.current.take(award));
 
     await sent[0]!.fail(noAnswer);
-    expect(result.current.paused).toBe('RECONNECTING');
+    expect(result.current).toMatchObject({
+      paused: 'RECONNECTING',
+      saving: false,
+      failure: expect.stringMatching(/nothing changed/),
+    });
     await pass(1_000);
     expect(sent.map(({ action }) => action)).toEqual([timeUp, timeUp]);
     expect(sent[1]!.key).toBe(sent[0]!.key);
 
     await sent[1]!.reply(after(2, { timer: ranOut }));
+    await pass(60_000);
     expect(result.current.paused).toBeNull();
+    expect(sent).toHaveLength(2);
+    // Pressed again, it's taken as ever
+    await act(async () => void result.current.take(award));
     expect(sent.map(({ action }) => action)).toEqual([timeUp, timeUp, award]);
     expect(sent[2]!.key).not.toBe(sent[0]!.key);
+    expect(result.current.failure).toBeNull();
   });
 
   it("holds time's up until the host's action is saved", async () => {
@@ -422,6 +434,27 @@ describe('an action whose answer never comes', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('counts as one when the server fails, which may be after saving it, up to 3 times', async () => {
+    const { result } = hosting();
+    await act(async () => void result.current.take(revealClue));
+    const broke = refusedAs('INTERNAL_SERVER_ERROR', 'It broke.');
+
+    for (const wait of [1_000, 2_000, 4_000]) {
+      await sent.at(-1)!.fail(broke);
+      expect(result.current.paused).toBe('RECONNECTING');
+      await pass(wait);
+    }
+    expect(sent).toHaveLength(4);
+    expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+
+    await sent[3]!.fail(broke);
+    expect(result.current).toMatchObject({
+      paused: null,
+      saving: false,
+      failure: 'It broke.',
+    });
+  });
+
   it('stops being sent once the page is left', async () => {
     const { result, unmount } = hosting();
     await act(async () => void result.current.take(revealClue));
@@ -447,8 +480,16 @@ describe('a dropped subscription', () => {
     });
 
     status = 'pending';
+    heard = { ...after(1), serverTime };
     rerender(read(1));
     expect(result.current.paused).toBeNull();
+  });
+
+  it('pauses them for good once the server refuses it', () => {
+    status = 'error';
+    const { result } = hosting();
+
+    expect(result.current.paused).toBe('REFUSED');
   });
 
   it("doesn't pause them while first connecting, as the state was just read", () => {
@@ -517,6 +558,7 @@ describe('the connection status', () => {
     const { result, rerender } = hosting();
     const reported = [];
     for (status of ['connecting', 'pending', 'connecting', 'error'] as const) {
+      if (status === 'pending') heard = { ...after(0), serverTime };
       rerender(read(0));
       reported.push(result.current.connectionStatus);
     }

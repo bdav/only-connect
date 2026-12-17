@@ -8,8 +8,8 @@ const GRACE_MS = 250;
 /**
  * Takes "time's up" once the running timer has counted down to nothing, as
  * the presenter does for both screens, waiting while it's `busy` with
- * another action. The host didn't ask for it, so if it fails it's quietly
- * tried again, less and less often, until the timer changes.
+ * another action. The host didn't ask for it, so if it's refused it's
+ * quietly tried again, less and less often, until the timer changes.
  */
 export function useTimeUp(
   timer: Timer,

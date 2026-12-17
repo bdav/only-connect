@@ -121,7 +121,7 @@ export function refuse(message: string): never {
  * counting, unless that's the one it names. One from before undo named any
  * needs only that there is one.
  */
-export function checkUndone(
+export function checkNamesLatest(
   latest: number | undefined,
   { decision }: Extract<HostAction, { type: 'UNDO' }> | UnnamedUndo,
 ) {

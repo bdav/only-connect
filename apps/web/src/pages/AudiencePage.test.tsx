@@ -297,6 +297,22 @@ describe('the audience screen', () => {
       expect(reload).toHaveBeenCalledOnce();
     });
 
+    it("doesn't reload while the connection is dropped, which would leave nothing to see", () => {
+      watching({ clues: [text('Mercury')] });
+      const again = renderAudience();
+      subscription(another);
+      again();
+
+      subscription({ status: 'connecting' });
+      again();
+      pass(60_000);
+      expect(reload).not.toHaveBeenCalled();
+
+      subscription({ data: { ...another.data } });
+      again();
+      expect(reload).toHaveBeenCalledOnce();
+    });
+
     it("doesn't reload if one it knows arrives first", () => {
       subscription(another);
       const again = renderAudience();

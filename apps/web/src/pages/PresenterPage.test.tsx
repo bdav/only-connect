@@ -591,11 +591,26 @@ describe('PresenterPage', () => {
       const { rerender } = render(<Page />);
       expect(banner()).toBeVisible();
 
-      subscription({});
+      subscription({ data: { ...saved({}, 0), serverTime: Date.now() } });
       rerender(<Page />);
 
       expect(banner()).not.toBeInTheDocument();
       expect(main('End session early')).toBeEnabled();
+    });
+
+    it('offers a reload, controls paused, once the server refuses it', async () => {
+      const reload = vi.fn();
+      vi.stubGlobal('location', { origin: 'http://localhost:3000', reload });
+      subscription({ status: 'error', error: refusedAs('UNAUTHORIZED') });
+      await renderPresenter();
+
+      expect(
+        screen.getByText(/This page has stopped following the session/),
+      ).toBeVisible();
+      expect(main('Reveal clue 1')).toBeDisabled();
+      fireEvent.click(main('Reload'));
+      expect(reload).toHaveBeenCalledOnce();
+      vi.unstubAllGlobals();
     });
 
     it('never flashes while the page first connects', async () => {
@@ -829,7 +844,7 @@ describe('PresenterPage', () => {
       let fail = () => {};
       act.mockReturnValueOnce(
         new Promise((_, reject) => {
-          fail = () => reject(refusedAs('INTERNAL_SERVER_ERROR'));
+          fail = () => reject(refusedAs('BAD_REQUEST'));
         }),
       );
       const user = await renderPresenter();
@@ -858,7 +873,7 @@ describe('PresenterPage', () => {
       let fail = () => {};
       act.mockReturnValueOnce(
         new Promise((_, reject) => {
-          fail = () => reject(refusedAs('INTERNAL_SERVER_ERROR'));
+          fail = () => reject(refusedAs('BAD_REQUEST'));
         }),
       );
       const user = await renderPresenter();
@@ -886,7 +901,7 @@ describe('PresenterPage', () => {
     });
 
     it("doesn't repeat in the dialog why an earlier action failed", async () => {
-      act.mockRejectedValueOnce(refusedAs('INTERNAL_SERVER_ERROR'));
+      act.mockRejectedValueOnce(refusedAs('BAD_REQUEST'));
       const user = await renderPresenter();
       await user.click(main('Reveal clue 1'));
       expect(await screen.findByRole('alert')).toBeInTheDocument();

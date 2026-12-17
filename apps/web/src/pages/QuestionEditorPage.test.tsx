@@ -58,9 +58,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Renders the page again, as news from the server does. */
+let renderAgain: () => void;
+
 function renderEditor() {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  render(
+  const page = () => (
     <StrictMode>
       <MemoryRouter initialEntries={['/questions/q-1']}>
         <Routes>
@@ -70,8 +73,10 @@ function renderEditor() {
           />
         </Routes>
       </MemoryRouter>
-    </StrictMode>,
+    </StrictMode>
   );
+  const { rerender } = render(page());
+  renderAgain = () => rerender(page());
   return user;
 }
 
@@ -92,6 +97,24 @@ const phrase = (number: number) =>
   screen.getByRole('textbox', { name: `Phrase ${number}` });
 const puzzle = (number: number) =>
   screen.getByRole('textbox', { name: `Phrase ${number} Puzzle` });
+
+it('keeps the question open, edits and all, when reading it again fails', async () => {
+  const user = renderEditor();
+  await user.type(
+    screen.getByRole('textbox', { name: 'Category' }),
+    'Board games',
+  );
+
+  trpc.questions.get.useQuery.mockReturnValue({
+    ...missingVowels({}),
+    isError: true,
+  });
+  renderAgain();
+
+  expect(screen.getByRole('textbox', { name: 'Category' })).toHaveValue(
+    'Board games',
+  );
+});
 
 describe('writing a Missing Vowels question', () => {
   it('generates a puzzle for each phrase as it is typed, and saves both', async () => {

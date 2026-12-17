@@ -56,7 +56,8 @@ function Audience({ identifier }: { identifier: string }) {
   );
 
   const { mayReload, reload } = useReload();
-  const reloading = outdated && mayReload;
+  // Not while it can't be reached, when there may be no page to load
+  const reloading = outdated && mayReload && !reconnecting;
   const reloadNow = useEffectEvent(reload);
   useEffect(() => {
     if (reloading) reloadNow();

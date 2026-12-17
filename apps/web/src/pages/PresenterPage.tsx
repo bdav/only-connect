@@ -14,7 +14,6 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import {
   InvalidActionError,
-  SCREENS_VERSION,
   applyAction,
   canTake,
   currentQuestion,
@@ -39,9 +38,10 @@ import { useHostedSession, type PausedBy } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
 import { type ServerClock } from '@/hooks/useServerClock';
 import { type HostControls } from '@/lib/hostControls';
+import { isReadable } from '@/lib/isReadable';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { refusal, refusalCode } from '@/lib/refusal';
-import { retryDelay } from '@/lib/retryDelay';
+import { retryDelay, shouldRetry } from '@/lib/retry';
 import { SESSION_STATUS_LABELS } from '@/lib/sessionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
 
@@ -59,22 +59,12 @@ export default function PresenterPage() {
   // that session as it was when read, so coming back would show it old
   const { data, error, isPending, failureCount } = trpc.sessions.get.useQuery(
     { id: sessionId },
-    {
-      gcTime: 0,
-      // For as long as the server can't be reached, as it may just be
-      // restarting, but not for long when it's the server that fails
-      retry: (failures, error) => {
-        const code = refusalCode(error);
-        if (!code) return true;
-        return code === 'INTERNAL_SERVER_ERROR' && failures < 3;
-      },
-      retryDelay,
-    },
+    { gcTime: 0, retry: shouldRetry, retryDelay },
   );
   // The latest of a shape this build knows, kept if it's read again in
   // another, or can't be
   const [readable, setReadable] = useState<PresenterSession>();
-  if (data?.version === SCREENS_VERSION && data !== readable) setReadable(data);
+  if (data && isReadable(data) && data !== readable) setReadable(data);
 
   if (refusalCode(error) === 'NOT_FOUND') {
     return (

@@ -17,6 +17,6 @@ The PRD requires that unrevealed clues, answers and upcoming questions can't be 
 - The API must run as a long-running process (Railway, as Study Hall does), not serverless functions. Updates are relayed by an in-memory emitter; more than one instance would need Postgres `LISTEN/NOTIFY` instead.
 - An action counts only once the server confirms it. A disconnected presenter shows a banner and disables controls; nothing is queued offline.
 - Confirming survives a lost reply (#13). The presenter gives each action a key, stored with it in the Action Log and unique there. An action with no answer may or may not have been saved, so it, alone, is sent again with the same key until it's answered; the server never applies a key twice.
-- Everything the screens are sent carries the version of its shape, `SCREENS_VERSION`, as the web app and the API deploy separately. A page that hears another version than its own reads nothing of it, and is reloaded.
+- Every session, state and view the screens are sent carries the version of its shape, `SCREENS_VERSION`, as the web app and the API deploy separately. A page that hears another version than its own reads nothing of it, and is reloaded.
 - Timers and audio are stored as a start time and remaining time or position, and each screen counts down locally, so the server sends no per-second ticks.
 - Tests on `publicView` pin what it must never contain.

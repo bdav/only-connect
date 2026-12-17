@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { SCREENS_VERSION } from 'game';
+import { isReadable } from '@/lib/isReadable';
 import { refusalCode } from '@/lib/refusal';
-import { retryDelay } from '@/lib/retryDelay';
+import { retryDelay } from '@/lib/retry';
 import { useServerClock, type ServerClock } from './useServerClock';
 
 /**
@@ -11,6 +11,9 @@ import { useServerClock, type ServerClock } from './useServerClock';
  * isn't `enabled`.
  */
 export type ConnectionStatus = 'connecting' | 'connected' | 'closed';
+
+/** How long an attempt to connect may go unanswered before another. */
+const ATTEMPT_MS = 15_000;
 
 /** What every update carries, whichever screen it's for. */
 type AnyUpdate = { serverTime: number; version: string };
@@ -38,8 +41,10 @@ type Feed<Input, Update> = {
  *
  * A dropped connection is always made again, and the server then sends
  * everything as it is now. Mostly the browser does that itself, but it gives
- * up on some answers, such as a proxy's 502 while the API restarts, so this
- * subscribes again. Only a refusal from the server itself ends it.
+ * up on some answers, such as a proxy's 502 while the API restarts, and may
+ * wait minutes for one that never comes, so this subscribes again. It's back
+ * only once an update says how the session is now. Only a refusal from the
+ * server itself ends it.
  */
 export function useLiveSession<Input, Update extends AnyUpdate>(
   feed: Feed<Input, Update>,
@@ -62,50 +67,62 @@ export function useLiveSession<Input, Update extends AnyUpdate>(
     enabled,
     onData: (update) => {
       hearServerTime(update.serverTime);
-      if (update.version === SCREENS_VERSION) onUpdate?.(update);
+      if (isReadable(update)) onUpdate?.(update);
     },
   });
 
   // Kept here, as subscribing again forgets it
   const [latest, setLatest] = useState<Update>();
+  const [lastHeard, setLastHeard] = useState<Update>();
   const [outdated, setOutdated] = useState(false);
-  if (data) {
-    const readable = data.version === SCREENS_VERSION;
-    if (outdated === readable) setOutdated(!readable);
-    if (readable && data !== latest) setLatest(data);
+  // From when an attempt ends, having connected or failed, until the next
+  // update, as only that says how the session is now
+  const [dropped, setDropped] = useState(false);
+  if (data && data !== lastHeard) {
+    const readable = isReadable(data);
+    setLastHeard(data);
+    setOutdated(!readable);
+    if (readable) setLatest(data);
+    setDropped(false);
   }
-
-  const refused = status === 'error' && refusalCode(error) !== undefined;
-  const ended =
-    enabled && !refused && (status === 'error' || status === 'idle');
-  const connectionStatus =
-    !enabled || refused
-      ? 'closed'
-      : status === 'pending'
-        ? 'connected'
-        : 'connecting';
-
-  // Whether the first attempt is over, having connected or failed
+  // The first attempt is over once it has been anything but connecting
   const [tried, setTried] = useState(false);
   if (!tried && (status !== 'connecting' || error)) setTried(true);
+  if (tried && !dropped && status !== 'pending') setDropped(true);
+
+  const refused = status === 'error' && refusalCode(error) !== undefined;
+  let connectionStatus: ConnectionStatus = 'connecting';
+  if (!enabled || refused) connectionStatus = 'closed';
+  else if (status === 'pending' && !dropped) connectionStatus = 'connected';
 
   const retries = useRef(0);
+  // Counts the attempts made here, so each is timed
+  const [attempt, setAttempt] = useState(0);
   const subscribeAgain = useEffectEvent(reset);
+  const ended = status === 'error' || status === 'idle';
   useEffect(() => {
-    if (status === 'pending') retries.current = 0;
-    if (!ended) return;
-    const waiting = setTimeout(() => {
-      retries.current++;
-      subscribeAgain();
-    }, retryDelay(retries.current));
+    if (connectionStatus !== 'connecting') {
+      retries.current = 0;
+      return;
+    }
+    const waiting = setTimeout(
+      () => {
+        // Given up on, if it was the first
+        setDropped(true);
+        retries.current++;
+        setAttempt((made) => made + 1);
+        subscribeAgain();
+      },
+      ended ? retryDelay(retries.current) : ATTEMPT_MS,
+    );
     return () => clearTimeout(waiting);
-  }, [status, ended]);
+  }, [connectionStatus, ended, attempt]);
 
   return {
     latest,
     clock,
     connectionStatus,
-    reconnecting: tried && connectionStatus === 'connecting',
+    reconnecting: dropped && connectionStatus === 'connecting',
     outdated,
   };
 }

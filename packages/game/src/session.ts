@@ -1,6 +1,6 @@
 import {
   InvalidActionError,
-  checkUndone,
+  checkNamesLatest,
   refuse,
   refuseFinished,
   type HostAction,
@@ -313,7 +313,7 @@ export function checkUndo(
   undo: Extract<HostAction, { type: 'UNDO' }>,
 ) {
   if (state.result !== null) refuseFinished();
-  checkUndone(state.decisions.at(-1)?.sequence, undo);
+  checkNamesLatest(state.decisions.at(-1)?.sequence, undo);
 }
 
 /**
@@ -380,7 +380,7 @@ function withoutVoided(log: LoggedAction[]) {
       const latest = counting.findLastIndex(
         (made) => made.action.type in SCORING_DECISIONS,
       );
-      checkUndone(counting[latest]?.sequence, action);
+      checkNamesLatest(counting[latest]?.sequence, action);
       counting.splice(latest, 1);
     } else {
       counting.push({ action, at, sequence });

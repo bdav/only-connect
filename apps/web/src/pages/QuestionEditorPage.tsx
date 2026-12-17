@@ -46,7 +46,8 @@ export default function QuestionEditorPage() {
   const question = trpc.questions.get.useQuery({ id: questionId });
 
   if (question.isPending) return <p className="text-neutral-600">Loading…</p>;
-  if (question.isError) {
+  // One that fails only when it's read again leaves the edits here be
+  if (!question.data) {
     return (
       <p>
         No such question.{' '}
