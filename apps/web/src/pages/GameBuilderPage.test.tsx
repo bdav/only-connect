@@ -487,14 +487,18 @@ describe('GameBuilderPage', () => {
       holding(otter, badger, yak);
       await openSetup();
 
-      expect(
-        within(dialog()!).getByText(/Left out of this session/),
-      ).toHaveTextContent(
-        'Left out of this session: Swift Badger, now a Sequence; Calm Yak, not Ready yet.',
-      );
-      expect(
-        within(dialog()!).getByRole('button', { name: 'Start playing' }),
-      ).toBeEnabled();
+      const said =
+        'Left out of this session: Swift Badger, now a Sequence; Calm Yak, not Ready yet.';
+      const notice = within(dialog()!).getByRole('note', {
+        name: 'Left out of this session',
+      });
+      expect(notice).toHaveTextContent(said);
+      // Read out with the button that starts it, as well as in its place
+      const startPlaying = within(dialog()!).getByRole('button', {
+        name: 'Start playing',
+      });
+      expect(startPlaying).toHaveAccessibleDescription(said);
+      expect(startPlaying).toBeEnabled();
     });
 
     it('names nothing when the session takes every question', async () => {

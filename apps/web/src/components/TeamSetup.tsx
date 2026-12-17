@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import {
   CUSTOM_DEFAULT_SETTINGS,
   TEAM_NAME_MAX,
@@ -59,6 +60,8 @@ export function TeamSetup({
       : { ...SUGGESTED, [competition]: lastTeams },
   );
   const shown = names[competition];
+  const leftOutId = useId();
+  const leftOutHeadingId = useId();
   // The server's own check, so the form never offers what it would refuse
   const checked = sessionTeamsSchema.safeParse({
     competition,
@@ -124,11 +127,27 @@ export function TeamSetup({
         })}
       </div>
       {problem && <p className="mt-2 text-sm text-red-700">{problem}</p>}
+      {/* Amber, not red: it informs, and doesn't stop the start */}
       {leftOut.length > 0 && (
-        <p className="mt-4 text-sm text-neutral-600">
-          Left out of this session:{' '}
-          {leftOut.map((left) => `${left.codename}, ${why(left)}`).join('; ')}.
-        </p>
+        <div
+          id={leftOutId}
+          role="note"
+          aria-labelledby={leftOutHeadingId}
+          className="mt-4 flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          <TriangleAlert
+            className="mt-0.5 size-4 shrink-0 text-amber-700"
+            aria-hidden
+          />
+          <p>
+            <strong id={leftOutHeadingId} className="font-semibold">
+              Left out of this session
+            </strong>
+            :{' '}
+            {leftOut.map((left) => `${left.codename}, ${why(left)}`).join('; ')}
+            .
+          </p>
+        </div>
       )}
 
       <div className="mt-6 flex justify-end gap-2">
@@ -142,6 +161,8 @@ export function TeamSetup({
         </button>
         <button
           type="submit"
+          // Read out with it, so it's heard before starting
+          aria-describedby={leftOut.length > 0 ? leftOutId : undefined}
           disabled={problem !== null || starting}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
