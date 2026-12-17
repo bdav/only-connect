@@ -170,6 +170,64 @@ describe('the audience screen', () => {
     });
   });
 
+  describe('a Missing Vowels category', () => {
+    type MissingVowelsView = Extract<
+      PublicView,
+      { roundType: 'MISSING_VOWELS' }
+    >;
+
+    const category = (shown: Partial<MissingVowelsView> = {}) =>
+      subscription({
+        data: {
+          finished: false,
+          round: 3,
+          roundType: 'MISSING_VOWELS',
+          question: 0,
+          questionsInRound: 2,
+          category: 'Planets',
+          phraseCount: 4,
+          current: null,
+          scoreboard: [{ name: 'Owls', score: 0 }],
+          timer: null,
+          ...shown,
+          version,
+        } satisfies MissingVowelsView & { version: string },
+      });
+
+    const puzzle = () => screen.getByRole('region', { name: 'Puzzle' });
+
+    it('shows the category as it opens, with no puzzle yet', () => {
+      category();
+      renderAudience();
+
+      expect(screen.getByText(/Round 4: Missing Vowels/)).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Planets' }),
+      ).toBeInTheDocument();
+      expect(puzzle()).toHaveTextContent('');
+    });
+
+    it('shows the current puzzle and which of how many it is, without its phrase', () => {
+      category({ current: { number: 2, puzzle: 'VN S', phrase: null } });
+      renderAudience();
+
+      expect(screen.getByText('2 of 4')).toBeInTheDocument();
+      expect(puzzle()).toHaveTextContent('VN S');
+      expect(
+        screen.queryByRole('region', { name: 'Phrase' }),
+      ).toHaveTextContent('');
+    });
+
+    it('shows the phrase beneath its puzzle once it is out', () => {
+      category({ current: { number: 2, puzzle: 'VN S', phrase: 'Venus' } });
+      renderAudience();
+
+      expect(screen.getByRole('region', { name: 'Phrase' })).toHaveTextContent(
+        'Venus',
+      );
+    });
+  });
+
   it("shows each team's score, in order", () => {
     watching({
       scoreboard: [

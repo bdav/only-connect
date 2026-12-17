@@ -31,6 +31,10 @@ import {
   ConnectionsToReveal,
 } from '@/components/ConnectionsPresenter';
 import { AnswerJudging } from '@/components/HostQuestion';
+import {
+  MissingVowelsStepLabel,
+  MissingVowelsToReveal,
+} from '@/components/MissingVowelsPresenter';
 import { PausedNotice } from '@/components/PausedNotice';
 import {
   SequencesStepLabel,
@@ -409,6 +413,10 @@ function QuestionToReveal({
       return <ConnectionsToReveal question={question} can={can} take={take} />;
     case 'SEQUENCES':
       return <SequencesToReveal question={question} can={can} take={take} />;
+    case 'MISSING_VOWELS':
+      return (
+        <MissingVowelsToReveal question={question} can={can} take={take} />
+      );
   }
 }
 
@@ -429,6 +437,15 @@ function Judging({
     case 'CONNECTIONS':
     case 'SEQUENCES':
       return <AnswerJudging verdicts={question.play.verdicts} {...judging} />;
+    // Each team answers each puzzle once, until one is right
+    case 'MISSING_VOWELS':
+      return (
+        <AnswerJudging
+          verdicts={question.play.verdicts}
+          answering="puzzle"
+          {...judging}
+        />
+      );
   }
 }
 
@@ -453,6 +470,8 @@ function StepLabel({
       return <ConnectionsStepLabel step={step} play={question.play} />;
     case 'SEQUENCES':
       return <SequencesStepLabel step={step} play={question.play} />;
+    case 'MISSING_VOWELS':
+      return <MissingVowelsStepLabel step={step} play={question.play} />;
   }
 }
 
