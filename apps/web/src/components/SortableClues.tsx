@@ -19,6 +19,7 @@ import {
   useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { prefersReducedMotion } from '@/lib/reducedMotion';
 
 type TextClue = { kind: 'text'; text: string };
 
@@ -32,9 +33,6 @@ let nextKey = 0;
 /** Ids for the clues, which travel with them as they move. Never saved. */
 const freshKeys = (count: number) =>
   Array.from({ length: count }, () => `clue-key-${nextKey++}`);
-
-const reducedMotion = () =>
-  matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * A question's clues in the order they're revealed, side by side, 4 across,
@@ -203,7 +201,7 @@ function SortableClue({
   } = useSortable({
     id: sortableId,
     // With reduced motion the others move at once to make room
-    transition: reducedMotion() ? null : undefined,
+    transition: prefersReducedMotion() ? null : undefined,
   });
 
   return (

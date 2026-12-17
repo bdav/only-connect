@@ -37,7 +37,7 @@ export function takeCluePlay<Play extends CluePlay>(
       return { play: { ...play, cluesRevealed: play.cluesRevealed - 1 } };
     // Each team answers a question at most once, until one is right. The
     // points are fixed as it's judged, so hiding a clue later leaves them.
-    // It never reveals the answer: the host does that
+    // It never reveals the connection or a Sequence's answer: the host does
     case 'JUDGE_ANSWER': {
       const { teamId, correct } = action;
       if (play.cluesRevealed === 0) refuse('No clue is out to answer.');

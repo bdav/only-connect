@@ -84,6 +84,28 @@ it('moves a clue to another place from the keyboard, the places keeping their la
   expect(valueIn('Clue 2')).toBe('Mercury');
 });
 
+it("keeps a Connections question's 4 labels in their places too", async () => {
+  render(
+    <Row
+      places={[1, 2, 3, 4].map((number) => ({ label: `Clue ${number}` }))}
+    />,
+  );
+
+  await move('Move clue 4', 'ArrowLeft');
+
+  expect(placeLabels().map((label) => label.textContent)).toEqual([
+    'Clue 1',
+    'Clue 2',
+    'Clue 3',
+    'Clue 4',
+  ]);
+  expect(valueIn('Clue 3')).toBe('Mars');
+  expect(valueIn('Clue 4')).toBe('Earth');
+  expect(
+    screen.getByRole('textbox', { name: 'Clue 4' }).parentElement,
+  ).not.toHaveClass('border-dashed');
+});
+
 it('moves any clue into the last place, and the one there out of it', async () => {
   render(<Row />);
 

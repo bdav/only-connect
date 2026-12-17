@@ -49,7 +49,15 @@ export function SequencesFields({
           Clues, in the order they&apos;re revealed, then the 4th item the teams
           name
         </legend>
-        <SortableClues clues={items} places={places} onChange={changeItems} />
+        <SortableClues
+          clues={items}
+          places={places}
+          onChange={(changed) => {
+            // Emptied, so the next reversal is heard even if it reads the same
+            setReversed('');
+            changeItems(changed);
+          }}
+        />
         <button
           type="button"
           onClick={reverse}

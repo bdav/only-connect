@@ -919,5 +919,18 @@ describe('writing a Sequence', () => {
         screen.getByText('Reversed: Mars, Earth, Venus, then Mercury.'),
       ).toHaveAttribute('aria-live', 'polite');
     });
+
+    it('empties what Reverse said once the row changes another way, so the next is heard', async () => {
+      const user = renderEditor();
+      await user.click(screen.getByRole('button', { name: 'Reverse' }));
+      const said = screen.getByText(/^Reversed:/);
+
+      screen.getByRole('button', { name: 'Move clue 1' }).focus();
+      await user.keyboard(' ');
+      await user.keyboard('{ArrowRight}');
+      await user.keyboard(' ');
+
+      expect(said).toBeEmptyDOMElement();
+    });
   });
 });

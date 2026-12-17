@@ -77,7 +77,7 @@ What orders a Sequence's clues, such as "Planets in order from the Sun". Require
 _Avoid_: Rationale (that's the explanation)
 
 **Answer** (of a Sequence):
-A Sequence's 4th item and rule, which the host reveals together, as one step ("Reveal answer"). Not a team's answer, which is spoken and judged.
+A Sequence's 4th item and rule, which the host reveals together, as one step (`REVEAL_ANSWER`, "Reveal answer"). Not a team's answer, which is spoken and judged.
 
 **Group**:
 Four wall clues that share a connection. A wall has four.
