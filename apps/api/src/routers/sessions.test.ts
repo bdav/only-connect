@@ -1253,6 +1253,34 @@ describe("a session's snapshot", () => {
     expect(await contentOf(after.id)).toEqual(edited);
   });
 
+  it('keeps a question converted since as it was; a new session leaves it out of its old round', async () => {
+    const author = await makeAuthor();
+    const kept = await makeQuestion(author);
+    const converted = await makeQuestion(author);
+    const gameId = await makeGame(author, [[kept.id, converted.id]]);
+    const sessions = callerFor(author).sessions;
+    const before = await sessions.start({ gameId, ...twoTeams });
+
+    await callerFor(author).questions.convert({
+      id: converted.id,
+      from: 'CONNECTIONS',
+    });
+    const after = await sessions.start({ gameId, ...twoTeams });
+
+    const questionsOf = async (id: string) =>
+      (await sessions.get({ id })).snapshot.rounds[0]!.questions;
+    expect(await questionsOf(before.id)).toEqual([
+      expect.objectContaining({ id: kept.id }),
+      {
+        id: converted.id,
+        codename: converted.codename,
+        roundType: 'CONNECTIONS',
+        content: planets,
+      },
+    ]);
+    expect((await questionsOf(after.id)).map((q) => q.id)).toEqual([kept.id]);
+  });
+
   it('leaves out incomplete questions', async () => {
     const author = await makeAuthor();
     const finished = await makeQuestion(author);

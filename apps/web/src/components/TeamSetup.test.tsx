@@ -14,6 +14,7 @@ function renderSetup({ starting = false, lastTeams = [] as string[] } = {}) {
   render(
     <TeamSetup
       lastTeams={lastTeams}
+      leftOut={[]}
       onStart={onStart}
       onCancel={onCancel}
       starting={starting}

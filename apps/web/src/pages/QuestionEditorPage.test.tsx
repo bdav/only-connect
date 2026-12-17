@@ -10,12 +10,17 @@ const trpc = vi.hoisted(() => ({
   questions: {
     get: { useQuery: vi.fn() },
     save: { useMutation: vi.fn() },
+    convert: { useMutation: vi.fn() },
+    gamesHolding: { useQuery: vi.fn() },
   },
 }));
 
 vi.mock('@/lib/trpc', () => ({ trpc }));
 
 const saveQuestion = vi.fn();
+const convertQuestion = vi.fn();
+const setQuestionData = vi.fn();
+const cancelQuestion = vi.fn();
 
 const missingVowels = (content: object) => ({
   isPending: false,
@@ -42,14 +47,22 @@ beforeEach(() => {
   saveQuestion.mockResolvedValue({ playable: false });
   trpc.useUtils.mockReturnValue({
     questions: {
-      get: { setData: vi.fn() },
+      get: { setData: setQuestionData, cancel: cancelQuestion },
       list: { invalidate: vi.fn() },
+      gamesHolding: { invalidate: vi.fn() },
     },
-    games: { list: { invalidate: vi.fn() } },
+    games: { list: { invalidate: vi.fn() }, get: { invalidate: vi.fn() } },
   });
   trpc.questions.get.useQuery.mockReturnValue(missingVowels({}));
   trpc.questions.save.useMutation.mockReturnValue({
     mutateAsync: saveQuestion,
+  });
+  trpc.questions.convert.useMutation.mockReturnValue({
+    mutateAsync: convertQuestion,
+  });
+  trpc.questions.gamesHolding.useQuery.mockReturnValue({
+    isPending: false,
+    data: [],
   });
 });
 
@@ -932,5 +945,228 @@ describe('writing a Sequence', () => {
 
       expect(said).toBeEmptyDOMElement();
     });
+  });
+});
+
+describe('converting between Connections and Sequences', () => {
+  const clue = (text: string) => ({ kind: 'text', text });
+  const asConnections = {
+    id: 'q-1',
+    codename: 'Brave Otter',
+    roundType: 'CONNECTIONS',
+    difficulty: 'HARD',
+    playable: true,
+    content: {
+      clues: [clue('Mercury'), clue('Venus'), clue('Earth'), clue('Mars')],
+      connection: 'Planets in order from the Sun',
+      explanation: 'The rocky ones',
+    },
+  };
+  const asSequence = {
+    ...asConnections,
+    roundType: 'SEQUENCES',
+    content: {
+      clues: [clue('Mercury'), clue('Venus'), clue('Earth')],
+      fourthItem: clue('Mars'),
+      rule: 'Planets in order from the Sun',
+      explanation: 'The rocky ones',
+    },
+  };
+
+  /** The question as the server holds it, which the editor's cache follows. */
+  let cached: object;
+  beforeEach(() => {
+    cached = asConnections;
+    trpc.questions.get.useQuery.mockImplementation(() => ({
+      isPending: false,
+      isError: false,
+      data: cached,
+    }));
+    setQuestionData.mockImplementation((_input, update) => {
+      cached = typeof update === 'function' ? update(cached) : update;
+    });
+    convertQuestion.mockResolvedValue(asSequence);
+  });
+
+  it('asks first, naming the games holding it, then shows the Sequence it is now', async () => {
+    trpc.questions.gamesHolding.useQuery.mockReturnValue({
+      isPending: false,
+      data: [
+        { id: 'g-1', name: 'Pub Quiz' },
+        { id: 'g-2', name: 'Christmas Special' },
+      ],
+    });
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+    const dialog = screen.getByRole('dialog', {
+      name: 'Change to a Sequence?',
+    });
+    expect(dialog).toHaveTextContent(
+      "It's in Pub Quiz and Christmas Special, which won't be Ready until it's moved to a Sequences round.",
+    );
+    expect(dialog).toHaveTextContent(
+      'Sessions already played keep their own copy.',
+    );
+    expect(convertQuestion).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Change' }));
+    renderAgain();
+
+    expect(convertQuestion).toHaveBeenCalledWith({
+      id: 'q-1',
+      from: 'CONNECTIONS',
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '4th item' })).toHaveValue(
+      'Mars',
+    );
+    expect(screen.getByRole('textbox', { name: 'Rule' })).toHaveValue(
+      'Planets in order from the Sun',
+    );
+    expect(screen.getByRole('textbox', { name: /Explanation/ })).toHaveValue(
+      'The rocky ones',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Change to Connections' }),
+    ).toBeInTheDocument();
+    // What it holds now is the server's, so there's nothing more to save
+    await autosave();
+    expect(saveQuestion).not.toHaveBeenCalled();
+  });
+
+  it('drops a reading of the question already under way, which would bring back its old type', async () => {
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(cancelQuestion).toHaveBeenCalledWith({ id: 'q-1' });
+    const lastWrite = setQuestionData.mock.invocationCallOrder.at(-1)!;
+    expect(cancelQuestion.mock.invocationCallOrder[0]).toBeLessThan(lastWrite);
+    expect(setQuestionData).toHaveBeenLastCalledWith({ id: 'q-1' }, asSequence);
+  });
+
+  it('says when no game holds it', async () => {
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      "It isn't in any game.",
+    );
+  });
+
+  it("can't convert until it knows which games hold it, saying when it couldn't find out", async () => {
+    trpc.questions.gamesHolding.useQuery.mockReturnValue({
+      isPending: false,
+      isError: true,
+      data: undefined,
+    });
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      "Couldn't check which games it's in, so it can't be changed yet.",
+    );
+    expect(screen.getByRole('button', { name: 'Change' })).toBeDisabled();
+  });
+
+  it('saves the latest edit before converting', async () => {
+    saveQuestion.mockResolvedValue({ playable: true });
+    const user = renderEditor();
+
+    await user.type(
+      screen.getByRole('textbox', { name: /Explanation/ }),
+      ', closest first',
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(saveQuestion).toHaveBeenCalledWith({
+      id: 'q-1',
+      difficulty: 'HARD',
+      content: expect.objectContaining({
+        explanation: 'The rocky ones, closest first',
+      }),
+    });
+    expect(saveQuestion.mock.invocationCallOrder[0]).toBeLessThan(
+      convertQuestion.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("doesn't convert when the latest edit can't be saved, and says so", async () => {
+    saveQuestion.mockRejectedValue(new Error('offline'));
+    const user = renderEditor();
+
+    await user.type(screen.getByRole('textbox', { name: /Explanation/ }), '!');
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(convertQuestion).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole('dialog')).getByRole('alert'),
+    ).toHaveTextContent("Couldn't change it. Try again.");
+  });
+
+  it("doesn't change anything when cancelled", async () => {
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to a Sequence' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(convertQuestion).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: 'Connection' }),
+    ).toBeInTheDocument();
+  });
+
+  it('turns a Sequence back into Connections', async () => {
+    cached = asSequence;
+    convertQuestion.mockResolvedValue(asConnections);
+    trpc.questions.gamesHolding.useQuery.mockReturnValue({
+      isPending: false,
+      data: [{ id: 'g-1', name: '' }],
+    });
+    const user = renderEditor();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change to Connections' }),
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      "It's in Untitled game, which won't be Ready until it's moved to a Connections round.",
+    );
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    renderAgain();
+
+    expect(screen.getByRole('textbox', { name: 'Clue 4' })).toHaveValue('Mars');
+    expect(screen.getByRole('textbox', { name: 'Connection' })).toHaveValue(
+      'Planets in order from the Sun',
+    );
+  });
+
+  it('is offered for neither a wall nor a Missing Vowels question', () => {
+    trpc.questions.get.useQuery.mockReturnValue(missingVowels({}));
+    renderEditor();
+
+    expect(
+      screen.queryByRole('button', { name: /^Change to/ }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -461,6 +461,53 @@ describe('GameBuilderPage', () => {
       expect(startSession).not.toHaveBeenCalled();
     });
 
+    /** The game holding these questions in one Connections round. */
+    function holding(...questions: object[]) {
+      trpc.games.get.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: {
+          id: 'game-1',
+          name: 'Friday night',
+          rounds: [{ type: 'CONNECTIONS', questions }],
+        },
+      });
+      trpc.questions.list.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: questions,
+      });
+    }
+
+    it('names what the session will leave out, and why, above Start playing', async () => {
+      const badger = {
+        ...question('q-badger', 'Swift Badger'),
+        roundType: 'SEQUENCES' as const,
+      };
+      holding(otter, badger, yak);
+      await openSetup();
+
+      const said =
+        'Left out of this session: Swift Badger, now a Sequence; Calm Yak, not Ready yet.';
+      const notice = within(dialog()!).getByRole('note', {
+        name: 'Left out of this session',
+      });
+      expect(notice).toHaveTextContent(said);
+      // Read out with the button that starts it, as well as in its place
+      const startPlaying = within(dialog()!).getByRole('button', {
+        name: 'Start playing',
+      });
+      expect(startPlaying).toHaveAccessibleDescription(said);
+      expect(startPlaying).toBeEnabled();
+    });
+
+    it('names nothing when the session takes every question', async () => {
+      holding(otter, toucan);
+      await openSetup();
+
+      expect(within(dialog()!).queryByText(/Left out/)).not.toBeInTheDocument();
+    });
+
     it('is only ever opened by Start session, never closed', async () => {
       const user = await openSetup();
 
@@ -588,6 +635,70 @@ describe('GameBuilderPage', () => {
     expect(
       screen.getByRole('button', { name: 'Start session' }),
     ).toBeDisabled();
+  });
+});
+
+describe('a question converted since it was added', () => {
+  const badger = {
+    ...question('q-badger', 'Swift Badger'),
+    roundType: 'SEQUENCES' as const,
+  };
+
+  beforeEach(() => {
+    trpc.games.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        id: 'game-1',
+        name: 'Friday night',
+        rounds: [{ type: 'CONNECTIONS', questions: [otter, badger] }],
+      },
+    });
+    trpc.questions.list.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [otter, badger],
+    });
+  });
+
+  /** A question's row in its round, by its grip. */
+  const row = (codename: string) =>
+    screen.getByRole('button', { name: `Move ${codename}` }).closest('li')!;
+
+  it('is marked out of place in its round, saying what to do, and the game is a Draft', () => {
+    renderBuilder();
+
+    expect(row('Swift Badger')).toHaveTextContent('Now a Sequence');
+    expect(within(row('Swift Badger')).queryByText('Ready')).toBeNull();
+    expect(
+      screen.getByText(/is now a Sequence/).closest('p'),
+    ).toHaveTextContent(
+      'Swift Badger is now a Sequence: remove it here and add it to a Sequences round. Starting a session now leaves it out.',
+    );
+    // The game's badge alone: its other question is Ready
+    expect(screen.getAllByText('Draft')).toHaveLength(1);
+    expect(screen.getAllByText('Ready')).toHaveLength(1);
+  });
+
+  it('stays in its round as the game saves, and the game is Ready once it is removed', async () => {
+    const user = renderBuilder();
+
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+    await autosave();
+    expect(saveGame).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        rounds: [{ type: 'CONNECTIONS', questionIds: ['q-otter', 'q-badger'] }],
+      }),
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Remove Swift Badger from this round',
+      }),
+    );
+
+    expect(screen.queryByText(/is now a Sequence/)).not.toBeInTheDocument();
+    expect(screen.getAllByText('Ready')).toHaveLength(2);
   });
 });
 
