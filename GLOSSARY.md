@@ -37,7 +37,7 @@ _Avoid_: Invitation code, signup link
 ## Content
 
 **Question**:
-A reusable item owned by one author, of one round type. A Missing Vowels question is one category and its phrases; a Connecting Wall question is one wall.
+A reusable item owned by one author, of one round type, which only converting it between Connections and Sequences changes. A Missing Vowels question is one category and its phrases; a Connecting Wall question is one wall.
 _Avoid_: Puzzle, item, card
 
 **Codename**:

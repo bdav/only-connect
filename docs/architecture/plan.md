@@ -215,6 +215,7 @@ Questions and games are put away the same way. Archiving is the everyday action:
 - **Deleting a game**: from the Archived view, with confirmation; a draft that was never played can also be deleted from My Games, as Create Game makes one straight away. Its sessions keep their snapshot and the game's name, so History still lists them; playing one again replays its snapshot.
 - **Duplicating a game**: the copy refers to the same questions; nothing is forked.
 - **Duplicating a question**: an independent copy with a new codename.
+- **Converting a question** between Connections and Sequences (#36): in place, so it keeps its id, codename, difficulty and explanation, and its exposure and history follow it. Its parts move by place: the first three clues stay, Connections' 4th clue is the Sequence's 4th item, and the connection is the rule. The editor asks first, naming the games holding it. Each of those keeps it where it was, marked out of place, which counts as incomplete until it's removed and added to a round of its new type; saving the game keeps it there, but never puts a question newly in a round of another type. Sessions that already happened keep their snapshot. Only Connections and Sequences convert.
 
 ## 8. Hosting
 
