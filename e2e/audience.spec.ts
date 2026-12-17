@@ -338,11 +338,20 @@ test('a game plays across its rounds, out of order and to a finish, then is play
   await press(/Seed Gamma/);
   for (const clue of [1, 2, 3, 4]) await press(`Reveal clue ${clue}`);
   await press('Reveal connection');
-  await presenter.getByRole('button', { name: 'Finish', exact: true }).click();
-  await presenter
-    .getByRole('region', { name: 'Finish the session?' })
-    .getByRole('button', { name: 'Finish session' })
-    .click();
+  const finish = presenter.getByRole('button', { name: 'Finish', exact: true });
+  const confirming = presenter.getByRole('dialog', {
+    name: 'Finish the session?',
+  });
+  await finish.click();
+  // Not on the button that can't be undone
+  await expect(
+    confirming.getByRole('button', { name: 'Cancel' }),
+  ).toBeFocused();
+  await presenter.keyboard.press('Escape');
+  await expect(confirming).toHaveCount(0);
+  await expect(finish).toBeFocused();
+  await finish.click();
+  await confirming.getByRole('button', { name: 'Finish session' }).click();
   await expect(presenter.getByText('Finished · Completed')).toBeVisible();
   const finalScores = audience.getByRole('heading', { name: 'Final scores' });
   await expect(finalScores).toBeVisible(promptly);

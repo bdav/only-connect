@@ -528,7 +528,7 @@ describe('PresenterPage', () => {
       expect(act).not.toHaveBeenCalled();
       await user.click(
         within(
-          screen.getByRole('region', { name: 'Finish the session?' }),
+          screen.getByRole('dialog', { name: 'Finish the session?' }),
         ).getByRole('button', { name: 'Finish session' }),
       );
 
@@ -548,12 +548,13 @@ describe('PresenterPage', () => {
       await user.click(main('End session early'));
       expect(act).not.toHaveBeenCalled();
       const confirming = within(
-        screen.getByRole('region', { name: 'End the session early?' }),
+        screen.getByRole('dialog', { name: 'End the session early?' }),
       );
       expect(
         confirming.getByText(/2 questions haven't been reached/),
       ).toBeInTheDocument();
       await user.click(confirming.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(act).not.toHaveBeenCalled();
 
       await user.click(main('End session early'));
@@ -562,6 +563,48 @@ describe('PresenterPage', () => {
         id: 'session-1',
         action: finish,
       });
+    });
+
+    it("can't be cancelled while it's being saved, and says in the dialog if it fails", async () => {
+      let fail = () => {};
+      act.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('Failed to fetch'));
+        }),
+      );
+      const user = await renderPresenter();
+      await user.click(main('End session early'));
+      const dialog = screen.getByRole('dialog');
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+      const escape = () =>
+        fireEvent(dialog, new Event('cancel', { cancelable: true }));
+
+      await user.click(main('End session'));
+      expect(cancel).toBeDisabled();
+      expect(main('End session')).toBeDisabled();
+      escape();
+      expect(dialog).toBeInTheDocument();
+      await settle(async () => fail());
+
+      expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      // Then it can be tried again, or left
+      expect(main('End session')).toBeEnabled();
+      escape();
+      expect(dialog).not.toBeInTheDocument();
+    });
+
+    it("doesn't repeat in the dialog why an earlier action failed", async () => {
+      act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      const user = await renderPresenter();
+      await user.click(main('Reveal clue 1'));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+      await user.click(main('End session early'));
+
+      expect(
+        within(screen.getByRole('dialog')).queryByRole('alert'),
+      ).not.toBeInTheDocument();
     });
 
     it('says so when finishing after the last question leaves one unreached', async () => {
@@ -577,7 +620,7 @@ describe('PresenterPage', () => {
 
       expect(act).not.toHaveBeenCalled();
       expect(
-        screen.getByRole('region', { name: 'End the session early?' }),
+        screen.getByRole('dialog', { name: 'End the session early?' }),
       ).toHaveTextContent("1 question hasn't been reached");
     });
 
@@ -592,7 +635,7 @@ describe('PresenterPage', () => {
       expect(act).not.toHaveBeenCalled();
       await user.click(
         within(
-          screen.getByRole('region', { name: 'Finish the session?' }),
+          screen.getByRole('dialog', { name: 'Finish the session?' }),
         ).getByRole('button', { name: 'Finish session' }),
       );
 

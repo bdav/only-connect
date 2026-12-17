@@ -212,14 +212,13 @@ function Presenter({ session }: { session: PresenterSession }) {
           endsEarly={endsEarly}
           state={state}
           saving={saving}
-          onFinish={() => {
-            setConfirmingFinish(false);
-            void take({ type: 'FINISH' });
-          }}
+          failure={failure}
+          onFinish={() => void take({ type: 'FINISH' })}
           onCancel={() => setConfirmingFinish(false)}
         />
       )}
-      {failure && (
+      {/* While it's open, the dialog says why it couldn't finish */}
+      {failure && !confirmingFinish && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {failure}
         </p>

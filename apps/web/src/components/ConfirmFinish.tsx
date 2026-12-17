@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { questionStatus, type SessionState } from 'game';
+import { ModalDialog } from '@/components/ModalDialog';
 
 /** How many questions play has never been on. */
 function unreachedCount(state: SessionState) {
@@ -10,30 +12,37 @@ function unreachedCount(state: SessionState) {
   ).length;
 }
 
-/** Asks the host before finishing, as nothing can be done after it. */
+/**
+ * Asks the host before finishing, in a dialog, as nothing can be done after
+ * it. It stays until the finish is saved, when the page it's on goes, or
+ * says why it couldn't be.
+ */
 export function ConfirmFinish({
   endsEarly,
   state,
   saving,
+  failure,
   onFinish,
   onCancel,
 }: {
   endsEarly: boolean;
   state: SessionState;
   saving: boolean;
+  /** Why the host's latest action didn't happen, whichever it was */
+  failure: string | null;
   onFinish: () => void;
   onCancel: () => void;
 }) {
   const unreached = unreachedCount(state);
+  // Until then, the failure is an earlier action's
+  const [tried, setTried] = useState(false);
   return (
-    <section
-      aria-labelledby="confirm-finish"
-      className="mt-4 rounded-md border border-neutral-300 bg-neutral-50 p-4"
+    <ModalDialog
+      title={endsEarly ? 'End the session early?' : 'Finish the session?'}
+      onClose={onCancel}
+      busy={saving}
     >
-      <h2 id="confirm-finish" className="text-lg font-semibold">
-        {endsEarly ? 'End the session early?' : 'Finish the session?'}
-      </h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <p className="mt-2 text-neutral-700">
         {endsEarly &&
           `${
             unreached === 1
@@ -43,23 +52,33 @@ export function ConfirmFinish({
         The audience will see the final scores, and nothing can be changed or
         undone afterwards.
       </p>
-      <div className="mt-3 flex gap-2 text-sm">
-        <button
-          type="button"
-          onClick={onFinish}
-          disabled={saving}
-          className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40"
-        >
-          {endsEarly ? 'End session' : 'Finish session'}
-        </button>
+      {tried && failure && (
+        <p role="alert" className="mt-3 text-sm text-red-700">
+          {failure}
+        </p>
+      )}
+      {/* Cancel first, so the dialog opens with the focus on it */}
+      <div className="mt-6 flex justify-end gap-2">
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-md px-3 py-1.5 text-neutral-700 hover:bg-neutral-100"
+          disabled={saving}
+          className="rounded-md px-4 py-2 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
         >
           Cancel
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTried(true);
+            onFinish();
+          }}
+          disabled={saving}
+          className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
+        >
+          {endsEarly ? 'End session' : 'Finish session'}
+        </button>
       </div>
-    </section>
+    </ModalDialog>
   );
 }
