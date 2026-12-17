@@ -53,7 +53,32 @@ const LIVES = 3;
 /** A wall solved, all four groups found, scores this much more. */
 const BONUS = 2;
 
-type WallView = object;
+/**
+ * What the audience may see of a wall. Never which group an unsolved tile is
+ * in: a tile still to be grouped holds only its place on the wall, its text
+ * and whether it's selected, in the order of the wall's places, never of the
+ * groups.
+ */
+type WallView = {
+  /** The playing team's name, once it's known */
+  team: string | null;
+  shown: boolean;
+  /**
+   * The groups laid out in rows, top down: those found, in that order, then
+   * the rest once the solution's shown. Each with its clues and their places
+   * on the wall, and its connection once revealed
+   */
+  groups: {
+    found: boolean;
+    clues: { tile: number; text: string }[];
+    connection: string | null;
+  }[];
+  /** The tiles still to be grouped, by their places: none until it's shown */
+  tiles: { tile: number; text: string; selected: boolean }[];
+  failedAttempts: number;
+  lives: number | null;
+  frozen: WallPlay['frozen'];
+};
 
 /**
  * The team playing a wall: the one chosen, or the only one there is, or
@@ -289,5 +314,40 @@ export const wallPlay: RoundPlay<WallContent, WallPlay, WallView, WallTile[]> =
     timeUp: (play) =>
       inPlay(play) ? { ...play, frozen: 'TIME_UP' as const } : play,
 
-    view: () => ({}),
+    view: ({ content, play, layout }, teams) => {
+      const teamId = playingTeam(play, teams);
+      const rows = wallRows(play);
+      const textAt = (place: number) => {
+        const { group, clue } = layout[place]!;
+        return content.groups[group]!.clues[clue]!.text;
+      };
+      const places = [...layout.keys()];
+      return {
+        team: teams.find((team) => team.id === teamId)?.name ?? null,
+        shown: play.shown,
+        groups: rows.map((group, row) => ({
+          found: play.found.includes(group),
+          clues: places
+            .filter((place) => layout[place]!.group === group)
+            .sort((one, other) => layout[one]!.clue - layout[other]!.clue)
+            .map((tile) => ({ tile, text: textAt(tile) })),
+          connection:
+            row < play.connectionsRevealed
+              ? content.groups[group]!.connection
+              : null,
+        })),
+        tiles: play.shown
+          ? places
+              .filter((place) => !rows.includes(layout[place]!.group))
+              .map((tile) => ({
+                tile,
+                text: textAt(tile),
+                selected: play.selected.includes(tile),
+              }))
+          : [],
+        failedAttempts: play.failedAttempts,
+        lives: play.lives,
+        frozen: play.frozen,
+      };
+    },
   };
