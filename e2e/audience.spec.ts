@@ -569,6 +569,39 @@ test('a presenter closed partway through a wall reopens paused as last saved, pl
   await expect
     .poll(async () => inSeconds(await audienceTimer.textContent()))
     .toBeLessThan(inSeconds(paused));
+
+  // The Owls find a third group, which resolves the fourth, 1 point each
+  const tilesAgain = reopened.getByRole('group', { name: 'Tiles to group' });
+  for (const text of ['Lump', 'Cheap', 'Mile']) {
+    await tilesAgain.getByRole('button', { name: text, exact: true }).click();
+  }
+  await expect(audienceScores).toHaveText([/Owls\s*4/, /Larks\s*2/], promptly);
+  // Then name each connection in its row, which reveals it to the room, the
+  // 4th right completing the bonus
+  const audienceGroup = (name: string) =>
+    audience.getByRole('group', { name, exact: true });
+  for (const [row, connection, points] of [
+    ['Group 1', 'Rivers', '+1'],
+    ['Group 2', 'Kings', '+1'],
+    ['Group 3', 'Fruit anagrams', '+1'],
+    ['Group 4', 'Cheeses', '+3'],
+  ] as const) {
+    const named = reopened.getByRole('group', { name: row, exact: true });
+    await expect(audienceGroup(row)).not.toContainText(connection);
+    await named.getByRole('button', { name: `Correct ${points}` }).click();
+    await expect(named).toContainText(`Named right, ${points}`);
+    await expect(audienceGroup(row)).toContainText(connection, promptly);
+  }
+  await expect(audienceScores).toHaveText([/Owls\s*10/, /Larks\s*2/], promptly);
+  // Undoing that judgement takes the bonus with it, leaving Cheeses out
+  await reopened
+    .getByRole('region', { name: 'Scores' })
+    .getByRole('button', { name: 'Undo' })
+    .first()
+    .click();
+  await expect(audienceScores).toHaveText([/Owls\s*7/, /Larks\s*2/], promptly);
+  await expect(audienceGroup('Group 4')).toContainText('Cheeses');
+
   // The clue revealed before the wall is still out, and only it, on both
   // screens
   await reopened.getByRole('button', { name: /Seed Delta/ }).click();
@@ -592,10 +625,10 @@ test('a presenter closed partway through a wall reopens paused as last saved, pl
   await expect(
     audience.getByRole('heading', { name: 'Final scores' }),
   ).toBeVisible(promptly);
-  await expect(audienceScores).toHaveText([/Owls\s*2/, /Larks\s*2/]);
+  await expect(audienceScores).toHaveText([/Owls\s*7/, /Larks\s*2/]);
 
   // Played again, leaving the first one's result as it was
-  const first = /Completed.*Owls 2 · Larks 2/;
+  const first = /Completed.*Owls 7 · Larks 2/;
   const listedAt = (path: string) =>
     reopened
       .getByRole('region', { name: 'Sessions' })
