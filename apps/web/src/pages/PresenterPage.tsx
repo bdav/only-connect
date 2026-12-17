@@ -520,9 +520,7 @@ function QuestionTimer({
           <h2 id="timer">Timer</h2>
           {/* Beside it, so nothing moves as it starts */}
           {!timerShown && (
-            <span className="text-neutral-500">
-              · Hidden until you start it
-            </span>
+            <span className="text-neutral-500">· Hidden until it starts</span>
           )}
         </div>
         <TimerFace

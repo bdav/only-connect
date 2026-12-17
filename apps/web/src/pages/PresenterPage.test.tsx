@@ -1709,6 +1709,14 @@ describe('PresenterPage', () => {
       ).toHaveTextContent('Only the ones with Roman gods');
     });
 
+    it('says the timer is hidden until it starts, as showing puzzle 1 starts it', async () => {
+      await renderPresenter();
+
+      expect(screen.getByRole('region', { name: 'Timer' })).toHaveTextContent(
+        'Hidden until it starts',
+      );
+    });
+
     it('says no puzzle is out as the category opens', async () => {
       await renderPresenter();
 

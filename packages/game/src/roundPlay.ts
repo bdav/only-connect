@@ -10,6 +10,13 @@ import { type SnapshotQuestion } from './snapshot.js';
 /** What a team was judged on the current question, and scored for it. */
 export type Verdict = { teamId: string; correct: boolean; points: number };
 
+/** What one of a round type's own actions leads to. */
+export type PlayTaken<Play> = {
+  play: Play;
+  judged?: Verdict;
+  startsTimer?: boolean;
+};
+
 /**
  * How a session plays one round type's questions, given each one's content
  * and its play so far. Pure, as the reducer is: no clocks, randomness or I/O
@@ -31,12 +38,14 @@ export type RoundPlay<Content, Play extends object, View extends object> = {
    * or isn't this round type's. `judged` makes it a scoring decision, which
    * the session adds to the team's score and undo can void: no other action
    * may come to depend on it (see `reduce`). The team is in the session.
+   * `startsTimer` starts the timer as the action is taken, if it's stopped
+   * with time left, as showing something the room plays against does
    */
   take: (
     question: { content: Content; play: Play },
     action: PlayAction,
     settings: GameSettings,
-  ) => { play: Play; judged?: Verdict };
+  ) => PlayTaken<Play>;
   /** The main button's steps: it offers the first that can be taken */
   steps: readonly PlayAction[];
   /**
@@ -113,10 +122,10 @@ export function takeInPlay(
   question: QuestionInPlay,
   action: PlayAction,
   settings: GameSettings,
-): { play: PlayState; judged?: Verdict } {
+): PlayTaken<PlayState> {
   const { roundType } = question;
-  const { play, judged } = playOf(roundType).take(question, action, settings);
-  return { play: { ...play, roundType } as PlayState, judged };
+  const taken = playOf(roundType).take(question, action, settings);
+  return { ...taken, play: { ...taken.play, roundType } as PlayState };
 }
 
 /** What the audience may see of a question, built by its round type. */

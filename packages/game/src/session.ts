@@ -315,15 +315,33 @@ export function applyAction(
     // The rest are the round type's own, or not, as its play says
     default: {
       const question = currentQuestion(snapshot, state);
-      const { play, judged } = takeInPlay(question, action, settings);
+      const { play, judged, startsTimer } = takeInPlay(
+        question,
+        action,
+        settings,
+      );
       return {
         ...state,
         ...(judged &&
           withDecision(state, { type: 'JUDGE_ANSWER', ...judged }, sequence)),
+        ...(startsTimer && startedIfStopped(timer, at)),
         progress: withCurrent(state, { play }),
       };
     }
   }
+}
+
+/**
+ * The timer started `at` that time, shown, by one of a round type's actions
+ * (`startsTimer`): if it's stopped with time left, else as it is. Undo never
+ * voids it, as it voids only scoring decisions.
+ */
+function startedIfStopped(
+  timer: Timer,
+  at: number,
+): Pick<SessionState, 'timer' | 'timerShown'> | null {
+  if (timer.startedAt !== null || timer.remainingMs === 0) return null;
+  return { timer: { ...timer, startedAt: at }, timerShown: true };
 }
 
 function checkTeam(state: SessionState, teamId: string) {

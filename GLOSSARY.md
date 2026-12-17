@@ -156,7 +156,7 @@ A score put right by hand: points added to a team's score or taken away. Not an 
 _Avoid_: Adjustment, override, penalty
 
 **Timer**:
-The current question's countdown, which the host starts, pauses, resets or sets by hand; a Missing Vowels round's runs for the whole round, carrying on from one category to the next. The audience sees it once it's started. Running out, "time's up", is in the Action Log but isn't the host's decision, and undo never touches it.
+The current question's countdown, which the host starts, pauses, resets or sets by hand; a Missing Vowels round's starts as a puzzle is shown and runs for the whole round, carrying on from one category to the next. The audience sees it once it's started. Running out, "time's up", is in the Action Log but isn't the host's decision, and undo never touches it.
 _Avoid_: Clock (that's a device's), countdown (fine in prose)
 
 **Public View**:

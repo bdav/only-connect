@@ -288,7 +288,7 @@ describe("the round's clock", () => {
   const pause: HostAction = { type: 'PAUSE_TIMER' };
   const nextQuestion: HostAction = { type: 'NEXT_QUESTION' };
 
-  it('waits at 2 minutes for the host to start it', () => {
+  it('waits at 2 minutes as the category opens, before any puzzle is out', () => {
     expect(play().timer).toEqual({ ...twoMinutes, startedAt: null });
   });
 
@@ -365,5 +365,81 @@ describe("the round's clock", () => {
       startedAt: null,
     });
     expect(state.timerShown).toBe(false);
+  });
+  describe('started by showing a puzzle', () => {
+    const reveal: HostAction = { type: 'REVEAL_PHRASE' };
+
+    it("starts as the round's first puzzle appears, at that action's time", () => {
+      const state = timed(snapshot, nextPhrase);
+      expect(state.timer).toEqual({ ...twoMinutes, startedAt: 1_000 });
+      expect(state.timerShown).toBe(true);
+    });
+
+    it('keeps running as later puzzles appear', () => {
+      expect(timed(snapshot, nextPhrase, nextPhrase).timer).toEqual({
+        ...twoMinutes,
+        startedAt: 1_000,
+      });
+    });
+
+    it('starts again on the next puzzle after the host paused it, from what it had left', () => {
+      const state = timed(snapshot, nextPhrase, pause, reveal, nextPhrase);
+      expect(state.timer).toEqual({
+        ...twoMinutes,
+        remainingMs: 119_000,
+        startedAt: 4_000,
+      });
+    });
+
+    it('stays paused while only a phrase is revealed', () => {
+      expect(timed(snapshot, nextPhrase, pause, reveal).timer.startedAt).toBe(
+        null,
+      );
+    });
+
+    it("isn't started again once time is up", () => {
+      const state = timed(
+        snapshot,
+        { type: 'SET_TIMER', remainingMs: 1_000 },
+        nextPhrase,
+        { type: 'TIME_UP' },
+        nextPhrase,
+      );
+      expect(state.timer).toMatchObject({ remainingMs: 0, startedAt: null });
+    });
+
+    it("starts on the next category's first puzzle if the host paused it", () => {
+      const state = timed(
+        snapshot,
+        nextPhrase,
+        pause,
+        nextQuestion,
+        nextPhrase,
+      );
+      expect(state.question).toBe(1);
+      expect(state.timer).toEqual({
+        ...twoMinutes,
+        remainingMs: 119_000,
+        startedAt: 4_000,
+      });
+    });
+
+    it('is left alone by undo, which voids only scoring decisions', () => {
+      const state = reduce(
+        snapshot,
+        competitive,
+        [owls, larks],
+        [
+          { action: nextPhrase, at: 1_000, sequence: 1 },
+          { action: judge(owls, true), at: 2_000, sequence: 2 },
+          { action: { type: 'UNDO', decision: 2 }, at: 3_000, sequence: 3 },
+        ],
+      );
+      expect(state.timer.startedAt).toBe(1_000);
+      expect(scores(state)).toEqual([
+        ['Owls', 0],
+        ['Larks', 0],
+      ]);
+    });
   });
 });

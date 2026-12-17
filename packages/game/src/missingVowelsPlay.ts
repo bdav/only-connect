@@ -64,6 +64,8 @@ export const missingVowelsPlay: RoundPlay<
             phraseRevealed: false,
             verdicts: [],
           },
+          // A puzzle on screen means the round's clock runs (plan.md §7.2)
+          startsTimer: true,
         };
       case 'REVEAL_PHRASE':
         if (play.puzzlesShown === 0) refuse('No puzzle is out.');
