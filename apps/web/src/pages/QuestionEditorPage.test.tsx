@@ -751,3 +751,82 @@ describe('writing a Connections question', () => {
     });
   });
 });
+
+describe('writing a Sequence', () => {
+  beforeEach(() => {
+    trpc.questions.get.useQuery.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        id: 'q-1',
+        codename: 'Brave Otter',
+        roundType: 'SEQUENCES',
+        difficulty: null,
+        playable: false,
+        content: {
+          clues: Array.from({ length: 3 }, () => ({ kind: 'text', text: '' })),
+          fourthItem: { kind: 'text', text: '' },
+          rule: '',
+          explanation: '',
+        },
+      },
+    });
+  });
+
+  it('writes its 3 clues, 4th item, rule and explanation, and saves them', async () => {
+    const user = renderEditor();
+
+    await user.type(screen.getByRole('textbox', { name: 'Clue 1' }), 'Mercury');
+    await user.type(screen.getByRole('textbox', { name: 'Clue 2' }), 'Venus');
+    await user.type(screen.getByRole('textbox', { name: 'Clue 3' }), 'Earth');
+    await user.type(screen.getByRole('textbox', { name: '4th item' }), 'Mars');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Rule' }),
+      'Planets in order from the Sun',
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Explanation/ }),
+      'Accept the Red Planet',
+    );
+    await autosave();
+
+    expect(saveQuestion).toHaveBeenLastCalledWith({
+      id: 'q-1',
+      difficulty: null,
+      content: {
+        clues: [
+          { kind: 'text', text: 'Mercury' },
+          { kind: 'text', text: 'Venus' },
+          { kind: 'text', text: 'Earth' },
+        ],
+        fourthItem: { kind: 'text', text: 'Mars' },
+        rule: 'Planets in order from the Sun',
+        explanation: 'Accept the Red Planet',
+      },
+    });
+  });
+
+  it('says what makes it Ready', () => {
+    renderEditor();
+
+    expect(
+      screen.getByText(
+        'Sequences · Ready once it has 3 clues, a 4th item and a rule',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('moves its clues by their grips, but never the 4th item', () => {
+    renderEditor();
+
+    for (const number of [1, 2, 3]) {
+      expect(
+        screen.getByRole('button', { name: `Move clue ${number}` }),
+      ).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByRole('button', { name: 'Move clue 4' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /4th item/ })).toBeNull();
+  });
+});

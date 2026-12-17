@@ -13,11 +13,12 @@ export type RoundType = (typeof ROUND_TYPES)[number];
 
 /**
  * The round types that can be written so far, so the only ones a question
- * or round can be made with. Sequences joins with #14. Not all of them can
+ * or round can be made with. Not all of them can
  * be played in a session yet (`SESSION_ROUND_TYPES`).
  */
 export const SUPPORTED_ROUND_TYPES = [
   'CONNECTIONS',
+  'SEQUENCES',
   'WALL',
   'MISSING_VOWELS',
 ] as const satisfies readonly RoundType[];
@@ -31,6 +32,7 @@ export type SupportedRoundType = (typeof SUPPORTED_ROUND_TYPES)[number];
  */
 export const SESSION_ROUND_TYPES = [
   'CONNECTIONS',
+  'SEQUENCES',
 ] as const satisfies readonly SupportedRoundType[];
 
 export type SessionRoundType = (typeof SESSION_ROUND_TYPES)[number];

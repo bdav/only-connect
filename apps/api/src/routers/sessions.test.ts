@@ -249,6 +249,69 @@ describe('playing a session', () => {
   });
 });
 
+describe('a Sequences round', () => {
+  const sunward = {
+    clues: [text('Mercury'), text('Venus'), text('Earth')],
+    fourthItem: text('Mars'),
+    rule: 'Planets in order from the Sun',
+    explanation: 'Accept the Red Planet',
+  };
+
+  it('is taken into the Snapshot after a Connections round, and played to its answer', async () => {
+    const author = await makeAuthor();
+    const connections = await makeQuestion(author);
+    const questions = callerFor(author).questions;
+    const sequence = await questions.create({ roundType: 'SEQUENCES' });
+    await questions.save({
+      id: sequence.id,
+      difficulty: null,
+      content: sunward,
+    });
+    const { id: gameId } = await callerFor(author).games.create();
+    await callerFor(author).games.save({
+      id: gameId,
+      name: 'Friday night',
+      rounds: [
+        { type: 'CONNECTIONS', questionIds: [connections.id] },
+        { type: 'SEQUENCES', questionIds: [sequence.id] },
+      ],
+    });
+    const sessions = callerFor(author).sessions;
+
+    const { id } = await sessions.start({ gameId, ...twoTeams });
+
+    const { snapshot, state: started } = await sessions.get({ id });
+    expect(snapshot.rounds.map(({ type }) => type)).toEqual([
+      'CONNECTIONS',
+      'SEQUENCES',
+    ]);
+    expect(snapshot.rounds[1]!.questions[0]).toMatchObject({
+      id: sequence.id,
+      roundType: 'SEQUENCES',
+      content: sunward,
+    });
+    const take = async (action: HostAction) =>
+      (await sessions.act({ id, action })).state;
+    await take({ type: 'NEXT_QUESTION' });
+    await take(revealClue);
+    await take(revealClue);
+    await take({
+      type: 'JUDGE_ANSWER',
+      teamId: started.teams[0]!.id,
+      correct: true,
+    });
+    const answered = await take({ type: 'REVEAL_ANSWER' });
+
+    expect(answered).toMatchObject({ round: 1, question: 0 });
+    expect(currentPlay(answered)).toMatchObject({
+      roundType: 'SEQUENCES',
+      cluesRevealed: 2,
+      answerRevealed: true,
+    });
+    expect(answered.teams.map(({ score }) => score)).toEqual([3, 0]);
+  });
+});
+
 describe("a session's teams", () => {
   it('starts with the teams the host named, in order, on 0, and the competition chosen', async () => {
     const author = await makeAuthor();

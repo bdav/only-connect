@@ -6,6 +6,7 @@ import {
   type Difficulty,
   type MissingVowelsContent,
   type QuestionContent,
+  type SequencesContent,
   type SupportedRoundType,
   type TypedContent,
   type WallContent,
@@ -14,6 +15,7 @@ import { ConnectionsFields } from '@/components/ConnectionsFields';
 import { MissingVowelsFields } from '@/components/MissingVowelsFields';
 import { PlayableBadge } from '@/components/PlayableBadge';
 import { SaveIndicator } from '@/components/SaveIndicator';
+import { SequencesFields } from '@/components/SequencesFields';
 import { WallFields } from '@/components/WallFields';
 import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
@@ -30,6 +32,7 @@ type QuestionFields = { difficulty: Difficulty | null } & TypedContent;
 /** What each round type's question needs to be Ready, under its heading. */
 const READY_WHEN: Record<SupportedRoundType, string> = {
   CONNECTIONS: 'Connections · Ready once it has 4 clues and a connection',
+  SEQUENCES: 'Sequences · Ready once it has 3 clues, a 4th item and a rule',
   WALL: 'Connecting Wall · Ready once it has 4 groups, each with 4 clues and a connection, and no two clues are the same',
   MISSING_VOWELS:
     'Missing Vowels · Ready once it has a category and a phrase, and every phrase has a puzzle that fits it',
@@ -143,6 +146,18 @@ function Editor({
             }
           />
         );
+      case 'SEQUENCES':
+        return (
+          <SequencesFields
+            content={fields.content}
+            onChange={(change) =>
+              updateContent<SequencesContent>((content) => ({
+                ...content,
+                ...change,
+              }))
+            }
+          />
+        );
       case 'WALL':
         return (
           <WallFields
@@ -206,9 +221,9 @@ function Editor({
               value={fields.content.explanation}
               onChange={(e) => {
                 const explanation = e.target.value;
-                updateContent<ConnectionsContent | MissingVowelsContent>(
-                  (content) => ({ ...content, explanation }),
-                );
+                updateContent<
+                  ConnectionsContent | SequencesContent | MissingVowelsContent
+                >((content) => ({ ...content, explanation }));
               }}
               maxLength={2000}
               rows={3}

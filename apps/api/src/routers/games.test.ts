@@ -251,14 +251,8 @@ describe('what a round can hold', () => {
 
   it('refuses a question of another round type', async () => {
     const author = await makeAuthor();
-    // Sequences can't be written yet (#14), so this one is made directly
-    const sequence = await prisma.question.create({
-      data: {
-        ownerId: author.id,
-        roundType: 'SEQUENCES',
-        codename: 'Untyped Sequence',
-        content: {},
-      },
+    const sequence = await callerFor(author).questions.create({
+      roundType: 'SEQUENCES',
     });
     const { id } = await callerFor(author).games.create();
 

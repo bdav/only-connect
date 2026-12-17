@@ -154,7 +154,7 @@ describe('a stored Snapshot', () => {
     for (const changed of [
       { content: { ...complete, connection: '' } },
       { content: undefined },
-      { roundType: 'SEQUENCES' },
+      { roundType: 'WALL' },
       { id: undefined },
     ]) {
       expect(snapshotSchema.safeParse(holding(changed)).success).toBe(false);

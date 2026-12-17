@@ -12,6 +12,7 @@ import {
   type Timer,
 } from 'game';
 import { ConnectionsAudience } from '@/components/ConnectionsAudience';
+import { SequencesAudience } from '@/components/SequencesAudience';
 import TimerFace from '@/components/TimerFace';
 import { useLiveSession } from '@/hooks/useLiveSession';
 import { useReload } from '@/hooks/useReload';
@@ -145,6 +146,8 @@ function RevealedQuestion({ view }: { view: QuestionView }): ReactElement {
   switch (view.roundType) {
     case 'CONNECTIONS':
       return <ConnectionsAudience view={view} />;
+    case 'SEQUENCES':
+      return <SequencesAudience view={view} />;
   }
 }
 

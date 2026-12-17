@@ -27,11 +27,15 @@ import {
 } from 'game';
 import { ConfirmFinish } from '@/components/ConfirmFinish';
 import {
-  ConnectionsJudging,
   ConnectionsStepLabel,
   ConnectionsToReveal,
 } from '@/components/ConnectionsPresenter';
+import { AnswerJudging } from '@/components/HostQuestion';
 import { PausedNotice } from '@/components/PausedNotice';
+import {
+  SequencesStepLabel,
+  SequencesToReveal,
+} from '@/components/SequencesPresenter';
 import { SessionQuestions } from '@/components/SessionQuestions';
 import TimerFace from '@/components/TimerFace';
 import { useHostedSession, type PausedBy } from '@/hooks/useHostedSession';
@@ -335,6 +339,8 @@ function QuestionToReveal({
   switch (question.roundType) {
     case 'CONNECTIONS':
       return <ConnectionsToReveal question={question} can={can} take={take} />;
+    case 'SEQUENCES':
+      return <SequencesToReveal question={question} can={can} take={take} />;
   }
 }
 
@@ -351,8 +357,10 @@ function Judging({
   outcome: (action: StateAction) => SessionState | null;
 }): ReactElement {
   switch (question.roundType) {
+    // Each team answers once, right or wrong, as Connections and Sequences do
     case 'CONNECTIONS':
-      return <ConnectionsJudging play={question.play} {...judging} />;
+    case 'SEQUENCES':
+      return <AnswerJudging verdicts={question.play.verdicts} {...judging} />;
   }
 }
 
@@ -375,6 +383,8 @@ function StepLabel({
   switch (question.roundType) {
     case 'CONNECTIONS':
       return <ConnectionsStepLabel step={step} play={question.play} />;
+    case 'SEQUENCES':
+      return <SequencesStepLabel step={step} play={question.play} />;
   }
 }
 

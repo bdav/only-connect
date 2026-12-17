@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { GripVertical } from 'lucide-react';
 import {
   closestCenter,
@@ -9,27 +9,18 @@ import {
   useSensors,
   type Announcements,
   type DragEndEvent,
-  type Modifier,
   type UniqueIdentifier,
 } from '@dnd-kit/core';
 import {
   arrayMove,
+  rectSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
-  verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
 type TextClue = { kind: 'text'; text: string };
-
-const restrictToVerticalAxis: Modifier = ({ transform }) => ({
-  ...transform,
-  x: 0,
-});
-
-// Each row is this tall, so the fixed labels line up with the clues beside them
-const ROW = 'h-10';
 
 let nextKey = 0;
 /** Ids for the clues, which travel with them as they move. Never saved. */
@@ -37,16 +28,21 @@ const freshKeys = (count: number) =>
   Array.from({ length: count }, () => `clue-key-${nextKey++}`);
 
 /**
- * A question's clues in the order they're revealed, each dragged to a new
- * place by its handle, or moved from the keyboard with Space and the arrows.
- * The labels, Clue 1 to Clue 4, stay with their places; only clues move.
+ * A question's clues in the order they're revealed, as a row of tiles, 4
+ * across, or 2 by 2 where 4 can't fit, each dragged to a new place by its
+ * grip, or moved from the keyboard with Space and the arrows. A tile's
+ * label, Clue 1 onwards, is its place, so it changes as it's dropped.
+ * `after` is a tile that stays last and never moves, such as a Sequence's
+ * 4th item.
  */
 export function SortableClues({
   clues,
   onChange,
+  after,
 }: {
   clues: TextClue[];
   onChange: (clues: TextClue[]) => void;
+  after?: ReactNode;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -86,52 +82,39 @@ export function SortableClues({
   };
 
   return (
-    <div className="flex gap-2">
-      <div className="flex flex-col gap-2">
-        {clues.map((_, index) => (
-          <label
-            key={index}
-            htmlFor={`clue-${index}`}
-            className={`${ROW} flex w-14 items-center text-sm text-neutral-600`}
-          >
-            Clue {index + 1}
-          </label>
-        ))}
-      </div>
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis]}
-        onDragEnd={handleDragEnd}
-        accessibility={{
-          announcements,
-          screenReaderInstructions: {
-            draggable:
-              'To move a clue, press Space or Enter, then the up and down arrows. Press Space or Enter again to drop it, or Escape to put it back.',
-          },
-        }}
-      >
-        <SortableContext items={keys} strategy={verticalListSortingStrategy}>
-          <ol className="flex min-w-0 flex-1 flex-col gap-2">
-            {clues.map((clue, index) => (
-              <SortableClue
-                key={keys[index]}
-                sortableId={keys[index]!}
-                index={index}
-                clue={clue}
-                onChange={(text) =>
-                  onChange(
-                    clues.map((other, at) =>
-                      at === index ? { ...other, text } : other,
-                    ),
-                  )
-                }
-              />
-            ))}
-          </ol>
-        </SortableContext>
-      </DndContext>
-    </div>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={handleDragEnd}
+      accessibility={{
+        announcements,
+        screenReaderInstructions: {
+          draggable:
+            'To move a clue, press Space or Enter, then the arrow keys. Press Space or Enter again to drop it, or Escape to put it back.',
+        },
+      }}
+    >
+      <SortableContext items={keys} strategy={rectSortingStrategy}>
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {clues.map((clue, index) => (
+            <SortableClue
+              key={keys[index]}
+              sortableId={keys[index]!}
+              index={index}
+              clue={clue}
+              onChange={(text) =>
+                onChange(
+                  clues.map((other, at) =>
+                    at === index ? { ...other, text } : other,
+                  ),
+                )
+              }
+            />
+          ))}
+          {after && <li className="min-w-0">{after}</li>}
+        </ol>
+      </SortableContext>
+    </DndContext>
   );
 }
 
@@ -160,25 +143,33 @@ function SortableClue({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`${ROW} flex items-center gap-2 rounded-md bg-white ${isDragging ? 'relative z-10 shadow-md' : ''}`}
+      className={`min-w-0 rounded-md bg-white ${isDragging ? 'relative z-10 shadow-md' : ''}`}
     >
-      <button
-        type="button"
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        aria-label={`Move clue ${index + 1}`}
-        className="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 active:cursor-grabbing"
+      <label
+        htmlFor={`clue-${index}`}
+        className="block text-sm text-neutral-600"
       >
-        <GripVertical className="size-4" aria-hidden />
-      </button>
-      <input
-        id={`clue-${index}`}
-        value={clue.text}
-        onChange={(e) => onChange(e.target.value)}
-        maxLength={500}
-        className="h-full min-w-0 flex-1 rounded-md border border-neutral-300 px-3"
-      />
+        Clue {index + 1}
+      </label>
+      <div className="mt-1 flex h-10 items-center rounded-md border border-neutral-300 bg-white focus-within:ring-2 focus-within:ring-neutral-400">
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-label={`Move clue ${index + 1}`}
+          className="flex h-full w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-l-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 active:cursor-grabbing"
+        >
+          <GripVertical className="size-4" aria-hidden />
+        </button>
+        <input
+          id={`clue-${index}`}
+          value={clue.text}
+          onChange={(e) => onChange(e.target.value)}
+          maxLength={500}
+          className="h-full min-w-0 flex-1 rounded-r-md pr-3 pl-1 outline-none"
+        />
+      </div>
     </li>
   );
 }
