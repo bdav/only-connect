@@ -194,11 +194,11 @@ describe('what a session leaves out', () => {
     expect(
       sessionLeavesOut([
         {
-          type: 'MISSING_VOWELS',
+          type: 'WALL',
           questions: [
             {
               codename: 'Brave Otter',
-              roundType: 'MISSING_VOWELS',
+              roundType: 'WALL',
               playable: false,
             },
           ],
