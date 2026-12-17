@@ -28,7 +28,8 @@ export function MissingVowelsAudience({
           current ? 'border-neutral-900' : EMPTY
         }`}
       >
-        {current?.puzzle}
+        {/* Trimmed as the editor's preview shows it */}
+        {current?.puzzle.trim()}
       </section>
       <section
         aria-label="Phrase"

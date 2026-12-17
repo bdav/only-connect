@@ -97,7 +97,9 @@ export function playTimerMs(roundType: SessionRoundType): number {
 }
 
 /** What one timer covers in a round of this type. */
-export function playTimerSpans(roundType: SessionRoundType) {
+export function playTimerSpans(
+  roundType: SessionRoundType,
+): RoundPlay<unknown, object, object>['timerSpans'] {
   return playOf(roundType).timerSpans;
 }
 

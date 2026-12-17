@@ -1,6 +1,7 @@
 import { refuse } from './hostActions.js';
 import { type MissingVowelsContent } from './missingVowels.js';
 import { type RoundPlay, type Verdict } from './roundPlay.js';
+import { judgeOnce } from './judging.js';
 import { type GameSettings } from './settings.js';
 
 /** How far a Missing Vowels category has got. */
@@ -74,16 +75,15 @@ export const missingVowelsPlay: RoundPlay<
       // Each team answers a puzzle at most once, until one is right. It never
       // reveals the phrase: the host does
       case 'JUDGE_ANSWER': {
-        const { teamId, correct } = action;
         if (play.puzzlesShown === 0) refuse('No puzzle is out to answer.');
-        if (play.verdicts.some((verdict) => verdict.correct)) {
-          refuse('A team has already answered this puzzle right.');
-        }
-        if (play.verdicts.some((verdict) => verdict.teamId === teamId)) {
-          refuse('That team has already answered this puzzle.');
-        }
-        const points = settings.scoring ? pointsFor(correct, settings) : 0;
-        const judged = { teamId, correct, points };
+        const points = pointsFor(action.correct, settings);
+        const judged = judgeOnce(
+          play.verdicts,
+          action,
+          points,
+          settings,
+          'puzzle',
+        );
         return {
           play: { ...play, verdicts: [...play.verdicts, judged] },
           judged,
