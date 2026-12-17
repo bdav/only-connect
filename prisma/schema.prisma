@@ -156,7 +156,8 @@ model GameSession {
   /// Made by the engine's takeSnapshot, and never changed
   snapshot           Json
   /// The Action Log replayed through the engine's reducer, kept so it needn't
-  /// be replayed on every read; saved with each action
+  /// be replayed on every read; saved with each action, with the version of
+  /// its shape (the engine's storeState), as one at another is replayed
   state              Json
   /// The sequence of the latest action in the log, 0 before any
   lastSequence       Int             @default(0)

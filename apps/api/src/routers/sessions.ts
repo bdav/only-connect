@@ -3,19 +3,20 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   InvalidActionError,
-  applyAction,
   gameSettingsSchema,
   hostActionSchema,
   initialState,
   makeAudienceIdentifier,
   normalizeAudienceIdentifier,
   publicView,
-  reduce,
+  readState,
   sessionTeamsSchema,
+  storeState,
+  takeAction,
   takeSnapshot,
-  type LoggedAction,
   type SessionState,
   type Snapshot,
+  type StoredSession,
 } from 'game';
 import {
   listenForSessionUpdates,
@@ -38,58 +39,28 @@ function noSessionAtLink(): never {
   });
 }
 
-/**
- * A session's Action Log, in the order the host took its actions, each with
- * when the server took it.
- */
-async function actionLog(
-  db: Prisma.TransactionClient,
-  sessionId: string,
-): Promise<LoggedAction[]> {
-  const logged = await db.sessionAction.findMany({
-    where: { sessionId },
+/** What the engine needs of a stored session, its whole Action Log included. */
+const storedSelect = {
+  settings: true,
+  snapshot: true,
+  state: true,
+  actions: {
     orderBy: { sequence: 'asc' },
     select: { type: true, payload: true, createdAt: true },
-  });
-  return logged.map(({ type, payload, createdAt }) => ({
-    action: hostActionSchema.parse({
-      type,
-      ...(payload as Prisma.JsonObject),
-    }),
-    at: createdAt.getTime(),
-  }));
-}
-
-/** The parts of a stored session the reducer needs. */
-async function stored(
-  db: Prisma.TransactionClient,
-  session: {
-    id: string;
-    settings: Prisma.JsonValue;
-    snapshot: Prisma.JsonValue;
-    state: Prisma.JsonValue;
   },
-) {
-  const settings = gameSettingsSchema.parse(session.settings);
-  // Written only by `start` and `act`, from the engine's own types
-  const snapshot = session.snapshot as unknown as Snapshot;
-  let state = session.state as unknown as SessionState;
-  // Saved before undo (#9) or the timer (#10), it lacks its scoring decisions
-  // or timer, so it's replayed from the log. One from before teams never had
-  // either, and its log may hold actions since dropped
-  if (!('decisions' in state) || !('timer' in state)) {
-    const older = state as Pick<SessionState, 'teams'>;
-    state =
-      older.teams.length === 0
-        ? { ...initialState([]), ...older }
-        : reduce(
-            snapshot,
-            settings,
-            older.teams,
-            await actionLog(db, session.id),
-          );
-  }
-  return { settings, snapshot, state };
+} satisfies Prisma.GameSessionSelect;
+
+/** A session read with `storedSelect`, as the engine takes it. */
+function asStored(
+  session: Prisma.GameSessionGetPayload<{ select: typeof storedSelect }>,
+): StoredSession {
+  return {
+    settings: gameSettingsSchema.parse(session.settings),
+    // Written only by `start`, from the engine's own type
+    snapshot: session.snapshot as unknown as Snapshot,
+    state: session.state,
+    log: session.actions,
+  };
 }
 
 /**
@@ -183,7 +154,7 @@ export const sessionsRouter = router({
           });
           await tx.gameSession.update({
             where: { id: created.id },
-            data: { state: initialState(created.teams) },
+            data: { state: storeState(initialState(created.teams)) },
           });
           return created;
         }),
@@ -202,25 +173,23 @@ export const sessionsRouter = router({
       const session = await ctx.prisma.gameSession.findFirst({
         where: { id: input.id, ownerId: ctx.user.id },
         select: {
+          ...storedSelect,
           id: true,
-          settings: true,
-          snapshot: true,
-          state: true,
           lastSequence: true,
           audienceIdentifier: true,
           game: { select: { id: true, name: true } },
         },
       });
       if (!session) notFound('session');
-      const { settings, snapshot, state } = await stored(ctx.prisma, session);
+      const stored = asStored(session);
       return {
         id: session.id,
         audienceIdentifier: session.audienceIdentifier,
-        settings,
+        settings: stored.settings,
         gameId: session.game?.id ?? null,
         gameName: session.game?.name ?? null,
-        snapshot,
-        state,
+        snapshot: stored.snapshot,
+        state: readState(stored),
         sequence: session.lastSequence,
       };
     }),
@@ -244,29 +213,15 @@ export const sessionsRouter = router({
         if (counted.count === 0) notFound('session');
         const session = await tx.gameSession.findUniqueOrThrow({
           where: { id: input.id },
-          select: {
-            id: true,
-            settings: true,
-            snapshot: true,
-            state: true,
-            lastSequence: true,
-          },
+          select: { ...storedSelect, lastSequence: true },
         });
-        const { settings, snapshot, state } = await stored(tx, session);
 
         // Taken once the session is locked, so the log's times are in order.
         // The same time is logged, so a replay counts timers the same
         const at = Date.now();
         let next: SessionState;
         try {
-          next =
-            input.action.type === 'UNDO'
-              ? // What it voids is in the log, not the saved state
-                reduce(snapshot, settings, state.teams, [
-                  ...(await actionLog(tx, input.id)),
-                  { action: input.action, at },
-                ])
-              : applyAction(snapshot, settings, state, input.action, at);
+          next = takeAction(asStored(session), input.action, at);
         } catch (error) {
           if (!(error instanceof InvalidActionError)) throw error;
           throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
@@ -284,7 +239,7 @@ export const sessionsRouter = router({
         });
         await tx.gameSession.update({
           where: { id: input.id },
-          data: { state: next },
+          data: { state: storeState(next) },
         });
         return { state: next, sequence: session.lastSequence };
       });
@@ -335,10 +290,7 @@ export const sessionsRouter = router({
         const session = await ctx.prisma.gameSession.findFirst({
           where: { id: input.id, ownerId: ctx.user.id },
           select: {
-            id: true,
-            settings: true,
-            snapshot: true,
-            state: true,
+            ...storedSelect,
             audienceIdentifier: true,
             lastSequence: true,
           },
@@ -346,7 +298,7 @@ export const sessionsRouter = router({
         if (!session) notFound('session');
         let sequence = session.lastSequence;
         yield {
-          state: (await stored(ctx.prisma, session)).state,
+          state: readState(asStored(session)),
           sequence,
           audienceIdentifier: session.audienceIdentifier,
           serverTime: Date.now(),
@@ -390,18 +342,19 @@ export const sessionsRouter = router({
         const session = await ctx.prisma.gameSession.findUnique({
           where: { id: found.id },
           select: {
-            id: true,
-            settings: true,
-            snapshot: true,
-            state: true,
+            ...storedSelect,
             audienceIdentifier: true,
             lastSequence: true,
           },
         });
         if (session?.audienceIdentifier !== identifier) noSessionAtLink();
-        const { snapshot, state } = await stored(ctx.prisma, session);
+        const stored = asStored(session);
+        const { snapshot } = stored;
         let sequence = session.lastSequence;
-        yield { ...publicView(snapshot, state), serverTime: Date.now() };
+        yield {
+          ...publicView(snapshot, readState(stored)),
+          serverTime: Date.now(),
+        };
 
         for await (const update of updates) {
           if ('audienceIdentifier' in update) {
