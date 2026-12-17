@@ -4,7 +4,6 @@ import { ArrowLeft, ChevronDown, Eye, EyeOff, Plus } from 'lucide-react';
 import {
   SUPPORTED_ROUND_TYPES,
   gameReadiness,
-  playsInSessions,
   sessionLeavesOut,
   sessionRounds,
   type GameReadiness,
@@ -393,12 +392,6 @@ function Builder({
                     Remove round
                   </button>
                 </div>
-                {!playsInSessions(round.type) && (
-                  <p className="mt-1 text-sm text-neutral-600">
-                    Can&apos;t be played in a session yet, so starting one
-                    leaves this round out.
-                  </p>
-                )}
 
                 <div className="mt-3">
                   {round.questionIds.length === 0 ? (

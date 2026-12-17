@@ -95,6 +95,8 @@ export const sessionsRouter = router({
           type: round.type,
           questions: round.entries.map((entry) => entry.question),
         })),
+        // A wall's shuffle, drawn once here and kept
+        Math.random,
       );
       if (snapshot.rounds.length === 0) {
         throw new TRPCError({
