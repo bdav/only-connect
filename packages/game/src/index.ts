@@ -44,19 +44,25 @@ export {
 } from './roundContent.js';
 export { DIFFICULTIES, type Difficulty } from './difficulty.js';
 export {
+  fitsRound,
   gameReadiness,
   type GameReadiness,
+  type OutOfPlace,
   type QuestionStatus,
+  type RoundStatus,
 } from './games.js';
+export { convertQuestion, convertsTo } from './conversion.js';
 export {
   CUSTOM_DEFAULT_SETTINGS,
   gameSettingsSchema,
   type GameSettings,
 } from './settings.js';
 export {
+  sessionLeavesOut,
   sessionRounds,
   snapshotSchema,
   takeSnapshot,
+  type LeftOut,
   type RoundToSnapshot,
   type Snapshot,
   type SnapshotQuestion,

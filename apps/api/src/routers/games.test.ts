@@ -185,6 +185,7 @@ describe("a game's readiness", () => {
       ready: false,
       empty: false,
       incomplete: [unfinished.codename],
+      outOfPlace: [],
     });
 
     await callerFor(author).questions.save({
@@ -196,6 +197,7 @@ describe("a game's readiness", () => {
       ready: true,
       empty: false,
       incomplete: [],
+      outOfPlace: [],
     });
   });
 });
@@ -261,6 +263,90 @@ describe('what a round can hold', () => {
         id,
         name: '',
         rounds: [{ type: 'CONNECTIONS', questionIds: [sequence.id] }],
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
+describe('a game holding a question converted since', () => {
+  /** A game of a Ready question and one converted to a Sequence since. */
+  async function holdingConverted() {
+    const author = await makeAuthor();
+    const kept = await makeQuestion(author);
+    const converted = await makeQuestion(author);
+    const { id } = await callerFor(author).games.create();
+    const rounds = [
+      {
+        type: 'CONNECTIONS' as const,
+        questionIds: [kept.id, converted.id],
+      },
+    ];
+    await callerFor(author).games.save({ id, name: 'Pub Quiz', rounds });
+    await callerFor(author).questions.convert({
+      id: converted.id,
+      from: 'CONNECTIONS',
+    });
+    return { games: callerFor(author).games, id, kept, converted, rounds };
+  }
+
+  it('keeps it where it is, out of place, and not Ready until it goes', async () => {
+    const { games, id, kept, converted, rounds } = await holdingConverted();
+
+    expect((await games.get({ id })).readiness).toEqual({
+      ready: false,
+      empty: false,
+      incomplete: [],
+      outOfPlace: [{ codename: converted.codename, roundType: 'SEQUENCES' }],
+    });
+    expect(
+      (await games.list()).find((game) => game.id === id)?.readiness.ready,
+    ).toBe(false);
+
+    await games.save({
+      id,
+      name: 'Pub Quiz, renamed',
+      rounds: [{ ...rounds[0]!, questionIds: [converted.id, kept.id] }],
+    });
+    expect(
+      (await games.get({ id })).rounds[0]!.questions.map((q) => q.id),
+    ).toEqual([converted.id, kept.id]);
+
+    await games.save({
+      id,
+      name: 'Pub Quiz',
+      rounds: [{ ...rounds[0]!, questionIds: [kept.id] }],
+    });
+    expect((await games.get({ id })).readiness.ready).toBe(true);
+  });
+
+  it("refuses it in a round of another type it isn't already in, and once taken out, back in its old one", async () => {
+    const { games, id, kept, converted } = await holdingConverted();
+
+    for (const rounds of [
+      [
+        { type: 'CONNECTIONS' as const, questionIds: [kept.id] },
+        { type: 'WALL' as const, questionIds: [converted.id] },
+      ],
+      [
+        { type: 'CONNECTIONS' as const, questionIds: [kept.id, converted.id] },
+        { type: 'CONNECTIONS' as const, questionIds: [kept.id, converted.id] },
+      ],
+    ]) {
+      await expect(
+        games.save({ id, name: 'Pub Quiz', rounds }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    }
+
+    await games.save({
+      id,
+      name: 'Pub Quiz',
+      rounds: [{ type: 'CONNECTIONS', questionIds: [kept.id] }],
+    });
+    await expect(
+      games.save({
+        id,
+        name: 'Pub Quiz',
+        rounds: [{ type: 'CONNECTIONS', questionIds: [kept.id, converted.id] }],
       }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
@@ -346,12 +432,22 @@ describe('My Games', () => {
       {
         id: full.id,
         name: 'Full',
-        readiness: { ready: true, empty: false, incomplete: [] },
+        readiness: {
+          ready: true,
+          empty: false,
+          incomplete: [],
+          outOfPlace: [],
+        },
       },
       {
         id: empty.id,
         name: '',
-        readiness: { ready: false, empty: true, incomplete: [] },
+        readiness: {
+          ready: false,
+          empty: true,
+          incomplete: [],
+          outOfPlace: [],
+        },
       },
     ]);
   });

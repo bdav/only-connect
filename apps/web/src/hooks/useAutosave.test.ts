@@ -46,7 +46,7 @@ describe('useAutosave', () => {
     act(() => vi.advanceTimersByTime(5000));
 
     expect(save).not.toHaveBeenCalled();
-    expect(result.current).toBe('idle');
+    expect(result.current.status).toBe('idle');
   });
 
   it('saves the latest edit once, 800 ms after editing stops', () => {
@@ -68,12 +68,12 @@ describe('useAutosave', () => {
     const { result, rerender } = renderAutosave(save);
 
     rerender({ value: 'a' });
-    expect(result.current).toBe('saving');
+    expect(result.current.status).toBe('saving');
     act(() => vi.advanceTimersByTime(800));
-    expect(result.current).toBe('saving');
+    expect(result.current.status).toBe('saving');
     await act(async () => calls[0]!.resolve());
 
-    expect(result.current).toBe('saved');
+    expect(result.current.status).toBe('saved');
   });
 
   it('stays Failed through retries until a save succeeds', async () => {
@@ -83,16 +83,16 @@ describe('useAutosave', () => {
     act(() => vi.advanceTimersByTime(800));
 
     await act(async () => calls[0]!.reject(new Error('API stopped')));
-    expect(result.current).toBe('failed');
+    expect(result.current.status).toBe('failed');
     act(() => vi.advanceTimersByTime(3000));
     expect(calls).toHaveLength(2);
-    expect(result.current).toBe('failed');
+    expect(result.current.status).toBe('failed');
     await act(async () => calls[1]!.reject(new Error('Still stopped')));
     act(() => vi.advanceTimersByTime(3000));
     await act(async () => calls[2]!.resolve());
 
     expect(calls.map((call) => call.value)).toEqual(['a', 'a', 'a']);
-    expect(result.current).toBe('saved');
+    expect(result.current.status).toBe('saved');
   });
 
   it('saves an edit made during a save once that save is done, never two at once', async () => {
@@ -108,7 +108,7 @@ describe('useAutosave', () => {
     expect(calls.map((call) => call.value)).toEqual(['a', 'ab']);
     await act(async () => calls[1]!.resolve());
 
-    expect(result.current).toBe('saved');
+    expect(result.current.status).toBe('saved');
   });
 
   it('retries with the latest edit, not the one that failed', async () => {
@@ -160,7 +160,7 @@ describe('useAutosave', () => {
     act(() => vi.advanceTimersByTime(30_000));
 
     expect(calls).toHaveLength(1);
-    expect(result.current).toBe('refused');
+    expect(result.current.status).toBe('refused');
   });
 
   it('asks before the tab is closed while an edit is unsaved', async () => {

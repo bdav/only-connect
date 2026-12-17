@@ -37,7 +37,7 @@ _Avoid_: Invitation code, signup link
 ## Content
 
 **Question**:
-A reusable item owned by one author, of one round type. A Missing Vowels question is one category and its phrases; a Connecting Wall question is one wall.
+A reusable item owned by one author, of one round type, which only converting it between Connections and Sequences changes. A Missing Vowels question is one category and its phrases; a Connecting Wall question is one wall.
 _Avoid_: Puzzle, item, card
 
 **Codename**:
@@ -104,6 +104,10 @@ _Avoid_: Quiz, playlist, session
 **Round**:
 An ordered list of questions in a game, of one round type or mixed, with an optional display name.
 _Avoid_: Section, stage
+
+**Out of place**:
+A question in a round of another type than its own, as one converted since it was added to a game is. The game keeps it there, but isn't Ready until it's removed, and sessions leave it out.
+_Avoid_: Misplaced, mismatched
 
 **Mixed Round**:
 A round accepting questions of any type, in Custom games only.

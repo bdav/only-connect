@@ -13,7 +13,9 @@ export type AutosaveStatus = 'idle' | 'saving' | 'saved' | 'failed' | 'refused';
  * A failed save is retried every `retryMs` with the latest edit, and the
  * status stays Failed until one succeeds, unless `shouldRetry` says the
  * error can't succeed. Retrying stops once the page is left, and closing
- * the tab asks first while an edit is unsaved.
+ * the tab asks first while an edit is unsaved. `flush` saves at once
+ * whatever is waiting, a failed save included, and settles once the latest
+ * edit is saved, or rejects if it couldn't be.
  */
 export function useAutosave<T>(
   value: T,
@@ -27,7 +29,7 @@ export function useAutosave<T>(
     retryMs?: number;
     shouldRetry?: (error: unknown) => boolean;
   } = {},
-): AutosaveStatus {
+): { status: AutosaveStatus; flush: () => Promise<void> } {
   const [status, setStatus] = useState<AutosaveStatus>('idle');
   const saveRef = useRef(save);
   const latest = useRef(value);
@@ -47,11 +49,18 @@ export function useAutosave<T>(
     shouldRetryRef.current = shouldRetry;
   }, [save, retryMs, shouldRetry]);
 
+  // The save under way, and any it goes on to, until all are done
+  const underWay = useRef<Promise<void>>(Promise.resolve());
+
   // Made once, reading only refs, so timers set in any render call the same
   // loop with the latest edit and save function
   const [run] = useState(() => {
-    async function run(): Promise<void> {
-      if (saving.current || !unsaved.current) return;
+    function run(): Promise<void> {
+      if (saving.current || !unsaved.current) return underWay.current;
+      underWay.current = attempt();
+      return underWay.current;
+    }
+    async function attempt(): Promise<void> {
       saving.current = true;
       unsaved.current = false;
       try {
@@ -100,6 +109,12 @@ export function useAutosave<T>(
     };
   }, []);
 
+  const [flush] = useState(() => async () => {
+    clearTimeout(timer.current);
+    await run();
+    if (unsaved.current) throw new Error("The latest edit isn't saved.");
+  });
+
   // Closing the tab or reloading asks first while an edit is unsaved
   useEffect(() => {
     function warnIfUnsaved(event: BeforeUnloadEvent) {
@@ -111,5 +126,5 @@ export function useAutosave<T>(
     return () => window.removeEventListener('beforeunload', warnIfUnsaved);
   }, []);
 
-  return status;
+  return { status, flush };
 }

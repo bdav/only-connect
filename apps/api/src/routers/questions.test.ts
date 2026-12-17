@@ -9,7 +9,11 @@ import {
 } from 'vitest';
 import { type PrismaClient } from '@prisma/client';
 import { makeCodename } from 'game';
-import { createTestPrisma } from '../test-helpers.js';
+import {
+  RACE_TIMEOUT_MS,
+  createTestPrisma,
+  readWhileWriting,
+} from '../test-helpers.js';
 import { type SignedInUser } from '../context.js';
 import { appRouter } from './index.js';
 
@@ -502,6 +506,186 @@ describe('My Question Bank', () => {
       difficulty: null,
       playable: false,
     });
+  });
+});
+
+describe('converting a question', () => {
+  const planets = {
+    clues: [text('Mercury'), text('Venus'), text('Earth'), text('Mars')],
+    connection: 'Planets in order from the Sun',
+    explanation: 'The rocky ones',
+  };
+
+  /** A Ready Connections question of the author's, with a difficulty. */
+  async function makeConnections(author: SignedInUser) {
+    const questions = callerFor(author).questions;
+    const { id, codename } = await questions.create({
+      roundType: 'CONNECTIONS',
+    });
+    await questions.save({ id, difficulty: 'HARD', content: planets });
+    return { id, codename, questions };
+  }
+
+  it('turns Connections into a Sequence in place, and back, with nothing lost', async () => {
+    const { id, codename, questions } = await makeConnections(
+      await makeAuthor(),
+    );
+
+    const converted = await questions.convert({ id, from: 'CONNECTIONS' });
+
+    const sequence = {
+      id,
+      codename,
+      roundType: 'SEQUENCES',
+      difficulty: 'HARD',
+      playable: true,
+      content: {
+        clues: [text('Mercury'), text('Venus'), text('Earth')],
+        fourthItem: text('Mars'),
+        rule: 'Planets in order from the Sun',
+        explanation: 'The rocky ones',
+      },
+    };
+    expect(converted).toEqual(sequence);
+    expect(await questions.get({ id })).toEqual(sequence);
+    expect((await questions.list()).find((q) => q.id === id)).toMatchObject({
+      roundType: 'SEQUENCES',
+      title: 'Planets in order from the Sun',
+      playable: true,
+    });
+
+    await questions.convert({ id, from: 'SEQUENCES' });
+    expect(await questions.get({ id })).toEqual({
+      id,
+      codename,
+      roundType: 'CONNECTIONS',
+      difficulty: 'HARD',
+      playable: true,
+      content: planets,
+    });
+  });
+
+  it('converts once however often it is sent, as when a reply is lost and the author tries again', async () => {
+    const { id, questions } = await makeConnections(await makeAuthor());
+    const converted = await questions.convert({ id, from: 'CONNECTIONS' });
+
+    expect(await questions.convert({ id, from: 'CONNECTIONS' })).toEqual(
+      converted,
+    );
+    expect(await questions.get({ id })).toEqual(converted);
+  });
+
+  it("leaves another author's question alone, even the administrator's attempt, as if it weren't there", async () => {
+    vi.stubEnv('ADMIN_EMAILS', 'convertboss@example.com');
+    const { id, questions } = await makeConnections(await makeAuthor());
+
+    for (const outsider of [
+      await makeAuthor('convertboss@example.com'),
+      await makeAuthor(),
+    ]) {
+      await expect(
+        callerFor(outsider).questions.convert({ id, from: 'CONNECTIONS' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    expect(await questions.get({ id })).toMatchObject({
+      roundType: 'CONNECTIONS',
+      content: planets,
+    });
+  });
+
+  it('refuses a wall or a Missing Vowels question, and leaves it as it was', async () => {
+    const questions = callerFor(await makeAuthor()).questions;
+    for (const roundType of ['WALL', 'MISSING_VOWELS'] as const) {
+      const { id } = await questions.create({ roundType });
+      const before = await questions.get({ id });
+
+      await expect(
+        questions.convert({ id, from: roundType }),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(await questions.get({ id })).toEqual(before);
+    }
+  });
+
+  it("refuses a save made before converting, so it can't write the old type's content", async () => {
+    const { id, questions } = await makeConnections(await makeAuthor());
+    const converted = await questions.convert({ id, from: 'CONNECTIONS' });
+
+    await expect(
+      questions.save({
+        id,
+        difficulty: null,
+        content: { ...planets, connection: 'Edited before converting' },
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(await questions.get({ id })).toEqual(converted);
+  });
+
+  it(
+    "never lets a save in flight as it converts write the old type's content",
+    async () => {
+      const { id, questions } = await makeConnections(await makeAuthor());
+
+      let roundType: 'CONNECTIONS' | 'SEQUENCES' = 'CONNECTIONS';
+      const read = await readWhileWriting(
+        // Refused whenever the question is a Sequence by then
+        () =>
+          questions
+            .save({ id, difficulty: null, content: planets })
+            .catch(() => {}),
+        async () => {
+          // There and back, time after time
+          await questions.convert({ id, from: roundType });
+          roundType = roundType === 'CONNECTIONS' ? 'SEQUENCES' : 'CONNECTIONS';
+          return (await questions.get({ id })).roundType;
+        },
+      );
+
+      // Each read would throw on content of another type than its own
+      expect(read).toHaveLength(100);
+    },
+    RACE_TIMEOUT_MS,
+  );
+});
+
+describe('the games holding a question', () => {
+  it('names each game holding it once, last edited first, and no others', async () => {
+    const author = await makeAuthor();
+    const questions = callerFor(author).questions;
+    const games = callerFor(author).games;
+    const { id } = await questions.create({ roundType: 'CONNECTIONS' });
+    const other = await questions.create({ roundType: 'CONNECTIONS' });
+    const holding = async (name: string, rounds: string[][]) => {
+      const game = await games.create();
+      await games.save({
+        id: game.id,
+        name,
+        rounds: rounds.map((questionIds) => ({
+          type: 'CONNECTIONS',
+          questionIds,
+        })),
+      });
+      return game.id;
+    };
+    const pubQuiz = await holding('Pub Quiz', [[id], [other.id, id]]);
+    await holding('Elsewhere', [[other.id]]);
+    const christmas = await holding('Christmas Special', [[id]]);
+
+    expect(await questions.gamesHolding({ id })).toEqual([
+      { id: christmas, name: 'Christmas Special' },
+      { id: pubQuiz, name: 'Pub Quiz' },
+    ]);
+  });
+
+  it("are another author's to know", async () => {
+    const { id } = await callerFor(await makeAuthor()).questions.create({
+      roundType: 'CONNECTIONS',
+    });
+
+    await expect(
+      callerFor(await makeAuthor()).questions.gamesHolding({ id }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
 
