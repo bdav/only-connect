@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import {
+  convertsTo,
   type ConnectionsContent,
   type Difficulty,
   type MissingVowelsContent,
@@ -11,6 +12,7 @@ import {
   type TypedContent,
   type WallContent,
 } from 'game';
+import { ConfirmConvert } from '@/components/ConfirmConvert';
 import { ConnectionsFields } from '@/components/ConnectionsFields';
 import { MissingVowelsFields } from '@/components/MissingVowelsFields';
 import { PlayableBadge } from '@/components/PlayableBadge';
@@ -21,11 +23,12 @@ import { useAutosave } from '@/hooks/useAutosave';
 import { autosaveRefusal } from '@/lib/autosaveRefusal';
 import { type BackTo, backToFrom } from '@/lib/backTo';
 import { trpc } from '@/lib/trpc';
-import { DIFFICULTY_LABELS } from '@/lib/questionLabels';
+import { DIFFICULTY_LABELS, QUESTION_OF_TYPE } from '@/lib/questionLabels';
 
 /**
  * What the editor changes and saves, whether or not it's playable yet, with
- * the round type, which never changes, so the content narrows on it.
+ * the round type, so the content narrows on it. Converting the question
+ * changes the type, and opens it again as it is then.
  */
 type QuestionFields = { difficulty: Difficulty | null } & TypedContent;
 
@@ -47,6 +50,10 @@ export default function QuestionEditorPage() {
     label: 'My Question Bank',
   };
   const question = trpc.questions.get.useQuery({ id: questionId });
+  // Once converted, it opens again with the focus back where it was
+  const [convertedTo, setConvertedTo] = useState<SupportedRoundType | null>(
+    null,
+  );
 
   if (question.isPending) return <p className="text-neutral-600">Loading…</p>;
   // One that fails only when it's read again leaves the edits here be
@@ -62,15 +69,18 @@ export default function QuestionEditorPage() {
   }
 
   const { id, codename, playable, ...initialFields } = question.data;
-  // Keyed by question, so opening another starts from its own fields
+  // Keyed by question and type, so opening another, or this one converted,
+  // starts from its own fields
   return (
     <Editor
-      key={id}
+      key={`${id} ${initialFields.roundType}`}
       id={id}
       backTo={backTo}
       codename={codename}
       initialPlayable={playable}
       initialFields={initialFields}
+      justConverted={convertedTo === initialFields.roundType}
+      onConverted={setConvertedTo}
     />
   );
 }
@@ -81,18 +91,26 @@ function Editor({
   codename,
   initialPlayable,
   initialFields,
+  justConverted,
+  onConverted,
 }: {
   id: string;
   backTo: BackTo;
   codename: string;
   initialPlayable: boolean;
   initialFields: QuestionFields;
+  /** Whether it's opened again as converting it left it */
+  justConverted: boolean;
+  onConverted: (to: SupportedRoundType) => void;
 }) {
   const utils = trpc.useUtils();
   const [fields, setFields] = useState(initialFields);
   const [playable, setPlayable] = useState(initialPlayable);
   const [refusal, setRefusal] = useState<string | null>(null);
   const save = trpc.questions.save.useMutation();
+  const convert = trpc.questions.convert.useMutation();
+  const [confirmingConvert, setConfirmingConvert] = useState(false);
+  const convertTo = convertsTo(fields.roundType);
 
   async function saveFields({ difficulty, content }: QuestionFields) {
     // Before the save, so reopening the question here, even while this
@@ -116,9 +134,26 @@ function Editor({
     return refusal === null;
   }
 
-  const status = useAutosave(fields, saveFields, { shouldRetry });
+  const { status, flush } = useAutosave(fields, saveFields, { shouldRetry });
 
-  // The content stays of the question's own round type, which never changes
+  /**
+   * Converts it once the latest edit is saved, then opens it again as the
+   * server says it is, with the other type's fields.
+   */
+  async function convertQuestion(to: SupportedRoundType) {
+    await flush();
+    const converted = await convert.mutateAsync({ id });
+    utils.questions.get.setData({ id }, converted);
+    void utils.questions.list.invalidate();
+    void utils.questions.gamesHolding.invalidate();
+    // Games show the question out of place in its round
+    void utils.games.list.invalidate();
+    void utils.games.get.invalidate();
+    onConverted(to);
+  }
+
+  // The content stays of the question's own round type, which only
+  // converting it changes, opening it again
   function updateContent<Content extends QuestionContent>(
     update: (content: Content) => Content,
   ) {
@@ -196,9 +231,35 @@ function Editor({
         <PlayableBadge playable={playable} />
         <SaveIndicator status={status} refusal={refusal} />
       </div>
-      <p className="mt-1 text-sm text-neutral-600">
-        {READY_WHEN[fields.roundType]}
-      </p>
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-sm text-neutral-600">
+          {READY_WHEN[fields.roundType]}
+        </p>
+        {convertTo && (
+          <button
+            type="button"
+            // The dialog gives the focus back here, as Safari doesn't
+            // focus a button that's clicked
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setConfirmingConvert(true);
+            }}
+            autoFocus={justConverted}
+            aria-haspopup="dialog"
+            className="rounded-md border border-neutral-300 px-2 py-0.5 text-sm hover:bg-neutral-50"
+          >
+            Change to {QUESTION_OF_TYPE[convertTo]}
+          </button>
+        )}
+      </div>
+      {confirmingConvert && convertTo && (
+        <ConfirmConvert
+          id={id}
+          to={convertTo}
+          onConvert={() => convertQuestion(convertTo)}
+          onCancel={() => setConfirmingConvert(false)}
+        />
+      )}
 
       <form className="mt-6 space-y-6" onSubmit={(e) => e.preventDefault()}>
         {contentFields()}

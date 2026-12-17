@@ -169,7 +169,7 @@ function Builder({
     return refusal === null;
   }
 
-  const status = useAutosave(draft, saveDraft, { shouldRetry });
+  const { status } = useAutosave(draft, saveDraft, { shouldRetry });
 
   function updateRound(key: string, change: Partial<DraftRound>) {
     setDraft((current) => ({
