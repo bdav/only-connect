@@ -14,6 +14,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import {
   InvalidActionError,
+  SCREENS_VERSION,
   applyAction,
   canTake,
   currentQuestion,
@@ -31,14 +32,16 @@ import {
   ConnectionsStepLabel,
   ConnectionsToReveal,
 } from '@/components/ConnectionsPresenter';
+import { PausedNotice } from '@/components/PausedNotice';
 import { SessionQuestions } from '@/components/SessionQuestions';
 import TimerFace from '@/components/TimerFace';
-import { useHostedSession } from '@/hooks/useHostedSession';
+import { useHostedSession, type PausedBy } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
 import { type ServerClock } from '@/hooks/useServerClock';
 import { type HostControls } from '@/lib/hostControls';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
-import { refusal } from '@/lib/refusal';
+import { refusal, refusalCode } from '@/lib/refusal';
+import { retryDelay } from '@/lib/retryDelay';
 import { SESSION_STATUS_LABELS } from '@/lib/sessionLabels';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
 
@@ -54,10 +57,26 @@ export default function PresenterPage() {
   const { sessionId = '' } = useParams();
   // Where useHostedSession starts from. Not cached once left, as it's only
   // that session as it was when read, so coming back would show it old
-  const session = trpc.sessions.get.useQuery({ id: sessionId }, { gcTime: 0 });
+  const { data, error, isPending, failureCount } = trpc.sessions.get.useQuery(
+    { id: sessionId },
+    {
+      gcTime: 0,
+      // For as long as the server can't be reached, as it may just be
+      // restarting, but not for long when it's the server that fails
+      retry: (failures, error) => {
+        const code = refusalCode(error);
+        if (!code) return true;
+        return code === 'INTERNAL_SERVER_ERROR' && failures < 3;
+      },
+      retryDelay,
+    },
+  );
+  // The latest of a shape this build knows, kept if it's read again in
+  // another, or can't be
+  const [readable, setReadable] = useState<PresenterSession>();
+  if (data?.version === SCREENS_VERSION && data !== readable) setReadable(data);
 
-  if (session.isPending) return <p className="text-neutral-600">Loading…</p>;
-  if (session.isError) {
+  if (refusalCode(error) === 'NOT_FOUND') {
     return (
       <p>
         No such session.{' '}
@@ -67,7 +86,24 @@ export default function PresenterPage() {
       </p>
     );
   }
-  return <Presenter key={session.data.id} session={session.data} />;
+  if (readable?.id === sessionId) {
+    return <Presenter key={readable.id} session={readable} />;
+  }
+  if (data) return <PausedNotice paused="OUTDATED" />;
+  if (isPending) {
+    return (
+      <p role="status" className="text-neutral-600">
+        {failureCount > 0
+          ? "Can't reach the server. Trying again…"
+          : 'Loading…'}
+      </p>
+    );
+  }
+  return (
+    <p role="alert" className="text-red-700">
+      {refusal(error)}
+    </p>
+  );
 }
 
 function Presenter({ session }: { session: PresenterSession }) {
@@ -78,6 +114,7 @@ function Presenter({ session }: { session: PresenterSession }) {
     clock,
     take,
     saving,
+    paused,
     failure,
   } = useHostedSession(session);
   const [covered, setCovered] = useState(true);
@@ -87,13 +124,15 @@ function Presenter({ session }: { session: PresenterSession }) {
   const question = currentQuestion(snapshot, state);
   const step = nextAction(snapshot, settings, state);
 
+  const ready = !saving && !paused;
   const can = (action: HostAction) =>
-    !saving && canTake(snapshot, settings, state, action, clock.now());
+    ready && canTake(snapshot, settings, state, action, clock.now());
 
   /** The state an action would lead to, or null if it can't be taken now. */
   function outcome(action: StateAction) {
     try {
-      return applyAction(snapshot, settings, state, action, clock.now());
+      // Only looked at, never kept, so it needs no sequence
+      return applyAction(snapshot, settings, state, action, clock.now(), 0);
     } catch (error) {
       if (error instanceof InvalidActionError) return null;
       throw error;
@@ -117,12 +156,20 @@ function Presenter({ session }: { session: PresenterSession }) {
       sessionId={session.id}
       identifier={audienceIdentifier}
       onNewIdentifier={hearIdentifier}
+      paused={paused}
     />
+  );
+  // Over the page, so nothing on it moves as it comes and goes
+  const pausedBanner = paused && (
+    <div className="fixed inset-x-4 top-3 z-10 mx-auto max-w-lg">
+      <PausedNotice paused={paused} />
+    </div>
   );
 
   if (state.result !== null) {
     return (
       <>
+        {pausedBanner}
         <div className="text-sm">{back}</div>
         <h1 className="mt-2 text-2xl font-semibold">Quizmaster view</h1>
         <p className="text-neutral-600">
@@ -144,6 +191,8 @@ function Presenter({ session }: { session: PresenterSession }) {
 
   return (
     <>
+      {/* While it's open, the dialog says so, as it covers the page */}
+      {!confirmingFinish && pausedBanner}
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         {back}
         <div className="flex flex-wrap gap-2">
@@ -155,7 +204,7 @@ function Presenter({ session }: { session: PresenterSession }) {
             }}
             // Or the dialog would hide why that action failed, and couldn't
             // be closed until it was saved
-            disabled={saving}
+            disabled={!ready}
             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 disabled:opacity-40"
           >
             <Flag className="size-4" aria-hidden />
@@ -203,7 +252,7 @@ function Presenter({ session }: { session: PresenterSession }) {
                   setConfirmingFinish(true);
                 } else if (step) void take(step);
               }}
-              disabled={!step || saving}
+              disabled={!step || !ready}
               className="min-w-48 rounded-md bg-neutral-900 px-5 py-3 text-lg font-medium text-white hover:bg-neutral-700 disabled:opacity-40 disabled:hover:bg-neutral-900"
             >
               <StepLabel
@@ -220,6 +269,7 @@ function Presenter({ session }: { session: PresenterSession }) {
           endsEarly={endsEarly}
           state={state}
           saving={saving}
+          paused={paused}
           failure={failure}
           onFinish={() => void take({ type: 'FINISH' })}
           onCancel={() => setConfirmingFinish(false)}
@@ -552,12 +602,16 @@ function RecentDecisions({
   state: SessionState;
 }) {
   const recent = state.decisions.slice(-5).reverse();
+  // The one the host sees, so never one they don't
+  const undo: HostAction | null = recent[0]
+    ? { type: 'UNDO', decision: recent[0].sequence }
+    : null;
   return (
     <div className="mt-3 flex items-start gap-3 text-sm">
       <button
         type="button"
-        onClick={() => void take({ type: 'UNDO' })}
-        disabled={!can({ type: 'UNDO' })}
+        onClick={() => undo && void take(undo)}
+        disabled={!undo || !can(undo)}
         className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-neutral-700 ring-1 ring-neutral-300 hover:bg-neutral-100 disabled:opacity-40"
       >
         <Undo2 className="size-3.5" aria-hidden />
@@ -570,8 +624,8 @@ function RecentDecisions({
           aria-label="Recent scoring decisions"
           className="min-w-0 space-y-1 py-1.5 text-neutral-500 [&>:first-child]:text-neutral-950"
         >
-          {recent.map((decision, index) => (
-            <li key={state.decisions.length - index} className="break-words">
+          {recent.map((decision) => (
+            <li key={decision.sequence} className="break-words">
               {state.teams.find((team) => team.id === decision.teamId)?.name}:{' '}
               {decisionLabel(decision)}, {signed(decision.points)} · Round{' '}
               {decision.round + 1}, question {decision.question + 1}
@@ -642,10 +696,12 @@ function AudienceLink({
   sessionId,
   identifier,
   onNewIdentifier,
+  paused,
 }: {
   sessionId: string;
   identifier: string;
   onNewIdentifier: (identifier: string) => void;
+  paused: PausedBy | null;
 }) {
   const newLink = trpc.sessions.newAudienceIdentifier.useMutation();
   const [confirming, setConfirming] = useState(false);
@@ -709,7 +765,7 @@ function AudienceLink({
           <button
             type="button"
             onClick={makeNewLink}
-            disabled={newLink.isPending}
+            disabled={newLink.isPending || paused !== null}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-700 disabled:opacity-40"
           >
             Make a new link
@@ -770,7 +826,8 @@ function AudienceLink({
         <button
           type="button"
           onClick={() => setConfirming(true)}
-          className="-mx-2 mt-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950"
+          disabled={paused !== null}
+          className="-mx-2 mt-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 disabled:opacity-40"
         >
           <RefreshCw className="size-3.5" aria-hidden />
           New link

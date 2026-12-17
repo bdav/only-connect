@@ -4,6 +4,7 @@ import { TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CUSTOM_DEFAULT_SETTINGS,
+  SCREENS_VERSION,
   currentPlay,
   initialState,
   type SessionState,
@@ -76,16 +77,25 @@ const after = (sequence: number, shown: Partial<SessionState> = {}) => ({
     ...shown,
   },
   sequence,
+  version: SCREENS_VERSION,
 });
 
 /** The actions sent, each settled by hand. */
 let sent: {
+  key: string;
   action: { type: string };
   reply: (saved: ReturnType<typeof after>) => Promise<void>;
   fail: (error: Error) => Promise<void>;
 }[];
 const refetch = vi.fn();
-let status: 'idle' | 'connecting' | 'pending' | 'error';
+let status: 'connecting' | 'pending' | 'error';
+
+/** An answer that never comes, as when the network drops. */
+const noAnswer = new TypeError('Failed to fetch');
+const refusedAs = (code: string, message = 'No.') =>
+  TRPCClientError.from<never>({
+    error: { message, code: -32600, data: { code } },
+  } as never);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: serverTime });
@@ -97,9 +107,10 @@ beforeEach(() => {
     sessions: { get: { invalidate: refetch } },
   });
   trpc.sessions.act.useMutation.mockReturnValue({
-    mutateAsync: ({ action }: { action: { type: string } }) =>
+    mutateAsync: ({ key, action }: { key: string; action: { type: string } }) =>
       new Promise((resolve, reject) => {
         sent.push({
+          key,
           action,
           reply: (saved) => act(async () => resolve(saved)),
           fail: (error) => act(async () => reject(error)),
@@ -109,6 +120,8 @@ beforeEach(() => {
   trpc.sessions.updates.useSubscription.mockImplementation(() => ({
     status,
     data: undefined,
+    error: status === 'error' ? refusedAs('UNAUTHORIZED') : null,
+    reset: vi.fn(),
   }));
 });
 
@@ -128,6 +141,7 @@ const hear = (update: object) =>
   act(() =>
     trpc.sessions.updates.useSubscription.mock.lastCall![1].onData({
       serverTime,
+      version: SCREENS_VERSION,
       ...update,
     }),
   );
@@ -215,18 +229,12 @@ describe('the newest state', () => {
 });
 
 describe("the host's actions", () => {
-  it('changes nothing when one fails, says why, and reads the session again', async () => {
+  it('changes nothing when one is refused, says why, and reads the session again', async () => {
     const { result } = hosting(read(1));
 
     await act(async () => void result.current.take(revealClue));
     await sent[0]!.fail(
-      TRPCClientError.from({
-        error: {
-          message: 'Every clue is already revealed.',
-          code: -32600,
-          data: { code: 'BAD_REQUEST', httpStatus: 400 },
-        },
-      }),
+      refusedAs('BAD_REQUEST', 'Every clue is already revealed.'),
     );
     expect(result.current.failure).toBe('Every clue is already revealed.');
     expect(currentPlay(result.current.state)).toMatchObject({
@@ -238,8 +246,8 @@ describe("the host's actions", () => {
     // Trying again clears it, until that fails too
     await act(async () => void result.current.take(revealClue));
     expect(result.current.failure).toBeNull();
-    await sent[1]!.fail(new TypeError('Failed to fetch'));
-    expect(result.current.failure).toMatch(/Couldn't reach the server/);
+    await sent[1]!.fail(refusedAs('UNAUTHORIZED', 'Sign in to do that.'));
+    expect(result.current.failure).toBe('Sign in to do that.');
   });
 
   it('takes one at a time, ignoring another while one is being saved', async () => {
@@ -284,16 +292,34 @@ describe("the host's actions", () => {
     expect(result.current.saving).toBe(false);
   });
 
-  it("still saves the host's action when time's up fails, without a fuss", async () => {
+  it("still saves the host's action when time's up is refused, without a fuss", async () => {
     const { result } = hosting(read(1, { timer }));
     hear(after(1, { timer }));
     await pass(40_250);
     await act(async () => void result.current.take(award));
 
-    await sent[0]!.fail(new TypeError('Failed to fetch'));
+    await sent[0]!.fail(refusedAs('BAD_REQUEST', "The time isn't up yet."));
 
     expect(sent.map(({ action }) => action)).toEqual([timeUp, award]);
     expect(result.current.failure).toBeNull();
+  });
+
+  it("sends time's up again with its key when no answer comes, before the host's action", async () => {
+    const { result } = hosting(read(1, { timer }));
+    hear(after(1, { timer }));
+    await pass(40_250);
+    await act(async () => void result.current.take(award));
+
+    await sent[0]!.fail(noAnswer);
+    expect(result.current.paused).toBe('RECONNECTING');
+    await pass(1_000);
+    expect(sent.map(({ action }) => action)).toEqual([timeUp, timeUp]);
+    expect(sent[1]!.key).toBe(sent[0]!.key);
+
+    await sent[1]!.reply(after(2, { timer: ranOut }));
+    expect(result.current.paused).toBeNull();
+    expect(sent.map(({ action }) => action)).toEqual([timeUp, timeUp, award]);
+    expect(sent[2]!.key).not.toBe(sent[0]!.key);
   });
 
   it("holds time's up until the host's action is saved", async () => {
@@ -308,6 +334,148 @@ describe("the host's actions", () => {
     await pass(250);
 
     expect(sent.map(({ action }) => action)).toEqual([award, timeUp]);
+  });
+});
+
+describe('an action whose answer never comes', () => {
+  it('is sent again with the same key, controls paused, until one does', async () => {
+    const { result } = hosting();
+    await act(async () => void result.current.take(revealClue));
+    expect(result.current.paused).toBeNull();
+
+    for (const wait of [1_000, 2_000, 4_000, 5_000]) {
+      await sent.at(-1)!.fail(noAnswer);
+      expect(result.current).toMatchObject({
+        paused: 'RECONNECTING',
+        saving: true,
+        failure: null,
+      });
+      const tries = sent.length;
+      await pass(wait - 1);
+      expect(sent).toHaveLength(tries);
+      await pass(1);
+      expect(sent).toHaveLength(tries + 1);
+    }
+    expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+    expect(sent.map(({ action }) => action)).toEqual(
+      sent.map(() => revealClue),
+    );
+
+    await sent.at(-1)!.reply(after(1));
+    expect(result.current).toMatchObject({
+      paused: null,
+      saving: false,
+      failure: null,
+    });
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
+    // The next is another action
+    const { key } = sent[0]!;
+    await act(async () => void result.current.take(revealClue));
+    expect(sent.at(-1)!.key).not.toBe(key);
+  });
+
+  it('counts as one when nothing is heard for 10 seconds', async () => {
+    const { result } = hosting();
+    await act(async () => void result.current.take(revealClue));
+
+    await pass(9_999);
+    expect(result.current.paused).toBeNull();
+    await pass(1);
+    expect(result.current.paused).toBe('RECONNECTING');
+    await pass(1_000);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.key).toBe(sent[0]!.key);
+
+    await sent[1]!.reply(after(1));
+    expect(result.current.paused).toBeNull();
+  });
+
+  it('queues nothing pressed meanwhile', async () => {
+    const { result } = hosting();
+    await act(async () => void result.current.take(revealClue));
+    await sent[0]!.fail(noAnswer);
+
+    await act(async () => void result.current.take({ type: 'HIDE_CLUE' }));
+    await pass(1_000);
+    await sent[1]!.reply(after(1));
+    await pass(60_000);
+
+    expect(sent.map(({ action }) => action)).toEqual([revealClue, revealClue]);
+  });
+
+  it('stops being sent once the server refuses it, saying why', async () => {
+    const { result } = hosting();
+    await act(async () => void result.current.take(revealClue));
+    await sent[0]!.fail(noAnswer);
+    await pass(1_000);
+
+    await sent[1]!.fail(refusedAs('BAD_REQUEST', 'The session is finished.'));
+
+    expect(result.current).toMatchObject({
+      paused: null,
+      saving: false,
+      failure: 'The session is finished.',
+    });
+    await pass(60_000);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('stops being sent once the page is left', async () => {
+    const { result, unmount } = hosting();
+    await act(async () => void result.current.take(revealClue));
+    await sent[0]!.fail(noAnswer);
+
+    unmount();
+    await pass(60_000);
+
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('a dropped subscription', () => {
+  it('pauses the controls until it is back, keeping the state', () => {
+    const { result, rerender } = hosting(read(1));
+    expect(result.current.paused).toBeNull();
+
+    status = 'connecting';
+    rerender(read(1));
+    expect(result.current.paused).toBe('RECONNECTING');
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
+
+    status = 'pending';
+    rerender(read(1));
+    expect(result.current.paused).toBeNull();
+  });
+
+  it("doesn't pause them while first connecting, as the state was just read", () => {
+    status = 'connecting';
+    const { result } = hosting();
+
+    expect(result.current.paused).toBeNull();
+  });
+});
+
+describe("a reply of a shape this build doesn't know", () => {
+  it('is never read, and pauses the controls until one it knows is heard', async () => {
+    const { result } = hosting(read(1));
+    await act(async () => void result.current.take(revealClue));
+
+    await sent[0]!.reply({ ...after(2), version: 'another version' });
+
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 1,
+    });
+    expect(result.current.paused).toBe('OUTDATED');
+
+    hear(after(2));
+    expect(currentPlay(result.current.state)).toMatchObject({
+      cluesRevealed: 2,
+    });
+    expect(result.current.paused).toBeNull();
   });
 });
 

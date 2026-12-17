@@ -1,4 +1,9 @@
-import { useEffect, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   normalizeAudienceIdentifier,
@@ -9,30 +14,17 @@ import {
 import { ConnectionsAudience } from '@/components/ConnectionsAudience';
 import TimerFace from '@/components/TimerFace';
 import { useLiveSession } from '@/hooks/useLiveSession';
+import { useReload } from '@/hooks/useReload';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
 import { type ServerClock } from '@/hooks/useServerClock';
 import { ROUND_TYPE_LABELS } from '@/lib/questionLabels';
 import { trpc } from '@/lib/trpc';
 
-/**
- * The audience screen, signed out, at `/watch/<identifier>`: the Public
- * View of the session there, following the presenter's every change. It
- * only ever receives what the room may see, and has no controls. Plain
- * until the theme (milestone 9).
- */
+/** The audience screen, signed out, at `/watch/<identifier>`. */
 export default function AudiencePage() {
   const { identifier: typed = '' } = useParams();
   const identifier = normalizeAudienceIdentifier(typed);
   const navigate = useNavigate();
-  const {
-    latest: view,
-    clock,
-    connectionStatus,
-  } = useLiveSession(
-    trpc.sessions.watch,
-    { identifier },
-    { enabled: identifier !== '' },
-  );
 
   // "Frosty Toucan", typed on a TV, shows as the link the presenter gave
   useEffect(() => {
@@ -40,6 +32,35 @@ export default function AudiencePage() {
       navigate(`/watch/${identifier}`, { replace: true });
     }
   }, [typed, identifier, navigate]);
+
+  return <Audience key={identifier} identifier={identifier} />;
+}
+
+/**
+ * The Public View of the session at an identifier, following the
+ * presenter's every change, and through a dropped connection or a deploy by
+ * itself, as nobody is at its controls: it has none. It only ever receives
+ * what the room may see. Plain until the theme (milestone 9).
+ */
+function Audience({ identifier }: { identifier: string }) {
+  const {
+    latest: view,
+    clock,
+    connectionStatus,
+    reconnecting,
+    outdated,
+  } = useLiveSession(
+    trpc.sessions.watch,
+    { identifier },
+    { enabled: identifier !== '' },
+  );
+
+  const { mayReload, reload } = useReload();
+  const reloading = outdated && mayReload;
+  const reloadNow = useEffectEvent(reload);
+  useEffect(() => {
+    if (reloading) reloadNow();
+  }, [reloading]);
 
   let content;
   // Including when the link has no identifier, so there's none to watch
@@ -57,7 +78,19 @@ export default function AudiencePage() {
   } else {
     content = <Question view={view} clock={clock} />;
   }
-  return <main className="min-h-screen bg-white p-6 sm:p-10">{content}</main>;
+  return (
+    <main className="min-h-screen bg-white p-6 sm:p-10">
+      {content}
+      {view && (reconnecting || outdated) && (
+        <p
+          role="status"
+          className="fixed right-4 bottom-4 text-lg text-neutral-500"
+        >
+          Reconnecting…
+        </p>
+      )}
+    </main>
+  );
 }
 
 function Message({ children }: { children: ReactNode }) {

@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type PublicView } from 'game';
+import { SCREENS_VERSION, type PublicView } from 'game';
 import AudiencePage from './AudiencePage';
 
 const trpc = vi.hoisted(() => ({
@@ -34,30 +34,41 @@ const view = (shown: Partial<ConnectionsView> = {}): ConnectionsView => ({
   ...shown,
 });
 
-function watching(shown: Partial<ConnectionsView>) {
+const version = SCREENS_VERSION;
+
+/** What the subscription gives the screen: connected, unless said. */
+const subscription = (result: object) =>
   trpc.sessions.watch.useSubscription.mockReturnValue({
     status: 'pending',
-    data: view(shown),
+    data: undefined,
     error: null,
+    reset: vi.fn(),
+    ...result,
   });
-}
+
+const watching = (shown: Partial<ConnectionsView>) =>
+  subscription({ data: { ...view(shown), version } });
 
 /** Where the page has sent the browser, to check a typed link is tidied. */
 function Location() {
   return <output aria-label="Location">{useLocation().pathname}</output>;
 }
 
+const Screen = ({ path }: { path: string }) => (
+  <StrictMode>
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/watch/:identifier" element={<AudiencePage />} />
+      </Routes>
+      <Location />
+    </MemoryRouter>
+  </StrictMode>
+);
+
+/** The screen, and how to render it again once something has changed. */
 function renderAudience(path = '/watch/frosty-toucan') {
-  render(
-    <StrictMode>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/watch/:identifier" element={<AudiencePage />} />
-        </Routes>
-        <Location />
-      </MemoryRouter>
-    </StrictMode>,
-  );
+  const { rerender } = render(<Screen path={path} />);
+  return () => rerender(<Screen path={path} />);
 }
 
 beforeEach(() => {
@@ -128,11 +139,7 @@ describe('the audience screen', () => {
 
   describe('once the session is finished', () => {
     const finished = (scoreboard: PublicView['scoreboard']) =>
-      trpc.sessions.watch.useSubscription.mockReturnValue({
-        status: 'pending',
-        data: { finished: true, scoreboard },
-        error: null,
-      });
+      subscription({ data: { finished: true, scoreboard, version } });
 
     it('shows the final scoreboard, and nothing of the last question', () => {
       finished([
@@ -187,9 +194,9 @@ describe('the audience screen', () => {
   });
 
   it('says when no session is showing at the link, as after a new one is made', () => {
-    trpc.sessions.watch.useSubscription.mockReturnValue({
+    subscription({
       status: 'error',
-      data: view({ clues: [text('Mercury')] }),
+      data: { ...view({ clues: [text('Mercury')] }), version },
       error: new TRPCClientError('No session is showing at this link.', {
         result: {
           error: {
@@ -209,14 +216,99 @@ describe('the audience screen', () => {
   });
 
   it('says it is connecting before the first view arrives', () => {
-    trpc.sessions.watch.useSubscription.mockReturnValue({
-      status: 'connecting',
-      data: undefined,
-      error: null,
-    });
+    subscription({ status: 'connecting' });
     renderAudience();
 
     expect(screen.getByText(/Connecting/)).toBeInTheDocument();
+  });
+
+  describe('a dropped connection', () => {
+    const indicator = () => screen.queryByText('Reconnecting…');
+
+    it('keeps showing the question, with a quiet word, until it is back', () => {
+      watching({ clues: [text('Mercury')] });
+      const again = renderAudience();
+      expect(indicator()).not.toBeInTheDocument();
+
+      // As when it has to subscribe again, which forgets what it had
+      subscription({ status: 'connecting' });
+      again();
+      expect(screen.getByText('Mercury')).toBeInTheDocument();
+      expect(indicator()).toBeInTheDocument();
+
+      watching({ clues: [text('Mercury'), text('Venus')] });
+      again();
+      expect(screen.getByText('Venus')).toBeInTheDocument();
+      expect(indicator()).not.toBeInTheDocument();
+    });
+
+    it('is never taken for a link to no quiz', () => {
+      watching({ clues: [text('Mercury')] });
+      const again = renderAudience();
+
+      subscription({
+        status: 'error',
+        error: new TRPCClientError('Unknown error'),
+      });
+      again();
+
+      expect(screen.queryByText(/No quiz is showing/)).not.toBeInTheDocument();
+      expect(screen.getByText('Mercury')).toBeInTheDocument();
+      expect(indicator()).toBeInTheDocument();
+    });
+  });
+
+  describe("a view of a shape this build doesn't know", () => {
+    const reload = vi.fn();
+    const another = { data: { ...view(), version: 'another' } };
+    const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      reload.mockClear();
+      vi.stubGlobal('location', { reload });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    it('reloads the page, showing the last it could read till then', () => {
+      watching({ clues: [text('Mercury')] });
+      const again = renderAudience();
+      pass(60_000);
+      expect(reload).not.toHaveBeenCalled();
+
+      subscription(another);
+      again();
+
+      expect(reload).toHaveBeenCalledOnce();
+      expect(screen.getByText('Mercury')).toBeInTheDocument();
+    });
+
+    it('reloads no more than once a minute, as the new page may not be out yet', () => {
+      subscription(another);
+      renderAudience();
+
+      expect(screen.getByText(/Connecting/)).toBeInTheDocument();
+      pass(59_999);
+      expect(reload).not.toHaveBeenCalled();
+      pass(1);
+      expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't reload if one it knows arrives first", () => {
+      subscription(another);
+      const again = renderAudience();
+      pass(30_000);
+
+      watching({ clues: [text('Mercury')] });
+      again();
+      pass(60_000);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(screen.getByText('Mercury')).toBeInTheDocument();
+    });
   });
 
   describe('the timer', () => {
@@ -228,7 +320,7 @@ describe('the audience screen', () => {
       vi.useRealTimers();
     });
 
-    type Update = PublicView & { serverTime: number };
+    type Update = PublicView & { serverTime: number; version: string };
     let receive: (update: Update) => void;
 
     /** The screen, its clock `fast` ms ahead, as its first view arrives. */
@@ -242,11 +334,11 @@ describe('the audience screen', () => {
               options.onData(update);
               setData(update);
             });
-          return { status: 'pending', data, error: null };
+          return { status: 'pending', data, error: null, reset: vi.fn() };
         },
       );
       renderAudience();
-      receive({ ...view(shown), serverTime });
+      receive({ ...view(shown), serverTime, version });
     }
 
     const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -290,6 +382,7 @@ describe('the audience screen', () => {
       receive({
         ...view({ timer: { ...timer, startedAt } }),
         serverTime: startedAt,
+        version,
       });
 
       expect(shownTime()).toBe('0:38');

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { questionStatus, type SessionState } from 'game';
 import { ModalDialog } from '@/components/ModalDialog';
+import { PausedNotice } from '@/components/PausedNotice';
+import { type PausedBy } from '@/hooks/useHostedSession';
 
 /** How many questions play has never been on. */
 function unreachedCount(state: SessionState) {
@@ -21,6 +23,7 @@ export function ConfirmFinish({
   endsEarly,
   state,
   saving,
+  paused,
   failure,
   onFinish,
   onCancel,
@@ -28,6 +31,7 @@ export function ConfirmFinish({
   endsEarly: boolean;
   state: SessionState;
   saving: boolean;
+  paused: PausedBy | null;
   /** Why the host's latest action didn't happen, whichever it was */
   failure: string | null;
   onFinish: () => void;
@@ -57,6 +61,11 @@ export function ConfirmFinish({
           {failure}
         </p>
       )}
+      {paused && (
+        <div className="mt-4">
+          <PausedNotice paused={paused} />
+        </div>
+      )}
       {/* Cancel first, so the dialog opens with the focus on it */}
       <div className="mt-6 flex justify-end gap-2">
         <button
@@ -73,7 +82,7 @@ export function ConfirmFinish({
             setTried(true);
             onFinish();
           }}
-          disabled={saving}
+          disabled={saving || paused !== null}
           className="rounded-md bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700 disabled:opacity-50 disabled:hover:bg-neutral-900"
         >
           {endsEarly ? 'End session' : 'Finish session'}

@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CUSTOM_DEFAULT_SETTINGS,
+  SCREENS_VERSION,
   currentPlay,
   initialState,
   reduce,
@@ -68,7 +69,9 @@ type Shown = Partial<SessionState> & {
   play?: Partial<PlayState<'CONNECTIONS'>>;
 };
 
+/** The actions sent, each of which carries a key of its own besides. */
 const act = vi.fn();
+const keys: string[] = [];
 const newAudienceIdentifier = vi.fn();
 
 /** A saved state by its sequence. What's shown first is on 0. */
@@ -81,7 +84,11 @@ const saved = ({ play, ...shown }: Shown, sequence: number) => {
         : question,
     ),
   );
-  return { state: { ...state, progress }, sequence };
+  return {
+    state: { ...state, progress },
+    sequence,
+    version: SCREENS_VERSION,
+  };
 };
 /** A reply no newer than what's shown, for tests only of what's sent. */
 const noNews = saved({}, 0);
@@ -102,17 +109,33 @@ function showing(state: Shown) {
   });
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  trpc.useUtils.mockReturnValue({
-    sessions: { get: { invalidate: vi.fn() } },
-  });
+/** What its subscription to updates gives it, connected unless said. */
+const subscription = (shown: object) =>
   trpc.sessions.updates.useSubscription.mockReturnValue({
     status: 'pending',
     data: undefined,
+    error: null,
+    reset: vi.fn(),
+    ...shown,
   });
+
+const refusedAs = (code: string, message = 'No.') =>
+  TRPCClientError.from<never>({
+    error: { message, code: -32600, data: { code } },
+  } as never);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  keys.length = 0;
+  trpc.useUtils.mockReturnValue({
+    sessions: { get: { invalidate: vi.fn() } },
+  });
+  subscription({});
   trpc.sessions.act.useMutation.mockReturnValue({
-    mutateAsync: act,
+    mutateAsync: ({ key, ...input }: { key: string }) => {
+      keys.push(key);
+      return act(input);
+    },
     isPending: false,
   });
   trpc.sessions.newAudienceIdentifier.useMutation.mockReturnValue({
@@ -122,15 +145,17 @@ beforeEach(() => {
   showing({});
 });
 
+const Page = () => (
+  <MemoryRouter initialEntries={['/sessions/session-1']}>
+    <Routes>
+      <Route path="/sessions/:sessionId" element={<PresenterPage />} />
+    </Routes>
+  </MemoryRouter>
+);
+
 async function renderPresenter({ uncover = true } = {}) {
   const user = userEvent.setup();
-  render(
-    <MemoryRouter initialEntries={['/sessions/session-1']}>
-      <Routes>
-        <Route path="/sessions/:sessionId" element={<PresenterPage />} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  render(<Page />);
   if (uncover) {
     await user.click(
       screen.getByRole('button', { name: 'Show clues and answers' }),
@@ -317,13 +342,7 @@ describe('PresenterPage', () => {
 
   it('says so when the server refuses, and reloads the session', async () => {
     act.mockRejectedValue(
-      TRPCClientError.from({
-        error: {
-          message: 'Every clue is already revealed.',
-          code: -32600,
-          data: { code: 'BAD_REQUEST', httpStatus: 400 },
-        },
-      }),
+      refusedAs('BAD_REQUEST', 'Every clue is already revealed.'),
     );
     const user = await renderPresenter();
 
@@ -429,7 +448,13 @@ describe('PresenterPage', () => {
     );
     expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
     expect(link).toHaveTextContent('frosty-toucan');
-    settle(() => onData({ audienceIdentifier: 'brave-narwhal', serverTime }));
+    settle(() =>
+      onData({
+        audienceIdentifier: 'brave-narwhal',
+        serverTime,
+        version: SCREENS_VERSION,
+      }),
+    );
     expect(link).toHaveTextContent('brave-narwhal');
     expect(clues()[0]).toHaveTextContent(/Mercury.*Revealed/);
   });
@@ -440,7 +465,11 @@ describe('PresenterPage', () => {
       snapshot,
       CUSTOM_DEFAULT_SETTINGS,
       teams,
-      actions.map((action) => ({ action, at: 0 })),
+      actions.map((action, index) => ({
+        action,
+        at: 0,
+        sequence: index + 1,
+      })),
     );
   const next: HostAction = { type: 'NEXT_QUESTION' };
   const skip: HostAction = { type: 'SKIP_QUESTION' };
@@ -517,9 +546,240 @@ describe('PresenterPage', () => {
     });
   });
 
+  describe('a dropped connection', () => {
+    const dropped = { status: 'connecting', error: new Error('Dropped') };
+    const banner = () => screen.queryByText('Reconnecting, controls paused');
+    /** Everything that can be pressed, by name. */
+    const pressable = () =>
+      screen
+        .getAllByRole('button')
+        .filter((button) => !(button as HTMLButtonElement).disabled)
+        .map((button) => button.textContent);
+
+    it('says so, pausing every control that reaches the server, and keeps the session shown', async () => {
+      showing(
+        after({ type: 'REVEAL_CLUE' }, { type: 'START_TIMER' }, next, {
+          type: 'AWARD_POINTS',
+          teamId: 't-owls',
+          points: 7,
+        }),
+      );
+      subscription(dropped);
+      await renderPresenter();
+      await userEvent.type(
+        screen.getByRole('spinbutton', { name: 'Seconds left' }),
+        '30',
+      );
+      await userEvent.type(
+        screen.getByRole('spinbutton', { name: 'Correction for Owls' }),
+        '1',
+      );
+
+      expect(banner()).toBeVisible();
+      expect(pressable()).toEqual([
+        'Hide screen',
+        expect.stringMatching(/Copy link/),
+      ]);
+      expect(screen.getByText('Mercury')).toBeVisible();
+      expect(screen.getByRole('region', { name: 'Scores' })).toHaveTextContent(
+        '7',
+      );
+    });
+
+    it('gives the controls back once it is made again', async () => {
+      subscription(dropped);
+      const { rerender } = render(<Page />);
+      expect(banner()).toBeVisible();
+
+      subscription({});
+      rerender(<Page />);
+
+      expect(banner()).not.toBeInTheDocument();
+      expect(main('End session early')).toBeEnabled();
+    });
+
+    it('never flashes while the page first connects', async () => {
+      subscription({ status: 'connecting' });
+      await renderPresenter();
+
+      expect(banner()).not.toBeInTheDocument();
+      expect(main('Reveal clue 1')).toBeEnabled();
+    });
+
+    it('sends an action with no answer again, with its key, until it is answered', async () => {
+      vi.useFakeTimers();
+      act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      act.mockResolvedValue(saved({ play: { cluesRevealed: 1 } }, 1));
+      render(<Page />);
+      fireEvent.click(main('Show clues and answers'));
+
+      fireEvent.click(main('Reveal clue 1'));
+      await settle(() => vi.advanceTimersByTimeAsync(0));
+      expect(banner()).toBeVisible();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(main('Skip')).toBeDisabled();
+      await settle(() => vi.advanceTimersByTimeAsync(1_000));
+
+      expect(act.mock.calls.map(([sent]) => sent.action)).toEqual([
+        { type: 'REVEAL_CLUE' },
+        { type: 'REVEAL_CLUE' },
+      ]);
+      expect(keys[1]).toBe(keys[0]);
+      expect(banner()).not.toBeInTheDocument();
+      expect(main('Reveal clue 2')).toBeEnabled();
+      vi.useRealTimers();
+    });
+
+    it('pauses the finish dialog, saying so there, but lets it close', async () => {
+      const { rerender } = render(<Page />);
+      fireEvent.click(main('End session early'));
+
+      subscription(dropped);
+      rerender(<Page />);
+
+      const dialog = within(screen.getByRole('dialog'));
+      // And nowhere else, as the page behind it can't be read
+      expect(dialog.getByText('Reconnecting, controls paused')).toBe(banner());
+      expect(main('End session')).toBeDisabled();
+      fireEvent.click(main('Cancel'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(banner()).toBeVisible();
+    });
+
+    it('pauses making a new audience link already being asked about', async () => {
+      const { rerender } = render(<Page />);
+      fireEvent.click(main('New link'));
+
+      subscription(dropped);
+      rerender(<Page />);
+
+      expect(main('Make a new link')).toBeDisabled();
+    });
+  });
+
+  describe('reading the session', () => {
+    const reading = (shown: object) =>
+      trpc.sessions.get.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: undefined,
+        error: null,
+        failureCount: 0,
+        ...shown,
+      });
+    const failed = (error: unknown) => ({ isError: true, error });
+
+    it('says there is no such session only when the server does', async () => {
+      reading(failed(refusedAs('NOT_FOUND')));
+      const { rerender } = render(<Page />);
+      expect(screen.getByText(/No such session/)).toBeInTheDocument();
+
+      reading(failed(refusedAs('INTERNAL_SERVER_ERROR', 'It broke.')));
+      rerender(<Page />);
+      expect(screen.queryByText(/No such session/)).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('It broke.');
+    });
+
+    it('keeps trying while the server cannot be reached, and says so', async () => {
+      reading({ isPending: true, failureCount: 1 });
+      render(<Page />);
+      expect(screen.getByText(/Can't reach the server/)).toBeInTheDocument();
+
+      const { retry } = trpc.sessions.get.useQuery.mock.lastCall![1];
+      expect(retry(99, new Error('Failed to fetch'))).toBe(true);
+      expect(retry(0, refusedAs('NOT_FOUND'))).toBe(false);
+      expect(retry(0, refusedAs('INTERNAL_SERVER_ERROR'))).toBe(true);
+      expect(retry(3, refusedAs('INTERNAL_SERVER_ERROR'))).toBe(false);
+    });
+
+    it('keeps the session shown when reading it again fails', async () => {
+      const { rerender } = render(<Page />);
+      const { data } = trpc.sessions.get.useQuery();
+
+      reading({ data, ...failed(refusedAs('INTERNAL_SERVER_ERROR')) });
+      rerender(<Page />);
+
+      expect(
+        screen.getByRole('heading', { name: 'Quizmaster view' }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('once the server is newer than the page, or older', () => {
+    const reload = vi.fn();
+    const notice = /This page has been updated/;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      reload.mockClear();
+      vi.stubGlobal('location', { origin: 'http://localhost:3000', reload });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    it('offers to reload, controls paused, keeping what it can read', async () => {
+      await settle(() => vi.advanceTimersByTimeAsync(60_000));
+      subscription({ data: { state: 'unknown', version: 'another' } });
+      render(<Page />);
+      fireEvent.click(main('Show clues and answers'));
+
+      expect(screen.getByText(notice)).toBeVisible();
+      expect(screen.getByText('Mercury')).toBeVisible();
+      expect(main('Reveal clue 1')).toBeDisabled();
+      expect(reload).not.toHaveBeenCalled();
+      fireEvent.click(main('Reload'));
+      expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('offers it only once the page has been open a minute', async () => {
+      subscription({ data: { state: 'unknown', version: 'another' } });
+      render(<Page />);
+
+      expect(main('Reload')).toBeDisabled();
+      await settle(() => vi.advanceTimersByTimeAsync(59_999));
+      expect(main('Reload')).toBeDisabled();
+      await settle(() => vi.advanceTimersByTimeAsync(1));
+      expect(main('Reload')).toBeEnabled();
+    });
+
+    it('offers it instead of a session it cannot read', async () => {
+      trpc.sessions.get.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { id: 'session-1', state: 'unknown', version: 'another' },
+      });
+      render(<Page />);
+
+      expect(screen.getByText(notice)).toBeVisible();
+      expect(
+        screen.queryByRole('heading', { name: 'Quizmaster view' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps the session shown when only reading it again gives one', async () => {
+      const { rerender } = render(<Page />);
+      trpc.sessions.get.useQuery.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { id: 'session-1', state: 'unknown', version: 'another' },
+      });
+      rerender(<Page />);
+
+      expect(
+        screen.getByRole('heading', { name: 'Quizmaster view' }),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('finishing', () => {
     it('finishes from the main button after the last question, once the host confirms', async () => {
-      act.mockResolvedValue({ state: after(next, next, finish), sequence: 1 });
+      act.mockResolvedValue({
+        state: after(next, next, finish),
+        sequence: 1,
+        version: SCREENS_VERSION,
+      });
       showing(after(next, next, ...everythingOut));
       const user = await renderPresenter();
 
@@ -569,7 +829,7 @@ describe('PresenterPage', () => {
       let fail = () => {};
       act.mockReturnValueOnce(
         new Promise((_, reject) => {
-          fail = () => reject(new Error('Failed to fetch'));
+          fail = () => reject(refusedAs('INTERNAL_SERVER_ERROR'));
         }),
       );
       const user = await renderPresenter();
@@ -598,7 +858,7 @@ describe('PresenterPage', () => {
       let fail = () => {};
       act.mockReturnValueOnce(
         new Promise((_, reject) => {
-          fail = () => reject(new Error('Failed to fetch'));
+          fail = () => reject(refusedAs('INTERNAL_SERVER_ERROR'));
         }),
       );
       const user = await renderPresenter();
@@ -626,7 +886,7 @@ describe('PresenterPage', () => {
     });
 
     it("doesn't repeat in the dialog why an earlier action failed", async () => {
-      act.mockRejectedValueOnce(new Error('Failed to fetch'));
+      act.mockRejectedValueOnce(refusedAs('INTERNAL_SERVER_ERROR'));
       const user = await renderPresenter();
       await user.click(main('Reveal clue 1'));
       expect(await screen.findByRole('alert')).toBeInTheDocument();
@@ -846,6 +1106,7 @@ describe('PresenterPage', () => {
             points: 3,
             round: 0,
             question: 0,
+            sequence: 7,
           },
         ],
       });
@@ -856,7 +1117,7 @@ describe('PresenterPage', () => {
 
       expect(act).toHaveBeenLastCalledWith({
         id: 'session-1',
-        action: { type: 'UNDO' },
+        action: { type: 'UNDO', decision: 7 },
       });
     });
 
@@ -870,28 +1131,32 @@ describe('PresenterPage', () => {
     });
 
     it('lists the last 5 decisions, newest first, each with its team, points and question', async () => {
-      const on = (question: number) => ({ round: 0, question });
+      const on = (question: number, sequence: number) => ({
+        round: 0,
+        question,
+        sequence,
+      });
       showing({
         question: 1,
         decisions: [
-          { type: 'AWARD_POINTS', teamId: 't-owls', points: 9, ...on(0) },
+          { type: 'AWARD_POINTS', teamId: 't-owls', points: 9, ...on(0, 1) },
           {
             type: 'JUDGE_ANSWER',
             correct: false,
             teamId: 't-owls',
             points: 0,
-            ...on(0),
+            ...on(0, 2),
           },
           {
             type: 'JUDGE_ANSWER',
             correct: true,
             teamId: 't-larks',
             points: 3,
-            ...on(0),
+            ...on(0, 3),
           },
-          { type: 'AWARD_POINTS', teamId: 't-owls', points: 2, ...on(1) },
-          { type: 'CORRECT_SCORE', teamId: 't-larks', points: -1, ...on(1) },
-          { type: 'CORRECT_SCORE', teamId: 't-owls', points: 4, ...on(1) },
+          { type: 'AWARD_POINTS', teamId: 't-owls', points: 2, ...on(1, 4) },
+          { type: 'CORRECT_SCORE', teamId: 't-larks', points: -1, ...on(1, 5) },
+          { type: 'CORRECT_SCORE', teamId: 't-owls', points: 4, ...on(1, 6) },
         ],
       });
       await renderPresenter();
@@ -944,11 +1209,7 @@ describe('PresenterPage', () => {
       showing(state);
       render(
         <StrictMode>
-          <MemoryRouter initialEntries={['/sessions/session-1']}>
-            <Routes>
-              <Route path="/sessions/:sessionId" element={<PresenterPage />} />
-            </Routes>
-          </MemoryRouter>
+          <Page />
         </StrictMode>,
       );
       const { onData } =

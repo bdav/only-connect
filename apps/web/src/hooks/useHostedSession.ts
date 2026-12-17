@@ -1,12 +1,33 @@
-import { useRef, useState } from 'react';
-import { type HostAction } from 'game';
-import { refusal } from '@/lib/refusal';
+import { useEffect, useRef, useState } from 'react';
+import { SCREENS_VERSION, type HostAction } from 'game';
+import { refusal, refusalCode } from '@/lib/refusal';
+import { retryDelay } from '@/lib/retryDelay';
 import { type RouterOutputs, trpc } from '@/lib/trpc';
 import { useLiveSession } from './useLiveSession';
 import { useTimeUp } from './useTimeUp';
 
 /** A state the server has saved, with the last action's sequence. */
-type SavedState = RouterOutputs['sessions']['act'];
+type SavedState = Pick<RouterOutputs['sessions']['act'], 'state' | 'sequence'>;
+
+/**
+ * Why the host's controls are paused: the server can't be reached, for now,
+ * or it has been updated and this page is too old to read what it sends.
+ */
+export type PausedBy = 'RECONNECTING' | 'OUTDATED';
+
+/** How long to wait for an answer before taking it as lost. */
+const ANSWER_MS = 10_000;
+
+/** Fails if the answer hasn't come by then, as over a network gone quiet. */
+function inTime<T>(answer: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const waiting = setTimeout(
+      () => reject(new Error('No answer came.')),
+      ANSWER_MS,
+    );
+    answer.then(resolve, reject).finally(() => clearTimeout(waiting));
+  });
+}
 
 /**
  * The presenter's side of a live session: the newest state, the Audience
@@ -17,6 +38,11 @@ type SavedState = RouterOutputs['sessions']['act'];
  * its sequence is newer than the one held. An action counts only once the
  * server confirms it (ADR-0001): nothing is shown before it's saved. While
  * one is `saving`, another is ignored, not queued.
+ *
+ * An action with no answer may have been saved or not, so it's sent again
+ * with the same key, by which the server never applies it twice, until it's
+ * answered. Meanwhile the controls are `paused`, as while updates have
+ * stopped.
  */
 export function useHostedSession(session: RouterOutputs['sessions']['get']) {
   const { id } = session;
@@ -33,8 +59,20 @@ export function useHostedSession(session: RouterOutputs['sessions']['get']) {
   // The same, known at once, before `saving` renders
   const taking = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // Whether an action sent is still to be answered, after one try at least
+  const [unanswered, setUnanswered] = useState(false);
+  // Whether the last reply was of a shape this page's build doesn't know
+  const [unreadable, setUnreadable] = useState(false);
   // Time's up, if it's being saved, else settled
   const timeUp = useRef<Promise<unknown>>(Promise.resolve());
+  const left = useRef(false);
+
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
 
   /** Keeps a state heard only if it's newer, however late it arrives. */
   function keep({ state, sequence }: SavedState) {
@@ -52,11 +90,12 @@ export function useHostedSession(session: RouterOutputs['sessions']['get']) {
   const read = session.audienceIdentifier;
   if (read !== identifier.read) setIdentifier({ newest: read, read });
 
-  const { clock, connectionStatus } = useLiveSession(
+  const { clock, connectionStatus, reconnecting, outdated } = useLiveSession(
     trpc.sessions.updates,
     { id },
     {
       onUpdate: (update) => {
+        setUnreadable(false);
         if ('state' in update) keep(update);
         if ('audienceIdentifier' in update) {
           hearIdentifier(update.audienceIdentifier);
@@ -65,8 +104,29 @@ export function useHostedSession(session: RouterOutputs['sessions']['get']) {
     },
   );
 
+  /**
+   * Sends an action until the server answers, keeping the state it replies
+   * with, or failing with why it refused. It stops once the page is left.
+   */
   async function save(action: HostAction) {
-    keep(await act.mutateAsync({ id, action }));
+    const key = crypto.randomUUID();
+    for (let retries = 0; !left.current; retries++) {
+      try {
+        const reply = await inTime(act.mutateAsync({ id, key, action }));
+        setUnanswered(false);
+        const readable = reply.version === SCREENS_VERSION;
+        setUnreadable(!readable);
+        if (readable) keep(reply);
+        return;
+      } catch (error) {
+        if (refusalCode(error)) {
+          setUnanswered(false);
+          throw error;
+        }
+        setUnanswered(true);
+        await new Promise((retry) => setTimeout(retry, retryDelay(retries)));
+      }
+    }
   }
 
   async function take(action: HostAction) {
@@ -94,6 +154,11 @@ export function useHostedSession(session: RouterOutputs['sessions']['get']) {
     return sent;
   });
 
+  let paused: PausedBy | null = null;
+  // First, as reloading the page wouldn't help until the server's back
+  if (reconnecting || unanswered) paused = 'RECONNECTING';
+  else if (outdated || unreadable) paused = 'OUTDATED';
+
   return {
     state: saved.state,
     audienceIdentifier: identifier.newest,
@@ -103,6 +168,8 @@ export function useHostedSession(session: RouterOutputs['sessions']['get']) {
     connectionStatus,
     take,
     saving,
+    /** Why nothing can be done for now, or null when it can */
+    paused,
     /** Why the host's latest action didn't happen, until the next is tried */
     failure,
   };
