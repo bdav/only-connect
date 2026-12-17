@@ -59,6 +59,7 @@ export {
   hostActionSchema,
   serverActionSchema,
   type HostAction,
+  type LoggableAction,
   type LoggedAction,
   type PlayAction,
   type ServerAction,

@@ -80,6 +80,9 @@ export const serverActionSchema = z.discriminatedUnion('type', [
 
 export type ServerAction = z.infer<typeof serverActionSchema>;
 
+/** Any action the Action Log takes: the host's or the server's own. */
+export type LoggableAction = HostAction | ServerAction;
+
 /**
  * An undo logged before it named its decision: it voided whichever was the
  * latest.
@@ -92,7 +95,7 @@ export type UnnamedUndo = { type: 'UNDO'; decision?: undefined };
  * reducer ever sees.
  */
 export type LoggedAction = {
-  action: HostAction | ServerAction | UnnamedUndo;
+  action: LoggableAction | UnnamedUndo;
   at: number;
   sequence: number;
 };

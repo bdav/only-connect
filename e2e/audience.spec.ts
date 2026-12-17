@@ -537,19 +537,20 @@ test('a presenter closed partway reopens paused as last saved, plays on to a fin
   await expect
     .poll(async () => inSeconds(await audienceTimer.textContent()))
     .toBeLessThan(inSeconds(paused));
-  await reopened.getByRole('button', { name: 'End session early' }).click();
+  await reopened.getByRole('button', { name: /Seed Gamma/ }).click();
+  await reopened.getByRole('button', { name: 'Finish session' }).click();
   await reopened
-    .getByRole('dialog', { name: 'End the session early?' })
-    .getByRole('button', { name: 'End session' })
+    .getByRole('dialog', { name: 'Finish the session?' })
+    .getByRole('button', { name: 'Finish session' })
     .click();
-  await expect(reopened.getByText('Finished · Ended early')).toBeVisible();
+  await expect(reopened.getByText('Finished · Completed')).toBeVisible();
   await expect(
     audience.getByRole('heading', { name: 'Final scores' }),
   ).toBeVisible(promptly);
   await expect(audienceScores).toHaveText([/Owls\s*5/, /Larks\s*2/]);
 
   // Played again, leaving the first one's result as it was
-  const first = /Ended early.*Owls 5 · Larks 2/;
+  const first = /Completed.*Owls 5 · Larks 2/;
   const listedAt = (path: string) =>
     reopened
       .getByRole('region', { name: 'Sessions' })

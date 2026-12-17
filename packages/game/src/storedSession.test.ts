@@ -545,6 +545,18 @@ describe('pausing after an interruption', () => {
     );
   });
 
+  it("is refused if the time was up by the last save, as time's up is due", () => {
+    // Revealed 45 s in, after the countdown's end but before time's up
+    const ranOut = {
+      ...session,
+      log: inLog(...owlsRight, row(9, 'START_TIMER'), row(50, 'REVEAL_CLUE')),
+    };
+
+    expect(() => takeAction(ranOut, pause, began + 90_000, 5)).toThrow(
+      new InvalidActionError('The time is up.'),
+    );
+  });
+
   it('can never be sent by the host', () => {
     expect(hostActionSchema.safeParse(pause).success).toBe(false);
   });

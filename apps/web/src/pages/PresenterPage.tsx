@@ -63,7 +63,7 @@ export default function PresenterPage() {
   const { data, error, isPending, failureCount } = trpc.sessions.get.useQuery(
     { id: sessionId },
     {
-      enabled: reopened.answered,
+      enabled: reopened.settled,
       gcTime: 0,
       retry: shouldRetry,
       retryDelay,
@@ -114,8 +114,8 @@ export default function PresenterPage() {
  * Asks the server, once as the page opens, to pause the timer if it's
  * running, as the presenter was closed or reloaded (`sessions.reopen`). Not
  * as it reconnects, when the timer runs on (#13). Asking twice is harmless,
- * so it's asked until answered. Says whether it paused, and whether it's
- * `answered`, or given up on.
+ * so it's asked until answered. Says whether it paused, and whether asking
+ * is `settled`: answered, or given up on.
  */
 function useReopen(sessionId: string) {
   const reopen = trpc.sessions.reopen.useMutation({
@@ -130,7 +130,7 @@ function useReopen(sessionId: string) {
     mutate({ id: sessionId });
   }, [sessionId, mutate]);
   return {
-    answered: reopen.isSuccess || reopen.isError,
+    settled: reopen.isSuccess || reopen.isError,
     paused: reopen.data?.paused ?? false,
     failureCount: reopen.failureCount,
   };

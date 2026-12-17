@@ -2,9 +2,8 @@ import { z } from 'zod';
 import {
   hostActionSchema,
   serverActionSchema,
-  type HostAction,
+  type LoggableAction,
   type LoggedAction,
-  type ServerAction,
 } from './hostActions.js';
 import { type PlayState } from './roundPlay.js';
 import {
@@ -137,7 +136,7 @@ export function readState(session: StoredSession): SessionState {
  */
 export function takeAction(
   session: StoredSession,
-  action: HostAction | ServerAction,
+  action: LoggableAction,
   at: number,
   sequence: number,
 ): SessionState {

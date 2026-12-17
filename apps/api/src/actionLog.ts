@@ -11,8 +11,7 @@ import {
   storeState,
   takeAction,
   type GameSettings,
-  type HostAction,
-  type ServerAction,
+  type LoggableAction,
   type SessionState,
   type Snapshot,
   type StoredSession,
@@ -173,7 +172,7 @@ export async function listSessions(
 export async function appendAction(
   prisma: PrismaClient,
   access: SessionAccess,
-  action: HostAction | ServerAction,
+  action: LoggableAction,
   key?: string,
 ): Promise<SequencedState> {
   const { id } = access;

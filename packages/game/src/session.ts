@@ -9,6 +9,9 @@ import {
   type ServerAction,
   type StateAction,
 } from './hostActions.js';
+
+/** An action `applyAction` takes: any but undo, which takes the log. */
+type AppliedAction = StateAction | ServerAction;
 import {
   playSteps,
   playTimerMs,
@@ -212,7 +215,7 @@ export function applyAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
-  action: StateAction | ServerAction,
+  action: AppliedAction,
   at: number,
   sequence: number,
 ): SessionState {
@@ -287,12 +290,13 @@ export function applyAction(
       if (timeLeft(timer, at) > 0) refuse("The time isn't up yet.");
       return { ...state, timer: { ...timer, remainingMs: 0, startedAt: null } };
     // Taken as of the last save before it (`takesEffectAt`)
-    case 'PAUSE_AFTER_INTERRUPTION':
+    case 'PAUSE_AFTER_INTERRUPTION': {
       if (timer.startedAt === null) refuse("The timer isn't running.");
-      return {
-        ...state,
-        timer: { ...timer, remainingMs: timeLeft(timer, at), startedAt: null },
-      };
+      const remainingMs = timeLeft(timer, at);
+      // Time's up is due, and the presenter sends it as it opens
+      if (remainingMs === 0) refuse('The time is up.');
+      return { ...state, timer: { ...timer, remainingMs, startedAt: null } };
+    }
     // The rest are the round type's own, or not, as its play says
     default: {
       const question = currentQuestion(snapshot, state);
@@ -397,7 +401,7 @@ const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
  */
 function withoutVoided(log: LoggedAction[]) {
   const counting: {
-    action: StateAction | ServerAction;
+    action: AppliedAction;
     at: number;
     sequence: number;
   }[] = [];
