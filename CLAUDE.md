@@ -77,6 +77,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
 - #35 Make adding a round to a game clearer (for milestone 4's breakdown)
 - #37 Ask before removing a round in a dialog, not the browser's confirm (for milestone 4's breakdown)
 - #38 Rethink the Quizmaster view's layout, scoring especially (a design session with the maintainer)
+- #39 Let the playing team select a wall's tiles from a team control link (to design with milestone 7)
 
 Work planned and deliberately not being built is listed under Parked in `docs/architecture/plan.md` §15.
 
