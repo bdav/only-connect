@@ -161,7 +161,7 @@ function Presenter({ session }: { session: PresenterSession }) {
   );
   // Over the page, so nothing on it moves as it comes and goes
   const pausedBanner = paused && (
-    <div className="fixed inset-x-4 top-3 z-10 mx-auto max-w-lg">
+    <div className="fixed inset-x-4 top-3 z-10 mx-auto w-fit">
       <PausedNotice paused={paused} />
     </div>
   );
