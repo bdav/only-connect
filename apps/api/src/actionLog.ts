@@ -166,20 +166,21 @@ export async function appendAction(
 
 /**
  * Saves a session's new Audience Identifier, then tells everyone following.
- * It isn't an action, so it's never in the log. Fails, telling nobody, if
- * another session has it.
+ * It isn't an action, so it's never in the log. Throws NOT_FOUND, or
+ * Prisma's unique error if another session has it, telling nobody.
  */
 export async function saveAudienceIdentifier(
   prisma: PrismaClient,
-  id: string,
+  access: SessionAccess,
   audienceIdentifier: string,
 ): Promise<{ audienceIdentifier: string }> {
-  const saved = await prisma.gameSession.update({
-    where: { id },
+  const { count } = await prisma.gameSession.updateMany({
+    where: whereReached(access),
     data: { audienceIdentifier },
-    select: { audienceIdentifier: true },
   });
-  publishSessionUpdate(id, saved);
+  if (count === 0) notFound();
+  const saved = { audienceIdentifier };
+  publishSessionUpdate(access.id, saved);
   return saved;
 }
 

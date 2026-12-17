@@ -193,7 +193,7 @@ describe('following a session', () => {
     const nextChange = following(byHost);
     const { session } = await nextChange();
 
-    await saveAudienceIdentifier(prisma, byHost.id, 'brave-toad');
+    await saveAudienceIdentifier(prisma, byHost, 'brave-toad');
 
     expect(await nextChange()).toEqual({
       session: { ...session, audienceIdentifier: 'brave-toad' },
@@ -209,6 +209,7 @@ describe('reaching a session', () => {
   it("finds no session of another author's, and changes nothing in it", async () => {
     const { byServer, byHost } = await startedSession();
     const { byHost: another } = await startedSession();
+    const before = await readSession(prisma, byServer);
     const asAnother = { id: byHost.id, by: another.by };
     const notFound = expect.objectContaining({ code: 'NOT_FOUND' });
 
@@ -217,7 +218,10 @@ describe('reaching a session', () => {
     await expect(appendAction(prisma, asAnother, revealClue)).rejects.toThrow(
       notFound,
     );
-    expect((await readSession(prisma, byServer)).sequence).toBe(0);
+    await expect(
+      saveAudienceIdentifier(prisma, asAnother, 'calm-frog'),
+    ).rejects.toThrow(notFound);
+    expect(await readSession(prisma, byServer)).toEqual(before);
   });
 
   it("finds no session that isn't there, even for the server", async () => {

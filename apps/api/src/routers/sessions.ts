@@ -22,9 +22,9 @@ import { atOneMoment } from './atOneMoment.js';
 import { withFreshName } from './freshNames.js';
 import { protectedProcedure, publicProcedure, router } from './trpc.js';
 
-/** Another author's session is as good as missing: say nothing about it. */
-function notFound(what: 'game' | 'session'): never {
-  throw new TRPCError({ code: 'NOT_FOUND', message: `No such ${what}.` });
+/** Another author's game is as good as missing: say nothing about it. */
+function noSuchGame(): never {
+  throw new TRPCError({ code: 'NOT_FOUND', message: 'No such game.' });
 }
 
 /** An audience link that names no session, or no longer does. */
@@ -78,7 +78,7 @@ export const sessionsRouter = router({
           },
         }),
       );
-      if (!game) notFound('game');
+      if (!game) noSuchGame();
 
       const snapshot = takeSnapshot(
         game.rounds.map((round) => ({
@@ -177,17 +177,13 @@ export const sessionsRouter = router({
   newAudienceIdentifier: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const session = await ctx.prisma.gameSession.findFirst({
-        where: { id: input.id, ownerId: ctx.user.id },
-        select: { audienceIdentifier: true },
-      });
-      if (!session) notFound('session');
-
+      const access = { id: input.id, by: { hostId: ctx.user.id } };
+      const { audienceIdentifier: old } = await readSession(ctx.prisma, access);
       return withFreshName(() => {
         let identifier: string;
         do identifier = makeAudienceIdentifier(Math.random);
-        while (identifier === session.audienceIdentifier);
-        return saveAudienceIdentifier(ctx.prisma, input.id, identifier);
+        while (identifier === old);
+        return saveAudienceIdentifier(ctx.prisma, access, identifier);
       });
     }),
 
