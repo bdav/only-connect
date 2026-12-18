@@ -27,10 +27,13 @@ const question = (id: string, content: unknown = complete) => ({
 describe("a session's snapshot", () => {
   it('copies every question with its id, in its rounds and order', () => {
     expect(
-      takeSnapshot([
-        { type: 'CONNECTIONS', questions: [question('q2'), question('q1')] },
-        { type: 'CONNECTIONS', questions: [question('q3')] },
-      ]),
+      takeSnapshot(
+        [
+          { type: 'CONNECTIONS', questions: [question('q2'), question('q1')] },
+          { type: 'CONNECTIONS', questions: [question('q3')] },
+        ],
+        Math.random,
+      ),
     ).toEqual({
       rounds: [
         {
@@ -45,21 +48,24 @@ describe("a session's snapshot", () => {
   it('leaves out incomplete questions, and rounds left with none', () => {
     const unfinished = { ...complete, connection: '' };
     expect(
-      takeSnapshot([
-        {
-          type: 'CONNECTIONS',
-          questions: [question('q1', unfinished), question('q2')],
-        },
-        { type: 'CONNECTIONS', questions: [question('q3', unfinished)] },
-        { type: 'CONNECTIONS', questions: [] },
-      ]),
+      takeSnapshot(
+        [
+          {
+            type: 'CONNECTIONS',
+            questions: [question('q1', unfinished), question('q2')],
+          },
+          { type: 'CONNECTIONS', questions: [question('q3', unfinished)] },
+          { type: 'CONNECTIONS', questions: [] },
+        ],
+        Math.random,
+      ),
     ).toEqual({
       rounds: [{ type: 'CONNECTIONS', questions: [question('q2')] }],
     });
   });
 
   it('is empty when nothing is playable', () => {
-    expect(takeSnapshot([])).toEqual({ rounds: [] });
+    expect(takeSnapshot([], Math.random)).toEqual({ rounds: [] });
   });
 });
 
@@ -70,7 +76,7 @@ describe('which rounds a session takes', () => {
   const phrases: Status = { roundType: 'MISSING_VOWELS', playable: true };
   const tiles: Status = { roundType: 'WALL', playable: true };
 
-  it('keeps the playable questions of the round types a session can play', () => {
+  it('keeps the playable questions of every round type', () => {
     expect(
       sessionRounds([
         { type: 'CONNECTIONS', questions: [draft, ready] },
@@ -83,6 +89,7 @@ describe('which rounds a session takes', () => {
     ).toEqual([
       { type: 'CONNECTIONS', questions: [ready] },
       { type: 'MISSING_VOWELS', questions: [phrases] },
+      { type: 'WALL', questions: [tiles] },
     ]);
   });
 
@@ -111,11 +118,7 @@ describe('which rounds a session takes', () => {
       [{ type: 'CONNECTIONS', questions: [question('q1', unfinished)] }],
       false,
     ],
-    [
-      'only rounds sessions do not play yet',
-      [{ type: 'WALL', questions: [wall] }],
-      false,
-    ],
+    ['only a wall', [{ type: 'WALL', questions: [wall] }], true],
     [
       'a question Ready among others',
       [
@@ -142,7 +145,9 @@ describe('which rounds a session takes', () => {
       }));
 
       expect(sessionRounds(flagged).length > 0).toBe(startable);
-      expect(takeSnapshot(rounds).rounds.length > 0).toBe(startable);
+      expect(takeSnapshot(rounds, Math.random).rounds.length > 0).toBe(
+        startable,
+      );
     },
   );
 });
@@ -190,7 +195,7 @@ describe('what a session leaves out', () => {
     ]);
   });
 
-  it("names nothing in rounds sessions can't play yet, which say so themselves", () => {
+  it('names a wall not Ready yet', () => {
     expect(
       sessionLeavesOut([
         {
@@ -204,7 +209,7 @@ describe('what a session leaves out', () => {
           ],
         },
       ]),
-    ).toEqual([]);
+    ).toEqual([{ codename: 'Brave Otter', why: 'INCOMPLETE' }]);
   });
 
   it('names nothing when the session takes everything', () => {
@@ -264,9 +269,63 @@ describe('a Missing Vowels round in a snapshot', () => {
       content: { ...category.content, category: '' },
     };
     expect(
-      takeSnapshot([
-        { type: 'MISSING_VOWELS', questions: [category, unfinished] },
-      ]),
+      takeSnapshot(
+        [{ type: 'MISSING_VOWELS', questions: [category, unfinished] }],
+        Math.random,
+      ),
     ).toEqual({ rounds: [{ type: 'MISSING_VOWELS', questions: [category] }] });
+  });
+});
+
+describe('a wall in a snapshot', () => {
+  const group = (connection: string, ...clues: string[]) => ({
+    clues: clues.map(text),
+    connection,
+    explanation: '',
+  });
+  const wall = {
+    id: 'w1',
+    codename: 'Codename w1',
+    roundType: 'WALL' as const,
+    content: {
+      groups: [
+        group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+        group('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+        group('Fruit anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+        group('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+      ],
+    },
+  };
+  const first = () => 0;
+  const tile = (group: number, clue: number) => ({ group, clue });
+
+  it('is laid out as the session starts, shuffled by the randomness given', () => {
+    const snapshot = takeSnapshot([{ type: 'WALL', questions: [wall] }], first);
+    // Fisher–Yates always swapping with the first tile: worked out by hand,
+    // the first ends up last and the rest move up one
+    expect(snapshot.rounds[0]!.questions[0]).toEqual({
+      ...wall,
+      layout: [
+        ...Array.from({ length: 15 }, (_, at) =>
+          tile(Math.floor((at + 1) / 4), (at + 1) % 4),
+        ),
+        tile(0, 0),
+      ],
+    });
+  });
+
+  it('reads back as it was stored', () => {
+    const snapshot = takeSnapshot([{ type: 'WALL', questions: [wall] }], first);
+    expect(snapshotSchema.parse(structuredClone(snapshot))).toEqual(snapshot);
+  });
+
+  it('is refused stored without every tile once', () => {
+    const layout = Array.from({ length: 16 }, () => tile(0, 0));
+    const stored = {
+      rounds: [{ type: 'WALL', questions: [{ ...wall, layout }] }],
+    };
+    expect(snapshotSchema.safeParse(stored).success).toBe(false);
+    const without = { rounds: [{ type: 'WALL', questions: [wall] }] };
+    expect(snapshotSchema.safeParse(without).success).toBe(false);
   });
 });

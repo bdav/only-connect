@@ -486,3 +486,211 @@ describe("a Missing Vowels category's public view", () => {
     noneOf(view, ['Gas giants', 'Frosty', 'mv1']);
   });
 });
+
+describe("a Connecting Wall's public view", () => {
+  const group = (connection: string, ...clues: string[]) => ({
+    clues: clues.map(text),
+    connection,
+    explanation: `Explaining ${connection}`,
+  });
+  const groups = [
+    group('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+    group('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+    group('Fruit anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+    group('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+  ];
+  const clueTexts = groups.flatMap(({ clues }) =>
+    clues.map(({ text }) => text),
+  );
+  // Column by column: each row of the wall holds one clue of every group
+  const layout = Array.from({ length: 16 }, (_, place) => ({
+    group: place % 4,
+    clue: Math.floor(place / 4),
+  }));
+  const wallSnapshot: Snapshot = {
+    rounds: [
+      {
+        type: 'WALL',
+        questions: [
+          {
+            id: 'w1',
+            codename: 'Frosty Toucan',
+            roundType: 'WALL',
+            content: { groups },
+            layout,
+          },
+        ],
+      },
+    ],
+  };
+
+  const wallAfter = (...actions: HostAction[]) =>
+    publicView(
+      wallSnapshot,
+      reduce(
+        wallSnapshot,
+        { ...CUSTOM_DEFAULT_SETTINGS, competition: 'COMPETITIVE' },
+        teams,
+        actions.map((action, index) => ({
+          action,
+          at: 0,
+          sequence: index + 1,
+        })),
+      ),
+    ) as Extract<PublicView, { roundType: 'WALL' }>;
+
+  const larksPlay: HostAction = { type: 'CHOOSE_WALL_TEAM', teamId: 't-larks' };
+  const showWall: HostAction = { type: 'SHOW_WALL' };
+  const select = (tile: number): HostAction => ({ type: 'SELECT_TILE', tile });
+  /** A group's tiles, by their places on this wall. */
+  const groupAt = (group: number) =>
+    [group, group + 4, group + 8, group + 12].map(select);
+
+  const noneOf = (view: PublicView, texts: string[]) => {
+    for (const hidden of texts) expect(everything(view)).not.toContain(hidden);
+  };
+
+  it('shows only that a wall is next, and who plays it once chosen', () => {
+    const view = wallAfter();
+    expect(view).toEqual({
+      finished: false,
+      round: 0,
+      roundType: 'WALL',
+      question: 0,
+      questionsInRound: 1,
+      team: null,
+      shown: false,
+      groups: [],
+      tiles: [],
+      failedAttempts: 0,
+      lives: null,
+      frozen: null,
+      scoreboard: [
+        { name: 'Owls', score: 0 },
+        { name: 'Larks', score: 0 },
+      ],
+      timer: null,
+    });
+    noneOf(view, [...clueTexts, ...groups.map((g) => g.connection)]);
+    expect(wallAfter(larksPlay).team).toBe('Larks');
+    noneOf(wallAfter(larksPlay), ['t-larks', ...clueTexts]);
+  });
+
+  it('shows the tiles in their places once shown, with what is selected', () => {
+    const view = wallAfter(larksPlay, showWall, select(5), select(2));
+    expect(view.tiles).toEqual(
+      layout.map(({ group, clue }, place) => ({
+        tile: place,
+        text: groups[group]!.clues[clue]!.text,
+        selected: place === 5 || place === 2,
+      })),
+    );
+  });
+
+  it('never says which group an unsolved tile is in', () => {
+    const view = wallAfter(larksPlay, showWall, ...groupAt(2), select(1));
+    // Each tile left holds only its place, its text and whether it's selected,
+    // and they follow the wall's places, not the groups
+    expect(view.tiles.map(({ tile }) => tile)).toEqual([
+      0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15,
+    ]);
+    for (const tile of view.tiles) {
+      expect(Object.keys(tile).sort()).toEqual(['selected', 'text', 'tile']);
+    }
+    expect(everything(view.tiles)).not.toContain('group');
+    expect(everything(view.tiles)).not.toContain('clue');
+  });
+
+  it('lays out each group found as a row, in the order found, with its clues', () => {
+    const view = wallAfter(larksPlay, showWall, ...groupAt(2), ...groupAt(0));
+    expect(view.groups).toEqual([
+      {
+        found: true,
+        clues: [2, 6, 10, 14].map((tile, clue) => ({
+          tile,
+          text: groups[2]!.clues[clue]!.text,
+        })),
+        connection: null,
+      },
+      {
+        found: true,
+        clues: [0, 4, 8, 12].map((tile, clue) => ({
+          tile,
+          text: groups[0]!.clues[clue]!.text,
+        })),
+        connection: null,
+      },
+    ]);
+    expect(view.tiles).toHaveLength(8);
+    noneOf(view, ['Fruit anagrams', 'Rivers', 'Explaining']);
+  });
+
+  it('shows the rest once the solution is shown, marked not found', () => {
+    const view = wallAfter(larksPlay, showWall, ...groupAt(1), {
+      type: 'SHOW_SOLUTION',
+    });
+    expect(view.groups.map(({ found }) => found)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(view.groups[1]!.clues.map(({ text }) => text)).toEqual(
+      groups[0]!.clues.map(({ text }) => text),
+    );
+    expect(view.tiles).toEqual([]);
+  });
+
+  it('holds each connection only once judged, which reveals it, and never an explanation', () => {
+    const solved = [
+      larksPlay,
+      showWall,
+      ...groupAt(3),
+      ...groupAt(1),
+      ...groupAt(0),
+    ];
+    const view = wallAfter(...solved, {
+      type: 'JUDGE_CONNECTION',
+      teamId: 't-larks',
+      group: 3,
+      correct: false,
+    });
+    expect(view.groups.map(({ connection }) => connection)).toEqual([
+      'Cheeses',
+      null,
+      null,
+      null,
+    ]);
+    noneOf(view, [
+      'Kings',
+      'Rivers',
+      'Fruit anagrams',
+      'Explaining',
+      'Frosty',
+      'w1',
+    ]);
+  });
+
+  it('shows the failed attempts, lives and why play stopped', () => {
+    const view = publicView(
+      wallSnapshot,
+      reduce(
+        wallSnapshot,
+        {
+          ...CUSTOM_DEFAULT_SETTINGS,
+          competition: 'COMPETITIVE',
+          wallMistakes: 'THREE_LIVES',
+        },
+        teams,
+        [
+          larksPlay,
+          showWall,
+          ...groupAt(0),
+          ...groupAt(1),
+          ...[2, 3, 6, 7].map(select),
+        ].map((action, index) => ({ action, at: 0, sequence: index + 1 })),
+      ),
+    ) as Extract<PublicView, { roundType: 'WALL' }>;
+    expect(view).toMatchObject({ failedAttempts: 1, lives: 2, frozen: null });
+  });
+});

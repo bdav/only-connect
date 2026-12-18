@@ -5,7 +5,7 @@ import { STATE_VERSION } from './storedSession.js';
  * the Snapshot and settings beside the presenter's state. Raise it with every
  * change to the shape of any of them.
  */
-const VIEW_VERSION = 3;
+const VIEW_VERSION = 4;
 
 /**
  * The version of everything the server sends the two screens, sent with each

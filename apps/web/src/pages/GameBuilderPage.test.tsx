@@ -894,7 +894,7 @@ describe('a Connecting Wall round', () => {
     roundType: 'WALL' as const,
   };
 
-  it("can be added, noting it can't be played in a session yet", async () => {
+  it('can be added, with nothing saying it cannot be played', async () => {
     trpc.questions.list.useQuery.mockReturnValue({
       isPending: false,
       isError: false,
@@ -908,13 +908,10 @@ describe('a Connecting Wall round', () => {
 
     expect(
       screen.getByRole('region', { name: 'Round 2: Connecting Wall' }),
-    ).toHaveTextContent("Can't be played in a session yet");
-    expect(
-      screen.getByRole('region', { name: 'Round 1: Connections' }),
     ).not.toHaveTextContent("Can't be played");
   });
 
-  it("can't start a session when only its rounds have Ready questions", () => {
+  it('can start a session when only its rounds have Ready questions', () => {
     trpc.games.get.useQuery.mockReturnValue({
       isPending: false,
       isError: false,
@@ -929,8 +926,6 @@ describe('a Connecting Wall round', () => {
     });
     renderBuilder();
 
-    expect(
-      screen.getByRole('button', { name: 'Start session' }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
   });
 });

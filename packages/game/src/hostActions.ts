@@ -17,6 +17,40 @@ export const hostActionSchema = z.discriminatedUnion('type', [
   /** The current puzzle's phrase, revealed or hidden again */
   z.object({ type: z.literal('REVEAL_PHRASE') }),
   z.object({ type: z.literal('HIDE_PHRASE') }),
+  /**
+   * A Connecting Wall: the team that plays it, chosen before it's shown in
+   * competitive play
+   */
+  z.object({
+    type: z.literal('CHOOSE_WALL_TEAM'),
+    teamId: z.string().max(100),
+  }),
+  /** Shows the wall's tiles to the room, starting its timer */
+  z.object({ type: z.literal('SHOW_WALL') }),
+  /**
+   * Selects or deselects a tile, by its place on the wall as its session laid
+   * it out, from 0: the 4th selected is checked against the groups
+   */
+  z.object({
+    type: z.literal('SELECT_TILE'),
+    tile: z.number().int().min(0).max(15),
+  }),
+  z.object({
+    type: z.literal('DESELECT_TILE'),
+    tile: z.number().int().min(0).max(15),
+  }),
+  /** Lays out the groups not found, ending play on the tiles */
+  z.object({ type: z.literal('SHOW_SOLUTION') }),
+  /**
+   * The playing team's connection for a wall's group, by its place in the
+   * wall's content, judged right or wrong, which reveals it too
+   */
+  z.object({
+    type: z.literal('JUDGE_CONNECTION'),
+    teamId: z.string().max(100),
+    group: z.number().int().min(0).max(3),
+    correct: z.boolean(),
+  }),
   /** Moves to the one after it, into the next round at a round's end */
   z.object({ type: z.literal('NEXT_QUESTION') }),
   /** Moves to any question, by its round and place in it, from 0 */
@@ -135,6 +169,12 @@ export type PlayAction = Extract<
       | 'NEXT_PHRASE'
       | 'REVEAL_PHRASE'
       | 'HIDE_PHRASE'
+      | 'CHOOSE_WALL_TEAM'
+      | 'SHOW_WALL'
+      | 'SELECT_TILE'
+      | 'DESELECT_TILE'
+      | 'SHOW_SOLUTION'
+      | 'JUDGE_CONNECTION'
       | 'JUDGE_ANSWER';
   }
 >;

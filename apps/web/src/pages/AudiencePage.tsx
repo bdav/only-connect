@@ -12,6 +12,7 @@ import {
   type Timer,
 } from 'game';
 import { ConnectionsAudience } from '@/components/ConnectionsAudience';
+import { WallAudience } from '@/components/WallAudience';
 import { MissingVowelsAudience } from '@/components/MissingVowelsAudience';
 import { SequencesAudience } from '@/components/SequencesAudience';
 import TimerFace from '@/components/TimerFace';
@@ -149,6 +150,8 @@ function RevealedQuestion({ view }: { view: QuestionView }): ReactElement {
       return <ConnectionsAudience view={view} />;
     case 'SEQUENCES':
       return <SequencesAudience view={view} />;
+    case 'WALL':
+      return <WallAudience view={view} />;
     case 'MISSING_VOWELS':
       return <MissingVowelsAudience view={view} />;
   }

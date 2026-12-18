@@ -10,6 +10,9 @@ import {
   type StateAction,
 } from './hostActions.js';
 import {
+  playAfterVoided,
+  playAtTimeUp,
+  playWaits,
   playSteps,
   playTimerMs,
   playTimerSpans,
@@ -311,10 +314,17 @@ export function applyAction(
           startedAt: timer.startedAt === null ? null : at,
         },
       };
+    // Its round type's play hears it too, as a wall freezes
     case 'TIME_UP':
       if (timer.startedAt === null) refuse("The timer isn't running.");
       if (timeLeft(timer, at) > 0) refuse("The time isn't up yet.");
-      return { ...state, timer: { ...timer, remainingMs: 0, startedAt: null } };
+      return {
+        ...state,
+        progress: withCurrent(state, {
+          play: playAtTimeUp(currentPlay(state)),
+        }),
+        timer: { ...timer, remainingMs: 0, startedAt: null },
+      };
     // Taken as of the last save before it (`takesEffectAt`)
     case 'PAUSE_AFTER_INTERRUPTION': {
       if (timer.startedAt === null) refuse("The timer isn't running.");
@@ -326,16 +336,19 @@ export function applyAction(
     // The rest are the round type's own, or not, as its play says
     default: {
       const question = currentQuestion(snapshot, state);
-      const { play, judged, startsTimer } = takeInPlay(
+      const { play, judged, scored, startsTimer, stopsTimer } = takeInPlay(
         question,
         action,
         settings,
+        state.teams,
       );
       return {
         ...state,
         ...(judged &&
           withDecision(state, { type: 'JUDGE_ANSWER', ...judged }, sequence)),
+        ...(scored && { teams: withPoints(state.teams, scored) }),
         ...(startsTimer && startedIfStopped(timer, at)),
+        ...(stopsTimer && { timer: stoppedAt(timer, at) }),
         progress: withCurrent(state, { play }),
       };
     }
@@ -353,6 +366,22 @@ function startedIfStopped(
 ): Pick<SessionState, 'timer' | 'timerShown'> | null {
   if (timer.startedAt !== null || timer.remainingMs === 0) return null;
   return { timer: { ...timer, startedAt: at }, timerShown: true };
+}
+
+/** The timer stopped `at` that time with what it has left, if running. */
+function stoppedAt(timer: Timer, at: number): Timer {
+  if (timer.startedAt === null) return timer;
+  return { ...timer, remainingMs: timeLeft(timer, at), startedAt: null };
+}
+
+/** The teams, with points added to one's score. */
+function withPoints(
+  teams: SessionState['teams'],
+  { teamId, points }: { teamId: string; points: number },
+) {
+  return teams.map((team) =>
+    team.id === teamId ? { ...team, score: team.score + points } : team,
+  );
 }
 
 /** Whether the current question's play starts its timer, with no Start. */
@@ -374,11 +403,7 @@ function withDecision(
 ): Pick<SessionState, 'teams' | 'decisions'> {
   const { round, question } = state;
   return {
-    teams: state.teams.map((team) =>
-      team.id === decision.teamId
-        ? { ...team, score: team.score + decision.points }
-        : team,
-    ),
+    teams: withPoints(state.teams, decision),
     decisions: [...state.decisions, { ...decision, round, question, sequence }],
   };
 }
@@ -417,15 +442,17 @@ export function canTake(
 /**
  * What the host most likely does next, as the presenter's main button
  * offers: its round type's steps in turn, then the next question, in the next
- * round at a round's end, or finishing after the last. Null once finished.
+ * round at a round's end, or finishing after the last. Null once finished,
+ * or while the room plays the question itself (`waits`), as a wall's tiles.
  */
 export function nextAction(
   snapshot: Snapshot,
   settings: GameSettings,
   state: SessionState,
 ): PlayAction | { type: 'NEXT_QUESTION' } | { type: 'FINISH' } | null {
+  if (state.result === null && playWaits(currentPlay(state))) return null;
   const inOrder = [
-    ...playSteps(currentPlay(state).roundType),
+    ...playSteps(currentPlay(state).roundType, state.teams),
     { type: 'NEXT_QUESTION' as const },
     { type: 'FINISH' as const },
   ];
@@ -436,23 +463,31 @@ export function nextAction(
   );
 }
 
-/** Every kind of scoring decision, which are the actions undo can void. */
-const SCORING_DECISIONS: Record<ScoringDecision['type'], true> = {
+/**
+ * Every action that makes a scoring decision, which are the actions undo can
+ * void: a judgement, of an answer or a wall's connection, an award or a
+ * correction.
+ */
+const SCORING_DECISIONS: Record<
+  ScoringDecision['type'] | 'JUDGE_CONNECTION',
+  true
+> = {
   JUDGE_ANSWER: true,
+  JUDGE_CONNECTION: true,
   AWARD_POINTS: true,
   CORRECT_SCORE: true,
 };
 
 /**
- * The log's actions that still count: each undo voids the latest scoring
- * decision before it not already voided, which it names, even from an earlier
- * question.
+ * The log's actions, each undo marking the latest scoring decision before
+ * it not already voided, which it names, even from an earlier question.
  */
 function withoutVoided(log: LoggedAction[]) {
   const counting: {
     action: AppliedAction;
     at: number;
     sequence: number;
+    voided?: true;
   }[] = [];
   let lastSavedAt: number | undefined;
   for (const { action, at: taken, sequence } of log) {
@@ -461,10 +496,10 @@ function withoutVoided(log: LoggedAction[]) {
     if (action.type === 'UNDO') {
       if (counting.at(-1)?.action.type === 'FINISH') refuseFinished();
       const latest = counting.findLastIndex(
-        (made) => made.action.type in SCORING_DECISIONS,
+        (made) => !made.voided && made.action.type in SCORING_DECISIONS,
       );
       checkNamesLatest(counting[latest]?.sequence, action);
-      counting.splice(latest, 1);
+      counting[latest] = { ...counting[latest]!, voided: true };
     } else {
       counting.push({ action, at, sequence });
     }
@@ -476,10 +511,12 @@ function withoutVoided(log: LoggedAction[]) {
  * A session's state: its Action Log replayed over its Snapshot, without
  * the actions undo has voided (ADR-0002).
  *
- * Leaving those out never makes a later action invalid: undo voids the
- * latest decision first, so no later one that counts was made with it in
- * force, and reveals, navigation, finishing and the timer don't depend on
- * scores or verdicts.
+ * A voided decision leaves only what its round type's play keeps of it
+ * (`voided`), as a wall's judged connection stays revealed. Voiding never
+ * makes a later action invalid: undo voids the latest decision first, so no
+ * later one that counts was made with it in force, what it showed the room
+ * stays shown, and reveals, navigation, finishing and the timer don't depend
+ * on scores or verdicts.
  * Anything that comes to depend on them, such as another round type's play
  * or milestone 4's steals, must keep this true.
  */
@@ -490,8 +527,26 @@ export function reduce(
   log: LoggedAction[],
 ): SessionState {
   return withoutVoided(log).reduce(
-    (state, { action, at, sequence }) =>
-      applyAction(snapshot, settings, state, action, at, sequence),
+    (state, { action, at, sequence, voided }) =>
+      voided
+        ? afterVoided(snapshot, state, action)
+        : applyAction(snapshot, settings, state, action, at, sequence),
     initialState(snapshot, teams),
   );
+}
+
+/** The state as a voided scoring decision leaves it: as it was, but for play. */
+function afterVoided(
+  snapshot: Snapshot,
+  state: SessionState,
+  action: AppliedAction,
+): SessionState {
+  if (action.type === 'AWARD_POINTS' || action.type === 'CORRECT_SCORE') {
+    return state;
+  }
+  const play = playAfterVoided(
+    currentQuestion(snapshot, state),
+    action as PlayAction,
+  );
+  return { ...state, progress: withCurrent(state, { play }) };
 }

@@ -42,6 +42,7 @@ import {
   SequencesToReveal,
 } from '@/components/SequencesPresenter';
 import { SessionQuestions } from '@/components/SessionQuestions';
+import { WallStepLabel, WallToReveal } from '@/components/WallPresenter';
 import TimerFace from '@/components/TimerFace';
 import { useHostedSession, type PausedBy } from '@/hooks/useHostedSession';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
@@ -319,6 +320,7 @@ function Presenter({
               <StepLabel
                 step={step}
                 question={question}
+                teams={state.teams}
                 endOfRound={state.question === round.questions.length - 1}
               />
             </button>
@@ -355,7 +357,13 @@ function Presenter({
       {covered ? (
         <Cover onUncover={() => setCovered(false)} />
       ) : (
-        <QuestionToReveal question={question} can={can} take={take} />
+        <QuestionToReveal
+          question={question}
+          teams={state.teams}
+          can={can}
+          take={take}
+          outcome={outcome}
+        />
       )}
 
       {state.teams.length > 0 && (
@@ -405,16 +413,30 @@ function FinalScores({ state }: { state: SessionState }) {
  */
 function QuestionToReveal({
   question,
+  teams,
   can,
   take,
+  outcome,
 }: HostControls & {
   question: QuestionInPlay;
+  teams: SessionState['teams'];
+  outcome: (action: StateAction) => SessionState | null;
 }): ReactElement {
   switch (question.roundType) {
     case 'CONNECTIONS':
       return <ConnectionsToReveal question={question} can={can} take={take} />;
     case 'SEQUENCES':
       return <SequencesToReveal question={question} can={can} take={take} />;
+    case 'WALL':
+      return (
+        <WallToReveal
+          question={question}
+          teams={teams}
+          can={can}
+          take={take}
+          outcome={outcome}
+        />
+      );
     case 'MISSING_VOWELS':
       return (
         <MissingVowelsToReveal question={question} can={can} take={take} />
@@ -433,7 +455,7 @@ function Judging({
   question: QuestionInPlay;
   teamId: string;
   outcome: (action: StateAction) => SessionState | null;
-}): ReactElement {
+}): ReactElement | null {
   switch (question.roundType) {
     // Each team answers once, right or wrong, as Connections and Sequences do
     case 'CONNECTIONS':
@@ -448,6 +470,9 @@ function Judging({
           {...judging}
         />
       );
+    // The playing team names each group's connection in its row of the wall
+    case 'WALL':
+      return null;
   }
 }
 
@@ -455,14 +480,21 @@ function Judging({
 function StepLabel({
   step,
   question,
+  teams,
   endOfRound,
 }: {
   step: ReturnType<typeof nextAction>;
   question: QuestionInPlay;
+  teams: SessionState['teams'];
   endOfRound: boolean;
 }): ReactElement | null {
-  // Only once the session is finished, when there's no main button
-  if (!step) return null;
+  // While the room plays the question itself, as a wall's tiles, or once
+  // the session is finished, when there's no main button
+  if (!step) {
+    return question.roundType === 'WALL' ? (
+      <WallStepLabel step={step} play={question.play} teams={teams} />
+    ) : null;
+  }
   if (step.type === 'FINISH') return <>Finish</>;
   if (step.type === 'NEXT_QUESTION') {
     return <>{endOfRound ? 'Next round' : 'Next question'}</>;
@@ -472,6 +504,8 @@ function StepLabel({
       return <ConnectionsStepLabel step={step} play={question.play} />;
     case 'SEQUENCES':
       return <SequencesStepLabel step={step} play={question.play} />;
+    case 'WALL':
+      return <WallStepLabel step={step} play={question.play} teams={teams} />;
     case 'MISSING_VOWELS':
       return <MissingVowelsStepLabel step={step} play={question.play} />;
   }

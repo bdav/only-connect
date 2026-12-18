@@ -39,7 +39,7 @@ export function publicView(
 
   const { durationMs, remainingMs, startedAt } = state.timer;
   return {
-    ...questionView(currentQuestion(snapshot, state)),
+    ...questionView(currentQuestion(snapshot, state), state.teams),
     finished: false,
     round: state.round,
     question: state.question,

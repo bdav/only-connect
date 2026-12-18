@@ -79,7 +79,7 @@ export function HostExplanation({ explanation }: { explanation: string }) {
 /**
  * Judging a team's one answer right or wrong, as the rules allow now, and
  * how it was judged, given the verdicts so far on what's being answered: the
- * question, or a Missing Vowels puzzle.
+ * question, a Missing Vowels puzzle, or a wall group's connection.
  */
 export function AnswerJudging({
   verdicts,
@@ -90,7 +90,7 @@ export function AnswerJudging({
   outcome,
 }: HostControls & {
   verdicts: Verdict[];
-  answering?: 'question' | 'puzzle';
+  answering?: 'question' | 'puzzle' | 'connection';
   teamId: string;
   /** The state an action would lead to, or null if it can't be taken now */
   outcome: (action: StateAction) => SessionState | null;

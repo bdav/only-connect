@@ -152,7 +152,7 @@ A session's append-only list of host actions, of timers running out, which the p
 _Avoid_: Event log, history (that's Play History)
 
 **Scoring Decision**:
-A host action that sets points: a judgement (right or wrong), an award, or a correction. The only kind of action undo voids, the latest first.
+A host action that sets points: a judgement (right or wrong), an award, or a correction. The only kind of action undo voids, the latest first. Points that follow from play itself, such as a wall's for each group found, aren't scoring decisions, and undo never touches them. A wall's bonus is part of the judgement that completes it, so undo voids it with that. Undo never takes back what a judgement showed the room, as judging a wall's connection reveals it.
 _Avoid_: Score change, verdict (that's a judgement on the current question)
 
 **Correction**:
@@ -160,7 +160,7 @@ A score put right by hand: points added to a team's score or taken away. Not an 
 _Avoid_: Adjustment, override, penalty
 
 **Timer**:
-The current question's countdown, which the host starts, pauses, resets or sets by hand; a Missing Vowels round's has no Start: it starts as a puzzle is shown and runs for the whole round, carrying on from one category to the next. The audience sees it once it's started. Running out, "time's up", is in the Action Log but isn't the host's decision, and undo never touches it.
+The current question's countdown, which the host starts, pauses, resets or sets by hand; a Missing Vowels round's has no Start: it starts as a puzzle is shown and runs for the whole round, carrying on from one category to the next; nor has a wall's 2:30, which starts as the wall is shown, and stops as it's solved or its lives run out. The audience sees it once it's started. Running out, "time's up", is in the Action Log but isn't the host's decision, and undo never touches it.
 _Avoid_: Clock (that's a device's), countdown (fine in prose)
 
 **Public View**:

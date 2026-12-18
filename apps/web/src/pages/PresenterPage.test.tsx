@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -110,8 +111,46 @@ const missingVowels = {
   ],
 };
 
+const wallGroup = (connection: string, ...clues: string[]) => ({
+  clues: clues.map(text),
+  connection,
+  explanation: `Explaining ${connection}`,
+});
+
+/**
+ * A round of one wall, played in place of the others, laid out column by
+ * column: group g's tiles are at places g, g + 4, g + 8 and g + 12.
+ */
+const wall = {
+  rounds: [
+    {
+      type: 'WALL' as const,
+      questions: [
+        {
+          id: 'w1',
+          codename: 'Codename w1',
+          roundType: 'WALL' as const,
+          content: {
+            groups: [
+              wallGroup('Rivers', 'Trent', 'Severn', 'Thames', 'Tyne'),
+              wallGroup('Kings', 'John', 'Stephen', 'Harold', 'Alfred'),
+              wallGroup('Fruit anagrams', 'Lump', 'Cheap', 'Melon', 'Mile'),
+              wallGroup('Cheeses', 'Brie', 'Edam', 'Feta', 'Gouda'),
+            ],
+          },
+          layout: Array.from({ length: 16 }, (_, place) => ({
+            group: place % 4,
+            clue: Math.floor(place / 4),
+          })),
+        },
+      ],
+    },
+  ],
+};
+
 /** The session's Snapshot: the Connections one, unless a test says. */
-let playing: typeof snapshot | typeof sequences | typeof missingVowels =
+let playing:
+  typeof snapshot | typeof sequences | typeof missingVowels | typeof wall =
   snapshot;
 
 /** The session's settings: Custom's defaults, unless a test says. */
@@ -124,7 +163,8 @@ type Shown = Partial<SessionState> & {
   play?:
     | Partial<PlayState<'CONNECTIONS'>>
     | Partial<PlayState<'SEQUENCES'>>
-    | Partial<PlayState<'MISSING_VOWELS'>>;
+    | Partial<PlayState<'MISSING_VOWELS'>>
+    | Partial<PlayState<'WALL'>>;
 };
 
 /** The actions sent, each of which carries a key of its own besides. */
@@ -1872,6 +1912,286 @@ describe('PresenterPage', () => {
       expect(
         within(judging('Owls')).getByRole('button', { name: /Right/ }),
       ).toBeDisabled();
+    });
+  });
+
+  describe('a Connecting Wall', () => {
+    beforeEach(() => {
+      playing = wall;
+      settings = { ...CUSTOM_DEFAULT_SETTINGS, competition: 'COMPETITIVE' };
+      showing({});
+    });
+
+    const judging = (name: string) =>
+      within(screen.getByRole('region', { name: 'Scores' })).getByRole(
+        'group',
+        { name },
+      );
+    const tile = (name: string) =>
+      within(screen.getByRole('group', { name: 'Tiles to group' })).getByRole(
+        'button',
+        { name },
+      );
+    const timerControl = (name: string) =>
+      within(screen.getByRole('region', { name: 'Timer' })).queryByRole(
+        'button',
+        { name },
+      );
+    const solved = {
+      teamId: 't-larks',
+      shown: true,
+      found: [3, 1, 0, 2],
+    };
+
+    it('asks who plays it, offering the first team from the main button', async () => {
+      act.mockResolvedValue(noNews);
+      const user = await renderPresenter();
+
+      expect(main('Owls play the wall')).toBeEnabled();
+      await user.click(
+        screen.getByRole('button', { name: 'Larks', pressed: false }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'CHOOSE_WALL_TEAM', teamId: 't-larks' },
+      });
+    });
+
+    it('shows the wall from the main button once its team is chosen, with no Start', async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { teamId: 't-larks' } });
+      const user = await renderPresenter();
+
+      expect(
+        screen.getByRole('button', { name: 'Larks', pressed: true }),
+      ).toBeInTheDocument();
+      expect(tile('Trent')).toBeDisabled();
+      expect(timerControl('Start')).not.toBeInTheDocument();
+      expect(timerControl('Pause')).toBeDisabled();
+      await user.click(main('Show the wall'));
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'SHOW_WALL' },
+      });
+    });
+
+    it('selects and deselects tiles by their places on the wall', async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { teamId: 't-larks', shown: true, selected: [5] } });
+      const user = await renderPresenter();
+
+      expect(
+        screen.queryByRole('group', { name: 'Who plays the wall' }),
+      ).not.toBeInTheDocument();
+      await user.click(tile('Lump'));
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'SELECT_TILE', tile: 2 },
+      });
+      // Place 5 is group 1's 2nd clue
+      expect(tile('Stephen')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(tile('Stephen'));
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'DESELECT_TILE', tile: 5 },
+      });
+    });
+
+    it('lays out each group found in a row, labelled by the order found, with the mistakes and lives', async () => {
+      showing({
+        play: {
+          teamId: 't-larks',
+          shown: true,
+          found: [2, 0],
+          failedAttempts: 2,
+          lives: 3,
+        },
+      });
+      await renderPresenter();
+
+      expect(screen.getByRole('group', { name: 'Group 1' })).toHaveTextContent(
+        /Lump.*Cheap.*Melon.*Mile/,
+      );
+      expect(screen.getByRole('group', { name: 'Group 2' })).toHaveTextContent(
+        /Trent.*Severn.*Thames.*Tyne/,
+      );
+      expect(
+        within(
+          screen.getByRole('group', { name: 'Tiles to group' }),
+        ).getAllByRole('button'),
+      ).toHaveLength(8);
+      expect(
+        screen.getByText('2 failed attempts · 3 lives left'),
+      ).toBeInTheDocument();
+      // Connections are named only once every group is laid out
+      expect(
+        screen.queryByRole('button', { name: /Correct/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('waits while the tiles are played, showing the solution early only from the wall itself, once asked', async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { teamId: 't-larks', shown: true, found: [1] } });
+      const user = await renderPresenter();
+
+      expect(main('Tiles in play')).toBeDisabled();
+      const wall = screen.getByRole('region', { name: 'Wall' });
+      const showNow = within(wall).getByRole('button', {
+        name: 'Show solution now',
+      });
+      await user.click(showNow);
+      const asking = screen.getByRole('dialog', {
+        name: 'Show the solution?',
+      });
+      expect(asking).toHaveTextContent(
+        /ends play on the wall for Larks.*lays out the rest.*for nothing/,
+      );
+      // Cancel first, so the dialog opens with the focus on it
+      expect(
+        within(asking)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['Cancel', 'Show solution']);
+      await user.click(within(asking).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(act).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: { type: 'SHOW_SOLUTION' } }),
+      );
+
+      await user.click(showNow);
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: 'Show solution',
+        }),
+      );
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'SHOW_SOLUTION' },
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      );
+    });
+
+    it("offers Show solution once time's up, saying so", async () => {
+      act.mockResolvedValue(noNews);
+      showing({
+        play: { teamId: 't-larks', shown: true, found: [1], frozen: 'TIME_UP' },
+      });
+      const user = await renderPresenter();
+
+      expect(screen.getByText(/Time's up/)).toBeInTheDocument();
+      expect(tile('Trent')).toBeDisabled();
+      await user.click(main('Show solution'));
+      // Play on the tiles has stopped already, so nothing asks first
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: { type: 'SHOW_SOLUTION' },
+      });
+    });
+
+    const row = (name: string) => screen.getByRole('group', { name });
+    const inRow = (name: string, button: string | RegExp) =>
+      within(row(name)).queryByRole('button', { name: button });
+
+    it("lays each group's connection and explanation out in its own row, with no list apart", async () => {
+      showing({
+        play: {
+          ...solved,
+          verdicts: [{ group: 3, teamId: 't-larks', correct: true, points: 1 }],
+          connectionsRevealed: 1,
+        },
+      });
+      await renderPresenter();
+
+      expect(row('Group 1')).toHaveTextContent(
+        /Brie.*Cheeses.*Revealed.*Explaining Cheeses.*Named right, \+1/,
+      );
+      expect(row('Group 2')).toHaveTextContent(
+        /Stephen.*Kings.*Hidden.*Explaining Kings/,
+      );
+      expect(
+        screen.queryByRole('list', { name: 'Connections' }),
+      ).not.toBeInTheDocument();
+      expect(main('Connections to judge')).toBeDisabled();
+    });
+
+    it("judges the playing team's connection in its row, in turn, which reveals it too", async () => {
+      act.mockResolvedValue(noNews);
+      showing({
+        play: {
+          ...solved,
+          verdicts: [{ group: 3, teamId: 't-larks', correct: true, points: 1 }],
+          connectionsRevealed: 1,
+        },
+      });
+      const user = await renderPresenter();
+
+      expect(inRow('Group 1', /Correct/)).not.toBeInTheDocument();
+      expect(inRow('Group 3', 'Correct +1')).toBeDisabled();
+      await user.click(inRow('Group 2', 'Correct +1')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: {
+          type: 'JUDGE_CONNECTION',
+          teamId: 't-larks',
+          group: 1,
+          correct: true,
+        },
+      });
+      await user.click(inRow('Group 2', 'Incorrect')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: {
+          type: 'JUDGE_CONNECTION',
+          teamId: 't-larks',
+          group: 1,
+          correct: false,
+        },
+      });
+      // Nor a reveal apart from judging, nor judging in the Scores
+      expect(inRow('Group 2', /Show to the room/)).not.toBeInTheDocument();
+      expect(
+        within(judging('Larks')).queryByRole('button', { name: /Right/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('names the bonus on the judgement that would complete it', async () => {
+      const right = (group: number) => ({
+        group,
+        teamId: 't-larks',
+        correct: true,
+        points: 1,
+      });
+      showing({
+        play: {
+          ...solved,
+          verdicts: [right(3), right(1), right(0)],
+          connectionsRevealed: 3,
+        },
+      });
+      await renderPresenter();
+
+      expect(inRow('Group 4', 'Correct +3')).toBeEnabled();
+    });
+
+    it('judges a connection undone again without revealing it twice', async () => {
+      act.mockResolvedValue(noNews);
+      showing({ play: { ...solved, connectionsRevealed: 1 } });
+      const user = await renderPresenter();
+
+      expect(row('Group 1')).toHaveTextContent(/Revealed/);
+      await user.click(inRow('Group 1', 'Incorrect')!);
+      expect(act).toHaveBeenLastCalledWith({
+        id: 'session-1',
+        action: {
+          type: 'JUDGE_CONNECTION',
+          teamId: 't-larks',
+          group: 3,
+          correct: false,
+        },
+      });
     });
   });
 });

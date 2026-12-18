@@ -228,6 +228,148 @@ describe('the audience screen', () => {
     });
   });
 
+  describe('a Connecting Wall', () => {
+    type WallView = Extract<PublicView, { roundType: 'WALL' }>;
+
+    const texts = [
+      'Trent',
+      'John',
+      'Lump',
+      'Brie',
+      'Severn',
+      'Stephen',
+      'Cheap',
+      'Edam',
+      'Thames',
+      'Harold',
+      'Melon',
+      'Feta',
+      'Tyne',
+      'Alfred',
+      'Mile',
+      'Gouda',
+    ];
+    const tiles = (places: number[], selected: number[] = []) =>
+      places.map((tile) => ({
+        tile,
+        text: texts[tile]!,
+        selected: selected.includes(tile),
+      }));
+
+    const wall = (shown: Partial<WallView> = {}) =>
+      subscription({
+        data: {
+          finished: false,
+          round: 2,
+          roundType: 'WALL',
+          question: 0,
+          questionsInRound: 1,
+          team: 'Larks',
+          shown: false,
+          groups: [],
+          tiles: [],
+          failedAttempts: 0,
+          lives: null,
+          frozen: null,
+          scoreboard: [
+            { name: 'Owls', score: 0 },
+            { name: 'Larks', score: 0 },
+          ],
+          timer: null,
+          ...shown,
+          version,
+        } satisfies WallView & { version: string },
+      });
+
+    const shownTiles = () =>
+      within(screen.getByRole('list', { name: 'Tiles' })).queryAllByRole(
+        'listitem',
+      );
+
+    it('shows that a wall is next, and who plays it, with its 16 places empty', () => {
+      wall();
+      renderAudience();
+
+      expect(screen.getByText(/Round 3: Connecting Wall/)).toBeInTheDocument();
+      expect(screen.getByText('Larks play the wall')).toBeInTheDocument();
+      expect(shownTiles()).toHaveLength(16);
+      expect(screen.getByRole('list', { name: 'Tiles' })).toHaveTextContent('');
+    });
+
+    it('shows the tiles in their places, marking those selected, by their places alone', () => {
+      wall({ shown: true, tiles: tiles([...texts.keys()], [5, 2]) });
+      renderAudience();
+
+      expect(shownTiles().map((tile) => tile.textContent)).toEqual(
+        texts.map((text, place) =>
+          [2, 5].includes(place) ? `${text}, selected` : text,
+        ),
+      );
+      expect(
+        shownTiles().map((tile) => tile.getAttribute('data-tile')),
+      ).toEqual(texts.map((_, place) => String(place)));
+    });
+
+    it('lays out the groups found in rows, labelled by the order found, then the tiles left', () => {
+      wall({
+        shown: true,
+        groups: [
+          {
+            found: true,
+            clues: [2, 6, 10, 14].map((tile) => ({ tile, text: texts[tile]! })),
+            connection: null,
+          },
+        ],
+        tiles: tiles([0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15]),
+        failedAttempts: 1,
+      });
+      renderAudience();
+
+      expect(screen.getByRole('group', { name: 'Group 1' })).toHaveTextContent(
+        'LumpCheapMelonMile',
+      );
+      expect(shownTiles()).toHaveLength(12);
+      expect(screen.getByText('1 failed attempt')).toBeInTheDocument();
+    });
+
+    it("shows the lives left, and says when time's up", () => {
+      wall({ shown: true, tiles: tiles([0, 1]), lives: 2 });
+      renderAudience();
+      expect(screen.getByText('2 lives left')).toBeInTheDocument();
+      cleanup();
+
+      wall({ shown: true, tiles: tiles([0, 1]), frozen: 'TIME_UP' });
+      renderAudience();
+      expect(screen.getByText("Time's up")).toBeInTheDocument();
+    });
+
+    it("shows each group's connection beneath it once out", () => {
+      wall({
+        shown: true,
+        groups: [
+          {
+            found: true,
+            clues: [3, 7, 11, 15].map((tile) => ({ tile, text: texts[tile]! })),
+            connection: 'Cheeses',
+          },
+          {
+            found: false,
+            clues: [1, 5, 9, 13].map((tile) => ({ tile, text: texts[tile]! })),
+            connection: null,
+          },
+        ],
+      });
+      renderAudience();
+
+      expect(screen.getByRole('group', { name: 'Group 1' })).toHaveTextContent(
+        'Cheeses',
+      );
+      expect(
+        screen.getByRole('group', { name: 'Group 2, not found' }),
+      ).toBeInTheDocument();
+    });
+  });
+
   it("shows each team's score, in order", () => {
     watching({
       scoreboard: [

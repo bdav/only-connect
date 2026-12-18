@@ -41,6 +41,8 @@ export const connectionsPlay: RoundPlay<
   // By hand until milestone 4's automatic timers
   timerStarts: 'BY_HAND',
 
+  layout: null,
+
   start: () => ({ cluesRevealed: 0, connectionRevealed: false, verdicts: [] }),
 
   underWay: (play) => play.cluesRevealed > 0 || play.connectionRevealed,
@@ -67,7 +69,7 @@ export const connectionsPlay: RoundPlay<
     }
   },
 
-  steps: [{ type: 'REVEAL_CLUE' }, { type: 'REVEAL_CONNECTION' }],
+  steps: () => [{ type: 'REVEAL_CLUE' }, { type: 'REVEAL_CONNECTION' }],
 
   view: ({ content, play }) => ({
     clueCount: content.clues.length,

@@ -1,7 +1,6 @@
 export {
   ROUND_TYPES,
   SUPPORTED_ROUND_TYPES,
-  playsInSessions,
   type RoundType,
   type SupportedRoundType,
 } from './roundTypes.js';
@@ -83,6 +82,7 @@ export {
   type PlayState,
   type QuestionInPlay,
   type QuestionView,
+  type PlayTeam,
   type Verdict,
 } from './roundPlay.js';
 export {
@@ -126,3 +126,9 @@ export {
   type WallContent,
   type WallTile,
 } from './wall.js';
+export {
+  wallGroupPlaces,
+  wallRows,
+  wallTileText,
+  wallTilesLeft,
+} from './wallPlay.js';

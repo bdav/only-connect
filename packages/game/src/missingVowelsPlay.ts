@@ -50,6 +50,8 @@ export const missingVowelsPlay: RoundPlay<
   // Showing a puzzle starts it (`NEXT_PHRASE`), so there's no Start
   timerStarts: 'BY_PLAY',
 
+  layout: null,
+
   start: () => ({ puzzlesShown: 0, phraseRevealed: false, verdicts: [] }),
 
   underWay: (play) => play.puzzlesShown > 0,
@@ -102,7 +104,7 @@ export const missingVowelsPlay: RoundPlay<
 
   // The category opens by itself, so the first step shows puzzle 1. Revealing
   // comes first, refused until a puzzle is out and once its phrase is
-  steps: [{ type: 'REVEAL_PHRASE' }, { type: 'NEXT_PHRASE' }],
+  steps: () => [{ type: 'REVEAL_PHRASE' }, { type: 'NEXT_PHRASE' }],
 
   // Only the current puzzle: never an earlier phrase, nor a future puzzle
   view: ({ content, play }) => {
