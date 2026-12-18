@@ -45,7 +45,7 @@ A line marked "stop and ask" is a design, triage or setup session with the maint
    - [x] #15 Write a Missing Vowels question with generated spacing
    - [x] #16 Play a Missing Vowels category
    - [x] #17 Write a Connecting Wall
-   - [ ] #18 Play a Connecting Wall
+   - [x] #18 Play a Connecting Wall
    - [ ] #41 Let the team play the wall themselves in a tab on the host's laptop
    - [ ] #40 Start Connections and Sequences clocks as the first clue is revealed
    - [ ] #38 Design: rethink the Quizmaster view's layout, scoring especially (with the maintainer; stop and ask)
